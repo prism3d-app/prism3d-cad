@@ -19,6 +19,13 @@ export function checkedBytes(name, bytes) {
   return bytes;
 }
 
+export function peakMemory(limit) {
+  const counter = name => Number(readFileSync(`/sys/fs/cgroup/memory.${name}`, "utf8"));
+  assert.equal(counter("swap.max"), 0);
+  assert.equal(counter("max"), limit);
+  return { method: "isolated-no-swap-cgroup-peak", bytes: counter("peak") };
+}
+
 // Runs verbatim in Chromium and Node. There is no generated JavaScript glue.
 export async function meshFromProbe(bytes) {
   const module = await WebAssembly.compile(bytes);

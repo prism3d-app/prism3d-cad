@@ -1,5 +1,5 @@
 import {
-  negotiate, type Description, type Evaluated, type Failure, type Job, type Output, type Recipe, type Reply, type Result,
+  failures, negotiate, sha256, type Description, type Evaluated, type Failure, type Job, type Output, type Recipe, type Reply, type Result,
 } from "./protocol";
 
 export { placePointMm } from "./protocol";
@@ -15,11 +15,6 @@ export interface Limits {
 export interface Admission {
   readonly grant: AbortSignal;
   readonly check: (recipe: Recipe) => Failure | undefined;
-}
-
-async function sha256(bytes: BufferSource): Promise<string> {
-  const hash = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function snapshotSources(sources: readonly Blob[], count: number, budget: number) {
@@ -55,14 +50,8 @@ function refusal(recipe: Recipe, reply: Extract<Reply, { ok: false }>): Result {
       if (!source?.references.includes(reference)) return { ok: false, reason: "invalid-result" };
       return { ok: false, reason, inputId, reference };
     }
-    case "unsupported":
-    case "unavailable":
-    case "withdrawn":
-    case "failed":
-    case "limit":
-      return { ok: false, reason };
     default:
-      return { ok: false, reason: "invalid-result" };
+      return { ok: false, reason: failures.includes(reason) ? reason : "invalid-result" };
   }
 }
 

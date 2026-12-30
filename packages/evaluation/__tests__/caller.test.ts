@@ -127,7 +127,10 @@ test("repair outcomes identify only requested references; exceptions and withdra
     expect(await run(client(job => ({ ...job, ...repair })))).toEqual(repair);
     expect(await run(client(job => ({ ...job, ...repair, reference: "face/2" })))).toEqual({ ok: false, reason: "invalid-result" });
   }
-  for (const reason of ["unsupported", "unavailable", "limit", "withdrawn", "failed"] as const) {
+  for (const reason of [
+    "unsupported", "unavailable", "limit", "withdrawn", "failed", "invalid-mesh",
+    "contact-only", "disjoint", "empty-result", "disconnected-result",
+  ] as const) {
     expect(await run(client(job => ({ ...job, ok: false, reason })))).toEqual({ ok: false, reason });
   }
   const invalid = { ok: false, reason: "invalid-result" } as const;

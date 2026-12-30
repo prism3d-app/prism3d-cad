@@ -1,26 +1,20 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { packConsumer } from "./pack.mjs";
 
 const directory = mkdtempSync(join(tmpdir(), "cad-consumer-"));
 try {
-  const tarball = join(directory, "cad.tgz");
-  const installed = join(directory, "node_modules/@prism3d/cad");
-  mkdirSync(installed, { recursive: true });
-  execFileSync("bun", ["pm", "pack", "--ignore-scripts", "--filename", tarball, "--quiet"]);
-  execFileSync("tar", ["-xzf", tarball, "--strip-components=1", "-C", installed]);
-  copyFileSync("browser/consumer.ts", join(directory, "consumer.ts"));
-  execFileSync("bun", ["build", "consumer.ts", "--target=browser", "--outfile=worker.js"], { cwd: directory });
+  packConsumer(["consumer.ts"], directory);
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ offline: true });
     // Give the module worker a same-origin document without running a web server.
     const origin = "https://consumer.invalid";
     await page.route(`${origin}/`, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
-    await page.route(`${origin}/worker.js`, route => route.fulfill({ path: join(directory, "worker.js") }));
+    await page.route(`${origin}/worker.js`, route => route.fulfill({ path: join(directory, "consumer.js") }));
     await page.goto(`${origin}/`);
     const replies = await page.evaluate(async () => {
       const worker = new Worker("/worker.js", { type: "module" });

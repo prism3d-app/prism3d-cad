@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { evidenceFailures, inspectBoreFixture } from "@prism3d/cad/qualification";
 import { boreCriteria } from "../../packages/qualification/bore.ts";
-import { checkedBytes, lockedDigest, meshFromProbe } from "./verify.mjs";
+import { checkedBytes, lockedDigest, meshFromProbe, peakMemory } from "./verify.mjs";
 
 const wasm = checkedBytes("probe.wasm", readFileSync("target/manifold/probe.wasm"));
 const native = checkedBytes("native.mesh", readFileSync("target/manifold/native.mesh"));
@@ -23,14 +23,6 @@ const criteria = {
   target, measurements: boreCriteria, inputBytes: 0, maxOutputBytes: 16384,
   maxElapsedMs: 30000, maxResidentBytes: 1024 ** 3,
 };
-
-function peakMemory() {
-  if (!isolated) return null;
-  const counter = name => Number(readFileSync(`/sys/fs/cgroup/memory.${name}`, "utf8"));
-  assert.equal(counter("swap.max"), 0);
-  assert.equal(counter("max"), criteria.maxResidentBytes);
-  return { method: "isolated-no-swap-cgroup-peak", bytes: counter("peak") };
-}
 
 async function execute() {
   const browser = await chromium.launch();
@@ -53,7 +45,8 @@ const observation = {
     fixtureSha256: createHash("sha256").update(readFileSync(new URL("./probe.cpp", import.meta.url))).digest("hex"),
     wasmSha256: createHash("sha256").update(wasm).digest("hex"),
   },
-  measurements, elapsedMs, inputBytes: 0, outputBytes: output.length, memory: peakMemory(),
+  measurements, elapsedMs, inputBytes: 0, outputBytes: output.length,
+  memory: isolated ? peakMemory(criteria.maxResidentBytes) : null,
   nativeAgreement: output.equals(native), topologyValid: true, // malformed topology throws above
   unchangedRegions: !failures.includes("surface"),
   recovery: null, // no cancellable adapter in this deliberately fixed probe

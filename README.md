@@ -5,8 +5,8 @@ sculpted figure to a dimensioned mount, or keep them as detachable parts,
 without replacing either source. The caller owns the editable design.
 
 **Current scope:** a [versioned evaluation client](docs/evaluation.md),
-an analytical reference, an offline browser consumer and a separate
-[reproducible Manifold build probe](engines/manifold/README.md).
+an analytical reference, an offline browser consumer and a bounded
+[Manifold Boolean adapter](engines/manifold/README.md#two-operand-adapter).
 No engine ships with the SDK. The [`private` flag](package.json) prevents
 accidental publication of this public source project.
 
@@ -28,8 +28,9 @@ It checks a known opening, discovers an operation, refuses a version mismatch
 and evaluates a placed point through a host-supplied fixture.
 
 For the additional native and WASM build check, use `bun run test:manifold`
-with Linux ARM64 Docker, cgroup v2 and `curl`. This rebuilds a single test
-operation from pinned upstream source and measures an isolated Chromium run.
+with Linux ARM64 Docker, cgroup v2 and `curl`. This rebuilds the fixed bore
+probe and a separate two-operand bridge from pinned upstream source. A packed
+consumer exercises union, difference and intersection in disposable workers.
 See [qualification evidence](docs/qualification.md) for the report and limits.
 
 ## Evaluate one operation

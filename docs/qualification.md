@@ -48,3 +48,8 @@ therefore still report **three gaps**: `recovery.cancelled`,
 Do not copy the synthetic results into the probe report. A direct
 `node engines/manifold/run.mjs` with local Chromium is diagnostic only:
 it reports unknown memory and any platform differences, not an isolated run.
+
+`test:manifold` also runs the [two-operand adapter](../engines/manifold/README.md#two-operand-adapter)
+in separate containers. These `boolean-fixture` reports require their **own**
+successful recovery observations and an empty gap list, not the probe's three
+expected gaps. They cover only the listed workloads, not all CAD designs.

@@ -19,8 +19,12 @@ build() {
 build native
 build wasm emcmake
 set -- -std=c++17 -O2 -DNDEBUG -ffp-contract=off -DMANIFOLD_PAR=-1 \
-    -DMANIFOLD_NO_IOSTREAM -DMANIFOLD_NO_FILESYSTEM -Iupstream/include /input/probe.cpp
-g++ "$@" -Inative/include native/src/libmanifold.a -o reference
-em++ "$@" -Iwasm/include wasm/src/libmanifold.a --no-entry -sEXPORTED_FUNCTIONS=_probe \
+    -DMANIFOLD_NO_IOSTREAM -DMANIFOLD_NO_FILESYSTEM -Iupstream/include
+g++ "$@" /input/probe.cpp -Inative/include native/src/libmanifold.a -o reference
+em++ "$@" /input/probe.cpp -Iwasm/include wasm/src/libmanifold.a --no-entry -sEXPORTED_FUNCTIONS=_probe \
     -sFILESYSTEM=0 -sINITIAL_MEMORY=33554432 -sALLOW_MEMORY_GROWTH=0 -o probe.wasm
-sha256sum reference probe.wasm
+g++ "$@" /input/boolean.cpp -Inative/include native/src/libmanifold.a -o boolean
+em++ "$@" /input/boolean.cpp -Iwasm/include wasm/src/libmanifold.a --no-entry \
+    -sEXPORTED_FUNCTIONS=_operandA,_operandB,_resultMesh,_combine \
+    -sFILESYSTEM=0 -sINITIAL_MEMORY=33554432 -sALLOW_MEMORY_GROWTH=0 -o boolean.wasm
+sha256sum reference probe.wasm boolean boolean.wasm
