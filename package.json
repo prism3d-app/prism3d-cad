@@ -19,6 +19,7 @@
   "exports": {
     ".": "./packages/evaluation/index.ts",
     "./analysis": "./packages/analysis/index.ts",
+    "./comparison": "./packages/evaluation/comparison.ts",
     "./adapter": "./packages/evaluation/adapter.ts",
     "./planegcs": "./packages/evaluation/planegcs.ts",
     "./manifold": "./packages/evaluation/manifold.ts",

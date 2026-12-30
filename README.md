@@ -67,6 +67,9 @@ bounded comparisons](docs/analysis.md) in design millimetres. It works on
 placed triangles, not a provider handle. Open patches can still be compared;
 they do not get a volume.
 
+Use `@prism3d/cad/comparison` to [compare an isolated candidate](docs/comparison.md)
+with an adopted mesh operation. Only the caller can change the design.
+
 ## Edit a polygon surface
 
 Use `@prism3d/cad/polygon` to [create a primitive, select a region and
