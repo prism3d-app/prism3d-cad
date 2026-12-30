@@ -33,11 +33,62 @@ driver refuses a collapsed cavity before calling the kernel; the worker
 also tests the browser binding's zero-width refusal followed by a successful
 edit. No handles may remain after releasing the browser arena.
 
-These are shape and dimension checks, not proof of arbitrary STEP support,
-hole location, complete reference continuity or print readiness. Both targets
-use the same kernel family. Independent analytic controls matter even when
-both agree. [#10](https://github.com/prism3d-app/prism3d-cad/issues/10) still
-requires the public adapter, other modeling operations and qualification.
+The fixed probe does not check arbitrary STEP support, hole location,
+reference continuity or print readiness. Both targets use the same kernel
+family. Independent analytic controls matter even when both agree.
+
+## Packed solid adapter
+
+`@prism3d/cad/occt` is a bounded development candidate. The host calls
+`bindAdapter(occtAdapter(pins, createWorker), limits, grant.signal)` with
+an already approved worker factory. Each session posts one `SolidRequest`.
+Inside that disposable worker, `runOcct(request, wasm, open)` verifies the
+WASM digest and calls the trusted host's `open` to get a `SolidKernel` with
+synchronous disposal. The host verifies the binding and worker separately.
+Only the standalone fixture uses the upstream JS glue. No application or
+extension loader is provided. See the [worker](adapter-worker.mjs) and
+[caller](exercise.mjs) for the exact handshake, test-only ready message
+and cancellation path.
+
+All operations use [protocol 1](../../docs/evaluation.md), version 1,
+right-handed design mm, and caller-named `solid.occt.binary.v4` outputs.
+These are OCCT binary B-reps scoped to the selected build, **not** meshes,
+portable STEP identities or serialized worker handles. One body unless
+stated otherwise. No extra parameters or references are accepted.
+
+| Operation | Inputs and parameters |
+| --- | --- |
+| `solid.extrude` | No inputs. Extrude the origin-based XY rectangle `lengthMm` × `widthMm` by `heightMm` along +Z. |
+| `solid.enclosure` | No inputs. Same three dimensions plus `wallMm` for the floor and sides, open at +Z. |
+| `solid.bracket` | No inputs. Same three dimensions plus `thicknessMm` for both legs, `centerXMm`, `centerYMm`, `radiusMm`, `depthMm`. The upright begins at x=0. Cut down from the foot's upper face; full thickness means through. |
+| `solid.import` | One `solid.step` Part 21 input, no parameters. OCCT must read one valid solid, not an assembly. The STEP reader performs file-unit conversion; no caller transform. |
+| `solid.holes` | One rectangular B-rep blank at the origin. Require `stock/top` and retain the blank ID. Specify the same four bore parameters plus `count` and +X `pitchMm` (zero for one hole). |
+| `solid.difference` | Two B-reps in target, cutter order, no parameters. Keep the target ID. Empty or split cuts refuse; never pick the largest fragment. |
+| `solid.pair` | Two B-reps, no parameters. Return both by input ID, in requested order, with no combining or implicit placement. |
+
+Lengths are 0.01–1000 mm except the single-hole pitch; count is an integer
+from 1 to 16. Require 0.001 mm clearance at side walls, between holes and
+at blind floors. Through holes have exactly the material depth. A missing or
+ambiguous top datum refuses; an impossible hole reports `invalid-feature`
+at the requested input and `stock/top`. No nearest-face fallback. `stock/top`
+means the unique upper plane on a checked six-sided box, not a persistent
+STEP face number. Further feature lineage is outside this subset.
+
+Admission reserves 1 GiB working space and 256 KiB per output; each input
+is also capped at 256 KiB. The fixture uses 15 s per evaluation and a 60 s
+batch limit. The 0.001 mm admission tolerance is for the tested cases, not
+a general import accuracy guarantee. The fixture hashes the actual packed
+adapter and worker, the release archive and WASM. It checks the two native
+cases, blind holes, a three-hole pattern, STEP stock, equal-volume reversed
+outputs, changed extents, split refusal and source preservation. Results are
+read back by another kernel *after* production workers terminate. Bounds,
+hole axes and depths use exactly representable fixture dimensions.
+
+This does not qualify arbitrary untrusted inputs, imported tolerances,
+production memory enforcement, or all [#10](https://github.com/prism3d-app/prism3d-cad/issues/10)
+features. A size check after a binding serializes cannot bound the binding's
+private allocations; keep the external no-swap limit and worker termination.
+The browser check reports the combined container peak after both runs.
 
 ## Reproduction and limits
 

@@ -76,6 +76,7 @@ function refusal(recipe: Recipe, reply: Extract<Reply, { ok: false }>): Result {
       return conflict(recipe, reply);
     case "missing-reference":
     case "ambiguous-reference":
+    case "invalid-feature":
     case "split-reference": {
       const { inputId, reference } = reply;
       const source = recipe.inputs.find(input => input.id === inputId);

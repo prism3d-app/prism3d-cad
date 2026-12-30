@@ -98,7 +98,8 @@ An executor must echo `id` and `recipeSha256` on every reply:
   `limit` or `failed`. Mesh operations may also report `invalid-mesh`,
   `disjoint`, `contact-only`, `empty-result` or `disconnected-result`
   (see [Boolean semantics](../engines/manifold/README.md#two-operand-adapter)).
-  For `missing-reference`, `ambiguous-reference` or
+  For `invalid-feature` (an impossible feature at a named location),
+  `missing-reference`, `ambiguous-reference` or
   `split-reference` also return the requested `inputId` and `reference`.
   Refuse rather than silently remapping. No refusal returns partial bodies.
 - For `sketch.solve` version 1 only, an executor that can identify conflicting

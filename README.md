@@ -47,6 +47,8 @@ build and conformance checks, not qualification.
 `bun run test:occt` compares an independently built ARM64 OpenCascade
 reference with a pinned browser release. The [STEP fixtures](engines/occt/README.md)
 check a bracket and open enclosure at two sizes, without triangulating them.
+The [packed solid adapter](engines/occt/README.md#packed-solid-adapter)
+exercises design-mm B-reps, drilling, ordered subtraction and named bodies.
 
 ## Evaluate one operation
 

@@ -24,6 +24,7 @@
     "./adapter": "./packages/evaluation/adapter.ts",
     "./planegcs": "./packages/evaluation/planegcs.ts",
     "./manifold": "./packages/evaluation/manifold.ts",
+    "./occt": "./packages/evaluation/occt.ts",
     "./polygon": "./packages/polygon/index.ts",
     "./sculpt": "./packages/sculpt/index.ts",
     "./qualification": "./packages/qualification/index.ts"

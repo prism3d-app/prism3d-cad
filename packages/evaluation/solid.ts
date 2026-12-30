@@ -1,0 +1,155 @@
+import type { Failure, Recipe, Repair, Source } from "./protocol";
+
+type Point = { x: number; y: number; z: number };
+type Bounds = { xmin: number; ymin: number; zmin: number; xmax: number; ymax: number; zmax: number };
+
+/** Structural subset of the pinned binding; numeric handles never leave this worker. */
+export interface SolidKernel {
+  makeBox(x: number, y: number, z: number): number;
+  makeCylinder(radius: number, height: number): number;
+  makeLineEdge(start: Point, end: Point): number;
+  makeWire(edges: number[]): number;
+  makeFace(wire: number): number;
+  extrude(shape: number, x: number, y: number, z: number): number;
+  translate(shape: number, x: number, y: number, z: number): number;
+  cut(stock: number, tool: number): number;
+  importStep(data: ArrayBuffer): number;
+  fromBREPBinary(data: Uint8Array): number;
+  toBREPBinary(shape: number): Uint8Array;
+  getSubShapes(shape: number, type: "solid" | "face"): number[];
+  isValid(shape: number): boolean;
+  isSolid(shape: number): boolean;
+  getVolume(shape: number): number;
+  getBoundingBox(shape: number): Bounds;
+}
+
+type Built = { ok: true; bodies: Map<string, number> } | { ok: false; reason: Failure } | ({ ok: false } & Repair);
+type Params = Recipe["parameters"];
+const unsupported = { ok: false, reason: "unsupported" } as const;
+const margin = 0.001;
+
+function single(k: SolidKernel, shape: number): number {
+  if (!k.isSolid(shape) || !k.isValid(shape)) throw new RangeError("Invalid solid");
+  const volume = k.getVolume(shape);
+  if (!(volume > 0 && Number.isFinite(volume))) throw new RangeError("Invalid volume");
+  return shape;
+}
+
+// OCCT can wrap even a one-solid Boolean result in a compound. Do not apply
+// this unwrapping rule to imports: an assembly may also contain loose geometry.
+function cut(k: SolidKernel, stock: number, tool: number) {
+  const result = k.cut(stock, tool);
+  if (!k.isValid(result)) return "failed";
+  const solids = k.getSubShapes(result, "solid");
+  if (!solids.length) return "empty-result";
+  if (solids.length !== 1) return "disconnected-result";
+  return single(k, solids[0]!);
+}
+
+function extrude(k: SolidKernel, p: Params) {
+  const x = p["lengthMm"]!, y = p["widthMm"]!;
+  const points = [{ x: 0, y: 0, z: 0 }, { x, y: 0, z: 0 }, { x, y, z: 0 }, { x: 0, y, z: 0 }];
+  const edges = points.map((start, i) => k.makeLineEdge(start, points[(i + 1) % 4]!));
+  return k.extrude(k.makeFace(k.makeWire(edges)), 0, 0, p["heightMm"]!);
+}
+
+function enclosure(k: SolidKernel, p: Params) {
+  const x = p["lengthMm"]!, y = p["widthMm"]!, z = p["heightMm"]!, wall = p["wallMm"]!;
+  if (Math.min(x - 2 * wall, y - 2 * wall, z - wall) < margin) return "unsupported";
+  const cavity = k.translate(k.makeBox(x - 2 * wall, y - 2 * wall, z), wall, wall, wall);
+  return cut(k, k.makeBox(x, y, z), cavity);
+}
+
+function fits(p: Params, left: number, right: number, width: number, height: number) {
+  const x = p["centerXMm"]!, y = p["centerYMm"]!, r = p["radiusMm"]!, depth = p["depthMm"]!;
+  const last = x + ((p["count"] ?? 1) - 1) * (p["pitchMm"] ?? 0);
+  const clearance = Math.min(x - left, right - last, y, width - y) - r;
+  if (clearance < margin || (depth !== height && height - depth < margin)) return false;
+  return !p["pitchMm"] || p["pitchMm"] >= 2 * r + margin;
+}
+
+function drill(k: SolidKernel, stock: number, p: Params, top: number) {
+  const radius = p["radiusMm"]!, depth = p["depthMm"]!;
+  const cutter = k.makeCylinder(radius, depth + 1);
+  for (let i = 0; i < (p["count"] ?? 1); ++i) {
+    const x = p["centerXMm"]! + i * (p["pitchMm"] ?? 0);
+    const result = cut(k, stock, k.translate(cutter, x, p["centerYMm"]!, top - depth));
+    if (typeof result !== "number") return result;
+    stock = result;
+  }
+  return stock;
+}
+
+function bracket(k: SolidKernel, p: Params) {
+  const x = p["lengthMm"]!, y = p["widthMm"]!, z = p["heightMm"]!, t = p["thicknessMm"]!;
+  if (z - t < margin || !fits(p, t, x, y, t)) return "unsupported";
+  const notch = k.translate(k.makeBox(x, y + 2, z), t, -1, t);
+  const blank = cut(k, k.makeBox(x, y, z), notch);
+  return typeof blank === "number" ? drill(k, blank, p, t) : blank;
+}
+
+function body(id: string, shape: number | Failure): Built {
+  if (typeof shape !== "number") return { ok: false, reason: shape };
+  return { ok: true, bodies: new Map([[id, shape]]) };
+}
+
+function boundaryPlanes(k: SolidKernel, faces: number[], bounds: Bounds) {
+  const planes = new Set<string>();
+  for (const face of faces) {
+    const b = k.getBoundingBox(face);
+    for (const axis of ["x", "y", "z"] as const) {
+      const min = b[`${axis}min`], max = b[`${axis}max`];
+      if (min === max && (min === 0 || min === bounds[`${axis}max`])) planes.add(`${axis}:${min}`);
+    }
+  }
+  return planes.size;
+}
+
+function rectangular(k: SolidKernel, stock: number, faces: number[], bounds: Bounds) {
+  if (faces.length !== 6 || bounds.xmin !== 0 || bounds.ymin !== 0 || bounds.zmin !== 0) return false;
+  if (boundaryPlanes(k, faces, bounds) !== 6) return false;
+  const volume = bounds.xmax * bounds.ymax * bounds.zmax;
+  return Number.isFinite(volume) && Math.abs(k.getVolume(stock) - volume) <= volume * 1e-10;
+}
+
+function holes(k: SolidKernel, source: Source, stock: number, p: Params): Built {
+  const location = { inputId: source.id, reference: source.references[0]! };
+  if (location.reference !== "stock/top") return { ok: false, ...location, reason: "missing-reference" };
+  const bounds = k.getBoundingBox(stock);
+  const { xmax, ymax, zmax } = bounds;
+  const faces = k.getSubShapes(stock, "face");
+  const tops = faces.filter(face => {
+    const bounds = k.getBoundingBox(face);
+    return bounds.zmin === zmax && bounds.zmax === zmax;
+  });
+  if (!tops.length) return { ok: false, ...location, reason: "missing-reference" };
+  if (tops.length !== 1) return { ok: false, ...location, reason: "ambiguous-reference" };
+  // Only a full rectangular blank at the design origin supports this datum.
+  if (!rectangular(k, stock, faces, bounds)) return unsupported;
+  if (!fits(p, 0, xmax, ymax, zmax)) return { ok: false, ...location, reason: "invalid-feature" };
+  return body(source.id, drill(k, stock, p, zmax));
+}
+
+async function imported(k: SolidKernel, input: Blob) {
+  const bytes = await input.arrayBuffer();
+  if (!new TextDecoder().decode(bytes.slice(0, 13)).startsWith("ISO-10303-21;")) return "unsupported";
+  return single(k, k.importStep(bytes));
+}
+
+export async function buildSolid(k: SolidKernel, recipe: Recipe, sources: readonly Blob[]): Promise<Built> {
+  const { operation, inputs, parameters: p } = recipe;
+  const id = recipe.outputs[0]!.id;
+  switch (operation) {
+    case "solid.extrude": return body(id, single(k, extrude(k, p)));
+    case "solid.bracket": return body(id, bracket(k, p));
+    case "solid.enclosure": return body(id, enclosure(k, p));
+    case "solid.import": return body(id, await imported(k, sources[0]!));
+  }
+  const load = async (blob: Blob) => single(k, k.fromBREPBinary(new Uint8Array(await blob.arrayBuffer())));
+  const first = await load(sources[0]!);
+  if (operation === "solid.holes") return holes(k, inputs[0]!, first, p);
+  const second = await load(sources[1]!);
+  if (operation === "solid.difference") return body(id, cut(k, first, second));
+  if (operation !== "solid.pair") return unsupported;
+  return { ok: true, bodies: new Map([[inputs[0]!.id, first], [inputs[1]!.id, second]]) };
+}
