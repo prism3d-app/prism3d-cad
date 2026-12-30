@@ -6,11 +6,15 @@ function positive(x: number) {
   return Number.isFinite(x) && x > 0 && x <= 1e6;
 }
 
-function validOpening({ name, inward, mouth, diameterMm, toleranceMm, depthMm }: Opening) {
-  vector(mouth);
+export function validFrame(name: string, origin: Point, inward: Point) {
+  vector(origin);
   vector(inward);
-  return identifier(name) && inward.filter(x => x !== 0).length === 1 && inward.includes(1) !== inward.includes(-1)
-    && positive(diameterMm) && positive(toleranceMm) && toleranceMm < diameterMm && positive(depthMm);
+  return identifier(name) && inward.filter(x => x !== 0).length === 1 && inward.includes(1) !== inward.includes(-1);
+}
+
+export function validOpening({ name, inward, mouth, diameterMm, toleranceMm, depthMm }: Opening) {
+  return validFrame(name, mouth, inward) && positive(diameterMm)
+    && positive(toleranceMm) && toleranceMm < diameterMm && positive(depthMm);
 }
 
 function paired(a: Opening, b: Opening) {

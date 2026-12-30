@@ -10,6 +10,7 @@
     "packages/manufacturing/*.ts",
     "packages/evaluation/*.ts",
     "packages/polygon/*.ts",
+    "packages/protection/*.ts",
     "packages/scan/*.ts",
     "packages/sculpt/*.ts",
     "packages/qualification/index.ts",
@@ -29,6 +30,7 @@
     "./manifold": "./packages/evaluation/manifold.ts",
     "./occt": "./packages/evaluation/occt.ts",
     "./polygon": "./packages/polygon/index.ts",
+    "./protection": "./packages/protection/index.ts",
     "./scan": "./packages/scan/index.ts",
     "./sculpt": "./packages/sculpt/index.ts",
     "./qualification": "./packages/qualification/index.ts"
