@@ -76,6 +76,9 @@ The packed browser check refuses an impossible shelf, then edits its span.
 
 ## Inspect geometry
 
+Use `@prism3d/cad/scan` to [register overlapping handle scans](docs/scan.md)
+and distinguish observations, rejected samples and inferred patches.
+
 Use `@prism3d/cad/analysis` for [located mesh diagnostics, sections and
 bounded comparisons](docs/analysis.md) in design millimetres. It works on
 placed triangles, not a provider handle. Open patches can still be compared;
