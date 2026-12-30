@@ -32,6 +32,12 @@ function success(result: Result) {
   return result;
 }
 
+function named(result: Result, id = "result") {
+  const output = success(result).outputs.find(port => port.id === id);
+  if (!output) throw new Error(`Missing output ${id}`);
+  return output;
+}
+
 function operand({ id, bytes, sha256, representation, space, units }: Evaluated): Source {
   return { id, bytes, sha256, representation, space, units, references: [] };
 }
@@ -39,7 +45,7 @@ function operand({ id, bytes, sha256, representation, space, units }: Evaluated)
 async function compose(client: Evaluator, size: number) {
   const shape = async (id: string, value: number) => {
     const text = JSON.stringify({ ...recipe, parameters: { size: value }, outputs: [{ id, representation: mesh }] });
-    return success(await client.rebuild(id, text, [original])).outputs[0]!;
+    return named(await client.rebuild(id, text, [original]), id);
   };
   const inputs = [await shape("figure", 10), await shape("mount", size)];
   const text = JSON.stringify({ ...recipe, inputs: inputs.map(operand) });
@@ -63,8 +69,8 @@ test("a changed mount leaves the figure alone and recomposes to the same cold by
   expect(edited.provenance.recipeSha256).not.toBe(first.provenance.recipeSha256);
   const cold = await compose(new Evaluator(description, { ...limits, maxRetainedBytes: 0 }, execute), 8);
   expect(cold.provenance.recipeSha256).toBe(edited.provenance.recipeSha256);
-  expect(await cold.outputs[0]!.data.text()).toBe(await edited.outputs[0]!.data.text());
-  expect(cold.outputs[0]!.sha256).toBe(replay.outputs[0]!.sha256);
+  expect(await named(cold).data.text()).toBe(await named(edited).data.text());
+  expect(named(cold).sha256).toBe(named(replay).sha256);
 });
 
 test("the same step ID never masks changes to the resolved recipe", async () => {
@@ -102,7 +108,7 @@ test("missing dependencies, altered bytes and different builds never hit an old 
     const rebuilt = success(await other.rebuild("same", text, [original]));
     expect(rebuilt.provenance.reusedFrom).toBeUndefined();
     expect(rebuilt.provenance.recipeSha256).not.toBe(first.provenance.recipeSha256);
-    expect(rebuilt.outputs[0]!.sha256).toBe(success(await other.evaluate(text, [original])).outputs[0]!.sha256);
+    expect(named(rebuilt).sha256).toBe(named(await other.evaluate(text, [original])).sha256);
   }
   const hit = success(await client.rebuild("same", json, [original]));
   expect(hit.provenance.reusedFrom).toBe(first.provenance.id);
@@ -129,7 +135,7 @@ test("evict whole least recently used steps, including multi-output replacement 
   client.release("b");
   client.release("b");
   expect(client.retainedBytes).toBe(0);
-  expect(await result.outputs[0]!.data.text()).toBe("part");
+  expect(await named(result, "figure").data.text()).toBe("part");
   const small = new Evaluator(description, { ...limits, maxRetainedBytes: 4 }, execute);
   await small.rebuild("b", json, [original]);
   expect(success(await small.rebuild("b", pair, [original])).outputs).toHaveLength(2);
@@ -168,11 +174,11 @@ test("reuse rechecks admission and withdrawal drops all bytes without keeping a 
   const client = bindAdapter(adapter, { ...limits, maxWorkingBytes: 1 }, grant.signal);
   const build = () => client.rebuild("a", json, [original]);
   const result = success(await build());
-  Object.assign(result.outputs[0]!, { sha256: "changed", data: new Blob(["other"]) });
+  Object.assign(named(result), { sha256: "changed", data: new Blob(["other"]) });
   expect(await build()).toEqual({ ok: false, reason: "unsupported" });
   const hit = success(await build());
-  expect(await hit.outputs[0]!.data.text()).toBe("part");
-  expect(hit.outputs[0]!.sha256).not.toBe("changed");
+  expect(await named(hit).data.text()).toBe("part");
+  expect(named(hit).sha256).not.toBe("changed");
   expect(checks).toBe(3);
   expect(released).toBe(1);
   expect(client.retainedBytes).toBe(4);
