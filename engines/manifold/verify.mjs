@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
+const artifacts = readFileSync(new URL("./artifacts.sha256", import.meta.url), "utf8").trim().split("\n");
+
 export function checkedBytes(name, bytes) {
-  const expected = readFileSync(new URL("./artifacts.sha256", import.meta.url), "utf8")
-    .trim().split("\n").filter(line => line.endsWith(`  ${name}`));
+  const expected = artifacts.filter(line => line.endsWith(`  ${name}`));
   const digest = createHash("sha256").update(bytes).digest("hex");
   assert.deepEqual(expected, [`${digest}  ${name}`], `Unreviewed ${name}: ${digest}`);
   return bytes;
