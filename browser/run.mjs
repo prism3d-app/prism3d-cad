@@ -59,7 +59,10 @@ try {
       reused: true, retained: 10, afterWithdrawal: 0,
       xyz: "[-8,18,31]", digest: "4b1a9c4bedf9d573c8b56d5c8485d68bf09c66ac039afbe7168a6ee4cd8c8569", original: "[1,2,3]",
     });
-    const { split, ...analysis } = replies.analysis;
+    const { split, stack, ...analysis } = replies.analysis;
+    const { elapsedMs, ...inspection } = stack;
+    assert.deepEqual(inspection, { volumeMm3: null, shells: 256, defects: 256, detached: true });
+    console.log("Inspect 1024 faces in 256 separated shells", { elapsedMs });
     const { source, protection, ...polygon } = analysis.polygon;
     assert.deepEqual(protection, { refused: "anchor", name: "miniature/seat", gap: 0.5, deviation: 0 });
     assert.deepEqual({ ...analysis, polygon }, {

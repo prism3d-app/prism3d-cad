@@ -78,10 +78,18 @@ face and no unused vertices (at most 3072 points, 49160 packed bytes).
 Coordinates and normal components must be finite, within ±1,000,000 and
 exact multiples of 2⁻¹⁶⁰; errors must be finite in [0, 1,000,000] mm.
 Malformed or excessive geometry throws `RangeError`; fix and retry with
-fresh data. No mutation, fallback or partial acceptance on refusal. Pair
-checks are quadratic in the worst case, including possible diagnostic
-output. Use small fixtures or an isolated worker; these synchronous routines
-are not a scan-scale index, runtime budget or cancellation mechanism.
+fresh data. No mutation, fallback or partial acceptance on refusal.
+
+For self-intersection checks, `inspectMesh` sorts exact face bounds and
+sweeps the coordinate axis with the fewest overlapping intervals. Touching
+intervals count as overlapping. Only boxes overlapping on all three axes
+reach the exact triangle test. Original face IDs and diagnostic order do
+not depend on sweep order. On the packed browser's 256 separated tetrahedra
+this visits 1,536 projected pairs instead of scanning 523,776 face pairs.
+Sorting needs linear scratch space; dense overlap can still produce
+quadratically many tests and diagnostics. Clearance and deviation have
+separate costs. Keep these synchronous routines in an isolated worker;
+the sweep does not change the face limit or provide cancellation.
 
 Binary coordinates scale exactly to integers. Incidence, projection,
 intersection, nearest comparisons and signed volume sums use `bigint`
