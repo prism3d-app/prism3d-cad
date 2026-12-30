@@ -3,11 +3,19 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 const artifacts = readFileSync(new URL("./artifacts.sha256", import.meta.url), "utf8").trim().split("\n");
+const inputs = readFileSync(new URL("./inputs.sha256", import.meta.url), "utf8").trim().split("\n");
+
+export function lockedDigest(name) {
+  const lines = [...artifacts, ...inputs].filter(line => line.endsWith(`  ${name}`));
+  assert.equal(lines.length, 1, `Unreviewed ${name}`);
+  const [digest, file] = lines[0].split("  ");
+  assert.equal(file, name);
+  return digest;
+}
 
 export function checkedBytes(name, bytes) {
-  const expected = artifacts.filter(line => line.endsWith(`  ${name}`));
   const digest = createHash("sha256").update(bytes).digest("hex");
-  assert.deepEqual(expected, [`${digest}  ${name}`], `Unreviewed ${name}: ${digest}`);
+  assert.equal(digest, lockedDigest(name), `Unreviewed ${name}: ${digest}`);
   return bytes;
 }
 

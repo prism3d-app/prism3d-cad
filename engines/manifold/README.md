@@ -3,18 +3,17 @@
 This check builds **one fixed operation**, not an adapter, engine package
 or permission to distribute a binary. It has no user-supplied inputs.
 Use Bash or a POSIX shell from the repository root with `curl`, Docker
-supporting `linux/arm64`, Bun 1.4.4 and Node 24.22.1:
+supporting `linux/arm64` with cgroup v2 peak counters, Bun 1.4.4 and Node 24.22.1:
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
-bunx playwright install chromium
 bun run test:manifold
 ```
 
-On a Linux runner missing browser libraries, install Chromium with
-`bunx playwright install --with-deps chromium`. A native ARM64 runner is
-the reference environment. The standard `bun run check` does not require
-Docker. No sibling checkout, application server, device or credentials.
+The [measurement container](measure.sh) supplies a pinned Chromium and
+captures the [evidence report](../../docs/qualification.md). A native ARM64
+runner is the reference environment. The standard `bun run check` does not
+require Docker. No sibling checkout, application server, device or credentials.
 
 ## Inputs and outputs
 
@@ -33,7 +32,7 @@ Docker. No sibling checkout, application server, device or credentials.
   module and native mesh in that order. A mismatch stops before running
   either new binary. A result mismatch prevents promotion of the new pair.
 - The ignored `target/manifold` receives only `native.mesh` and `probe.wasm`.
-  `node engines/manifold/run.mjs` rechecks those exact bytes, rejects any
+  `sh engines/manifold/measure.sh` rechecks those exact bytes, rejects any
   WASM imports and compares an offline Chromium run with the ARM64 reference.
   The module has a fixed 32 MiB linear memory, not a process memory bound.
 

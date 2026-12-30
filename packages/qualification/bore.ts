@@ -6,6 +6,11 @@ const radius = 3.1;
 const opening = centredOpeningMm(2 * radius, sides);
 const volume = 400 - 4 * sides / 2 * radius ** 2 * Math.sin(2 * Math.PI / sides);
 const lengthTolerance = 0.00001;
+export const boreCriteria = {
+  diameterMm: { expected: opening, tolerance: lengthTolerance },
+  volumeMm3: { expected: volume, tolerance: 0.001 },
+  maxDeviationMm: { expected: 0, tolerance: lengthTolerance },
+} as const;
 type Point = [number, number, number];
 
 function readMesh(bytes: Uint8Array) {
@@ -118,7 +123,7 @@ export function inspectBoreFixture(bytes: Uint8Array) {
   }
   const failures: string[] = [];
   if (Math.abs(diameterMm - opening) > lengthTolerance) failures.push("opening");
-  if (Math.abs(volumeMm3 - volume) > 0.001) failures.push("signed-volume");
+  if (Math.abs(volumeMm3 - volume) > boreCriteria.volumeMm3.tolerance) failures.push("signed-volume");
   if (maxDeviationMm > lengthTolerance) failures.push("surface");
   return { diameterMm, volumeMm3, maxDeviationMm, failures };
 }
