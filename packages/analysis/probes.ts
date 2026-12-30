@@ -26,16 +26,14 @@ function distance(hit: Hit | undefined) {
 /** First intersections in the inward and outward face-normal directions. */
 export function probe(face: Triangle, targets: readonly Triangle[]) {
   const origin3 = face.corners.reduce<Vector>(([x, y, z], p) => [x + p[0], y + p[1], z + p[2]], [0n, 0n, 0n]);
-  let inward: Hit | undefined, outward: Hit | undefined;
+  const nearest: { inward?: Hit; outward?: Hit } = {};
   for (const target of targets) {
     if (target === face) continue;
     const hit = crossing(origin3, face.normal, target);
     if (!hit) continue;
-    if (hit.outward) {
-      if (!outward || hit.squared < outward.squared) outward = hit;
-    } else if (!inward || hit.squared < inward.squared) {
-      inward = hit;
-    }
+    const side = hit.outward ? "outward" : "inward";
+    const previous = nearest[side];
+    if (!previous || hit.squared < previous.squared) nearest[side] = hit;
   }
-  return { thickness: distance(inward), gap: distance(outward) };
+  return { thickness: distance(nearest.inward), gap: distance(nearest.outward) };
 }
