@@ -1,0 +1,100 @@
+# Solidcore native and browser reference
+
+This fixed [#52](https://github.com/prism3d-app/prism3d-cad/issues/52)
+comparison uses the kernel directly. It does not import OpenCascade, its
+measurements, app code, models or browser bindings. It is **not** an SDK
+adapter, a qualified engine or approval for distribution.
+
+From a clean checkout with Bun 1.4.4, `curl`, GNU tar with xz, and Linux
+ARM64 Docker with cgroup v2:
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+bun test engines/solidcore --coverage
+bun run test:solidcore
+```
+
+The unit tests exercise the comparator on a fixed native record, including
+a shifted bore with unchanged volume. Only the last command builds and
+executes real solids. It checks the native record byte-for-byte, then
+runs the WASM in a fresh offline Chromium worker.
+
+## Geometry
+
+Use the dimensions of [#37](https://github.com/prism3d-app/prism3d-cad/issues/37)
+without depending on its implementation. The origin is the stock minimum;
++Z is up. The stock measures 40 or 48 × 24 × 20 mm. The L has a 4 mm
+upright at minimum X and a 4 mm foot at minimum Z. Cut down from the foot
+top at (length − 12, 12) mm. A separate enclosure has no lid.
+
+| Case | Initial | Edited |
+| --- | ---: | ---: |
+| Radius (mm) | 3 | 4 |
+| Through, 4 mm deep (mm³) | 5262.902664 | 5942.938070 |
+| Blind, 2 mm deep (mm³) | 5319.451332 | 6043.469035 |
+| Wall and floor (mm) | 2 | 3 |
+| Enclosure (mm³) | 6240 | 10188 |
+
+`probe.rs` subtracts real box and cylinder tools from independent stock
+copies, checks outward manifold validity, integrity and Level2 diagnostics,
+and remeasures the retained stock. Require two regions (material and
+exterior) with two oriented shells in this kernel. The volume integral
+uses accuracy 1e-9. No record is returned on kernel failure. Exercise a
+kernel refusal for zero width and driver refusals for collapsed cavity,
+tangent bore and zero or excessive depth, then retry in the same kernel.
+
+`compare.mjs` checks both targets against analytic subtraction and each
+other. Require signed volume within 0.001 mm³, exact face and shell counts,
+and coordinates within 0.00001 mm for **all** corners, the seam endpoints,
+cylinder radius, centre and trimmed height. Check the axis components to
+1e-5. The seam convention belongs to this pin only. These measurements are
+not persistent feature identities, proof of STEP interchange, or an
+accuracy promise for other inputs.
+
+## Reproduction and limits
+
+`build.sh` uses a fresh directory under `target/`. The ARM64 Rust 1.100.1
+Bookworm image is locked by manifest digest. `inputs.sha256` locks the
+upstream archive, WASM standard library, driver and compiler script.
+Only `cargo fetch --locked` needs network access in Docker. The offline
+build uses `--frozen` with no patches or shared build caches. Build just
+`solidcore-kernel` and dependencies, unoptimized and stripped, not the
+upstream test corpus. Allow 3 CPUs and 12 GiB without swap for at most
+15 minutes of compilation; serialize WASM code generation. Check both
+artifact hashes before running either. Limit native execution to 20 s.
+
+The browser test uses a pinned Playwright image with 2 CPUs and 1 GiB
+without swap, a 30 s worker deadline and a 60 s process deadline. The
+import-free WASM module has an 8 MiB stack and a 64 MiB linear memory
+ceiling. The worker returns a single bounded measurement record and is
+terminated, never reused. Report the browser version, elapsed time, linear
+memory and container peak including Chromium and transport copies. This is
+not a production memory estimate or cancellation test.
+
+The [workflow](../../.github/workflows/solidcore.yml) rebuilds on reference,
+workflow or Bun lock changes and missing base history. To update pins,
+review source, toolchain, dependency and notice changes together. Rebuild
+twice from clean directories, inspect the hashes and independent geometry,
+and review the lock and record changes together. Do not accept drifting
+hashes automatically.
+
+## Source and notices
+
+- [Solidcore](https://github.com/tangency-labs/solidcore/tree/d0a8d1b8b9280508fd341c7041ddeb98c770273d)
+  is an Apache-2.0 Rust port of SMLib and SM_API from NVIDIA USD BRep
+  v1.0.1, not OCCT. Preserve its [LICENSE](https://github.com/tangency-labs/solidcore/blob/d0a8d1b8b9280508fd341c7041ddeb98c770273d/LICENSE),
+  [NOTICE](https://github.com/tangency-labs/solidcore/blob/d0a8d1b8b9280508fd341c7041ddeb98c770273d/NOTICE)
+  and [attribution](https://github.com/tangency-labs/solidcore/blob/d0a8d1b8b9280508fd341c7041ddeb98c770273d/ATTRIBUTION.md).
+  The attribution excludes OCCT translation and USD/Hydra. No application
+  source or third-party test corpus is needed.
+- `notices.sha256` binds these files and the upstream Cargo.lock containing
+  the registry versions and archive checksums. The kernel's workspace
+  dependencies declare Apache-2.0. Registry build and normal dependencies
+  offer MIT or Apache-2.0 except for `foldhash` (Zlib), `libm` (MIT with
+  additional upstream notices), and `unicode-ident` (MIT or Apache-2.0
+  **and** Unicode-3.0). Preserve those additional license files, also
+  locked here. Review Rust runtime and linked system library notices
+  separately before considering any redistribution.
+- [brepkit 4.12.21](https://github.com/andymai/brepkit/tree/cd8f9f2db6a000e8a4ba336116705cd81f6c5258)
+  is AGPL-3.0-only and is not used in this trial. Earlier results on a
+  different version are not evidence about this pin.

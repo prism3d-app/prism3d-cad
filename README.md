@@ -38,6 +38,11 @@ probe and a separate two-operand bridge from pinned upstream source. A packed
 consumer exercises union, difference and intersection in disposable workers.
 See [qualification evidence](docs/qualification.md) for the report and limits.
 
+`bun run test:solidcore` rebuilds an independent [Solidcore reference](engines/solidcore/README.md)
+on Linux ARM64 Docker. Check both bracket sizes, blind pockets and enclosures
+on native and browser WASM against analytical controls. This is a fixed
+comparison, not a selectable provider.
+
 `bun run test:planegcs` uses Linux ARM64 Docker and `curl` to rebuild a
 [fixed sketch probe and separate solver bridge](engines/planegcs/README.md).
 Compare native and browser dimensions, remaining freedom and conflicts.
@@ -81,6 +86,10 @@ against an independent manufacturing plan. Reuse requires current evaluation
 receipts, exact placed bytes, surface evidence and, for detachable parts,
 two measured magnet recesses. It neither rewrites sources nor slices.
 
+Use `@prism3d/cad/attachments` to [form paired recesses, pins and keyed
+splits, or hollow a freeform mesh](docs/attachments.md). These are geometry
+operations, not a substitute for checking the final manufacturing bytes.
+
 ## Edit a polygon surface
 
 Use `@prism3d/cad/polygon` to [create a primitive, select a region and
@@ -90,6 +99,10 @@ reference maps before accepting an edit. History stays with the caller.
 Use `@prism3d/cad/sculpt` to [preview a masked brush stroke or stamp](docs/sculpt.md)
 on a selected region. The packed browser check cancels a preview, refuses
 an over-budget refinement and retries on an unchanged miniature.
+
+Use `@prism3d/cad/protection` to [check a named seat or blind pocket](docs/protection.md)
+against the original surface and an independent clearance gauge. Check
+again after every edit, even when the sculpt mask was preserved.
 
 ## Qualification reference
 
