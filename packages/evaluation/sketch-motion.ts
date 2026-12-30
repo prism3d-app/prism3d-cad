@@ -40,8 +40,9 @@ function project(path: Path | undefined, dx: number, dy: number): Offset | undef
   }
   const length = Math.hypot(dx - x, dy - y);
   if (length <= minimumMm) return; // every point on the circle is equally close
-  const ratio = Math.hypot(x, y) / length;
-  return [x + (dx - x) * ratio, y + (dy - y) * ratio];
+  const radius = Math.hypot(x, y);
+  const correction = (radius - length) / length;
+  return [dx + (dx - x) * correction, dy + (dy - y) * correction];
 }
 
 function freedom(path: Path | undefined, dof: number): SolvedSketch["freedom"] {
@@ -66,9 +67,10 @@ function trajectory(problem: Problem, xy: Float64Array) {
   return { path, rules };
 }
 
-function misses(dx: number, dy: number, offset: Offset | undefined) {
+function misses(path: Path | undefined, dx: number, dy: number, offset: Offset | undefined) {
   if (!offset) return true;
-  return Math.hypot(dx - offset[0], dy - offset[1]) > Number.EPSILON * 16 * Math.hypot(dx, dy);
+  const radius = path?.kind === "circular" ? Math.hypot(path.x, path.y) : 0;
+  return Math.hypot(dx - offset[0], dy - offset[1]) > Number.EPSILON * 16 * Math.max(radius, Math.hypot(dx, dy));
 }
 
 export function position(problem: Problem, xy: Float64Array, dof: number) {
@@ -80,10 +82,12 @@ export function position(problem: Problem, xy: Float64Array, dof: number) {
   const [id, mode, dx, dy] = move;
   const displacement = project(path, dx, dy);
   if (!displacement) return;
-  if (misses(dx, dy, displacement) && (mode === "exact" || Math.hypot(...displacement) <= 1e-12)) {
-    const ids = rules.filter(rule => misses(dx, dy, project(rule.path, dx, dy))).map(rule => rule.id);
+  if (misses(path, dx, dy, displacement) && (mode === "exact" || Math.hypot(...displacement) <= 1e-12)) {
+    const ids = rules.filter(rule => misses(rule.path, dx, dy, project(rule.path, dx, dy))).map(rule => rule.id);
     if (!ids.length) return;
     return { conflict: [id, ...ids] };
   }
-  return { freedom: available, displacement };
+  // Projection tests feasibility. Apply an admitted exact request verbatim,
+  // then check the actual translated geometry against every constraint.
+  return { freedom: available, displacement: mode === "exact" ? [dx, dy] as const : displacement };
 }

@@ -178,3 +178,36 @@ test("two distinct fixed contacts block rigid motion without discarding either g
     expect(JSON.parse(await result.outputs[0].data.text()).freedom).toEqual({ across: false, up: false, internal: 0 });
   }
 });
+
+test("select either side from identical seeds with a moving round or a moving line", async () => {
+  const client = createClient(new AbortController(), () => {});
+  for (const [side, sign] of [["left", 1], ["right", -1]]) {
+    const round = await evaluate(client, {
+      points: [["p", 5, 1]], rounds: [["rim", "p", 1]], guides: [["rail", "line", 0, 0, 10, 0]],
+      constraints: [["size", "radius", "rim", "r"], ["touch", "tangent", "rim", "rail", side]],
+      parameters: { r: 1 },
+    });
+    expect(round.ok).toBe(true);
+    expect(JSON.parse(await round.outputs[0].data.text()).points[0][2]).toBeCloseTo(sign, 7);
+    const line = await evaluate(client, {
+      points: [["a", 0, 0], ["b", 10, 0]], lines: [["rail", "a", "b"]], guides: [["rim", "circle", 5, 1, 1]],
+      constraints: [["horizontal", "horizontal", "a", "b"], ["start", "fixX", "a", "x"],
+        ["end", "fixX", "b", "y"], ["touch", "tangent", "rail", "rim", side]],
+      parameters: { x: 0, y: 10 },
+    });
+    expect(line.ok).toBe(true);
+    for (const [, , y] of JSON.parse(await line.outputs[0].data.text()).points) expect(y).toBeCloseTo(1 - sign, 7);
+  }
+});
+
+test("small exact motion along a unit contact circle survives projection", async () => {
+  const client = createClient(new AbortController(), () => {});
+  const orbit = {
+    ...guideCases[7], points: [["p", 0, 0]], rounds: [["rim", "p", 0.5]],
+    guides: [["pin", "circle", 1, 0, 0.5]], parameters: { r: 0.5 },
+  };
+  const delta = [1e-8, 0.0001414213558837561];
+  const result = await evaluate(client, orbit, ["move", "exact", ...delta]);
+  expect(result.ok).toBe(true);
+  expect(JSON.parse(await result.outputs[0].data.text()).displacement).toEqual(delta);
+});

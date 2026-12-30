@@ -12,6 +12,8 @@ struct Rule { double kind, a, b, c, d, value, s, t; };
 static_assert(sizeof(Rule) == 8 * sizeof(double));
 double xy[40], conflicts[64];
 Rule rows[64];
+struct Contact { double x, y, angle; };
+Contact contacts[64];
 constexpr int failure = -65;
 
 bool inRange(double value) {
@@ -84,7 +86,27 @@ bool lines(GCS::System& system, GCS::VEC_pD& unknowns, Rule& rule, int tag, int 
     return true;
 }
 
-bool roundRule(GCS::System& system, Rule& rule, int tag, GCS::Point& point, double* radius) {
+// The built-in point-to-line distance is unsigned. Construct a radius
+// from a movable contact on the line to the center at the requested turn.
+bool tangent(GCS::System& system, GCS::VEC_pD& unknowns, GCS::Line& axis,
+             GCS::Point& center, double* radius, double side, int tag) {
+    const double dx = *axis.p2.x - *axis.p1.x, dy = *axis.p2.y - *axis.p1.y;
+    const double length = std::hypot(dx, dy);
+    if (!(length > 1e-6) || std::abs(side) != 1) return false;
+    Contact& contact = contacts[tag - 1];
+    contact.x = *center.x + side * *radius * dy / length;
+    contact.y = *center.y - side * *radius * dx / length;
+    contact.angle = side * std::acos(0.0);
+    GCS::Point foot(&contact.x, &contact.y);
+    unknowns.insert(unknowns.end(), {foot.x, foot.y});
+    system.addConstraintPointOnLine(foot, axis, tag);
+    system.addConstraintP2PDistance(foot, center, radius, tag);
+    system.addConstraintL2LAngle(axis.p1, axis.p2, foot, center, &contact.angle, tag);
+    return true;
+}
+
+bool roundRule(GCS::System& system, GCS::VEC_pD& unknowns, Rule& rule, int tag,
+               GCS::Point& point, double* radius) {
     GCS::Point fixed(&rule.c, &rule.d);
     switch (static_cast<int>(rule.kind)) {
     case Radius:
@@ -97,8 +119,7 @@ bool roundRule(GCS::System& system, Rule& rule, int tag, GCS::Point& point, doub
         GCS::Line axis;
         axis.p1 = fixed;
         axis.p2 = GCS::Point(&rule.s, &rule.t);
-        system.addConstraintP2LDistance(point, axis, radius, tag);
-        break;
+        return tangent(system, unknowns, axis, point, radius, rule.value, tag);
     }
     default: return false;
     }
@@ -107,13 +128,12 @@ bool roundRule(GCS::System& system, Rule& rule, int tag, GCS::Point& point, doub
 
 // Guide coordinates live in the invocation's rule buffer, never in the
 // unknown vector. Solver tags therefore remain one-to-one with caller rules.
-bool guided(GCS::System& system, Rule& rule, int tag, int count, int radii) {
+bool guided(GCS::System& system, GCS::VEC_pD& unknowns, Rule& rule, int tag, int count, int radii) {
     GCS::Point fixed(&rule.c, &rule.d);
     if (rule.kind == LineOnRound) {
         GCS::Line moving;
         if (!line(moving, rule.a, rule.b, count)) return false;
-        system.addConstraintP2LDistance(fixed, moving, &rule.value, tag);
-        return true;
+        return tangent(system, unknowns, moving, fixed, &rule.value, rule.s, tag);
     }
     if (!validIndex(rule.a, count) || static_cast<int>(rule.a) % 2) return false;
     double* x = xy + static_cast<int>(rule.a);
@@ -123,7 +143,7 @@ bool guided(GCS::System& system, Rule& rule, int tag, int count, int radii) {
         return true;
     }
     if (!validIndex(rule.b - count, radii)) return false;
-    return roundRule(system, rule, tag, point, xy + static_cast<int>(rule.b));
+    return roundRule(system, unknowns, rule, tag, point, xy + static_cast<int>(rule.b));
 }
 
 bool add(GCS::System& system, GCS::VEC_pD& unknowns, int index, int count, int radii) {
@@ -131,7 +151,7 @@ bool add(GCS::System& system, GCS::VEC_pD& unknowns, int index, int count, int r
     const int tag = index + 1;
     if (!validIndex(rule.kind, LineOnRound + 1) || !std::isfinite(rule.value)) return false;
     if (rule.kind == Scalar) return scalar(system, rule, tag, count);
-    if (rule.kind >= Target) return guided(system, rule, tag, count, radii);
+    if (rule.kind >= Target) return guided(system, unknowns, rule, tag, count, radii);
     return lines(system, unknowns, rule, tag, count);
 }
 
