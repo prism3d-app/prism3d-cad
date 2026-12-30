@@ -39,6 +39,10 @@ probe and a separate two-operand bridge from pinned upstream source. A packed
 consumer exercises union, difference and intersection in disposable workers.
 See [qualification evidence](docs/qualification.md) for the report and limits.
 
+After `test:manifold`, run `bun run test:hybrid` for the [combined fixture](engines/hybrid/README.md).
+It joins a sculpted miniature to an OpenCascade plinth or cuts opposed magnet
+pockets in two separately validated parts, then repeats from cold sources.
+
 After `bun run test:manifold`, run `bun run test:clipper2` to rebuild a
 second native and WASM provider and compare both packed adapters on
 prismatic cutters, a thin wall, disjoint and contact cases. This checks

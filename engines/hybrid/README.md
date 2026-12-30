@@ -1,0 +1,58 @@
+# Hybrid composition in offline Chromium
+
+Run from the repository root on Linux ARM64 with Docker, cgroup v2,
+`curl`, Node 24.22.1 and Bun 1.4.4:
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+bun run test:manifold
+bun run test:hybrid
+```
+
+The second test reuses the [locked Manifold bridge](../manifold/README.md)
+and checks the [OpenCascade archive and notices](../occt/README.md) before
+loading it. Both are test candidates only. Retain the upstream notices
+described there. The [miniature and cutters](../../browser/hybrid-fixture.ts)
+are original fixtures under this project's license. No model download,
+engine redistribution, runtime grant or application is involved.
+
+## What the report proves
+
+The [caller](../../browser/hybrid.ts) imports from the packed SDK. It keeps
+the binary `solid.extrude/1` output and the sculpted mesh separate. A fresh
+OCCT instance reads the 24 × 20 × 5 mm solid and tessellates a disposable copy.
+Only this planar box permits exact corner deduplication; this is not a
+general B-rep conversion or a bound for curved surfaces.
+
+- **Joined:** `mesh.union/1` sinks the 16 × 14 mm foot by 1 mm. Expect one
+  4,156 mm³ body. Refuse a 1 mm gap, single corner contact and a working
+  budget one byte below 32 MiB. Cancel after worker load, validate the
+  retained good receipt again, then reproduce it with a new worker.
+- **Detachable:** keep the seats at z = 5, on the axis through (12, 10).
+  Use `mesh.difference/1` twice with a 32-sided, 2 mm deep tool. Submit
+  receipts in reverse plan order. Only `figure` and `base` pass through
+  [manufacturing validation](../../packages/manufacturing/index.ts), with
+  opposed openings, independent landmarks and a 0.05 mm diameter allowance.
+  The [independent controls](verify.mjs) compare full-depth openings to
+  `diameter × cos(π/32)`, inspect seat area and orientation, and measure
+  separation from the cut skin (including the floor) to the outer faces.
+  For 6.2 and 8.2 mm cutters, require more than 0.075 mm radial clearance
+  for 6 and 8 mm inserts respectively and more than 2.89 mm remaining wall.
+  These are geometric limits, not printer or adhesive allowances.
+- **Edit and rebuild:** grab just one tip by 0.5 mm. Expect 10 mm³ more
+  material, unchanged fit and byte-identical base. Repeat in a new browser
+  context and compare all source digests, recipe hashes and output bytes.
+
+The `hybrid-composition` JSON line records engine, adapter and fixture
+package hashes, Chromium version, platform, measurements, refusals and
+elapsed time for both runs. CI requires Chromium 161.0.8219.4 and measures
+the whole offline process group in a fresh 1 GiB no-swap container, not just
+WASM linear memory. The surface allowance is 0.001 mm for this fixture;
+volume comparisons allow 0.001 mm³. A direct development run without
+`--isolated` reports `memory: null` and is not ARM64 resource evidence.
+
+This pair does not select a default provider. The [Solidcore](../solidcore/README.md)
+and [Clipper2](../clipper2/README.md) comparisons are separate; the latter's
+right-prism domain does not cover the raised tips. The
+[application consumer](https://github.com/prism3d-app/prism3d/issues/1783)
+still owns references, revisions, adoption, undo, persistence and Slicer handoff.
