@@ -26,7 +26,7 @@ const tiers = {
     ["same1", "equal", "low", "mid"], ["same2", "equal", "mid", "high"],
   ],
   rows: [
-    ...anchor, [1, 0, 2, 0, 0, 4], [0, 3, 1, 0, 0, 0], [0, 4, -1, 0, 0, 5], [0, 8, -1, 0, 0, 2],
+    ...anchor, [1, 0, 2, 0, 0, 4], [0, 3, 1, 1, 0, 0], [0, 4, -1, 0, 0, 5], [0, 8, -1, 0, 0, 2],
     [7, 0, 2, 4, 6, 3], [7, 4, 6, 8, 10, 4], [5, 0, 2, 4, 6, 4], [5, 4, 6, 8, 10, 4],
   ],
   expected: [0, 0, 4, 0, 5, 3, 1, 3, 2, 7, 6, 7],
@@ -78,7 +78,11 @@ export const lineCases = [
   {
     constraints: [...origin, length, ["axis", "horizontal", "a", "b"], ["bearing", "direction", "first", "tilt"]],
     parameters: { zero: 0, width: 6, tilt: 30 },
-    rows: [...baseline.slice(0, 3), [0, 3, 1, 0, 0, 0], [2, 0, 2, 0, 0, Math.PI / 6]],
+    rows: [...baseline.slice(0, 3), [0, 3, 1, 1, 0, 0], [2, 0, 2, 0, 0, Math.PI / 6]],
     conflict: ["axis", "bearing"],
+  },
+  {
+    constraints: [...origin, length, ["axis", "horizontal", "b", "a"], direction],
+    rows: [...baseline.slice(0, 3), [0, 1, 3, 1, 0, 0], baseline[3]], conflict: ["axis", "bearing"],
   },
 ].map(example => ({ points, lines, parameters, freedom: fixed, ...example }));

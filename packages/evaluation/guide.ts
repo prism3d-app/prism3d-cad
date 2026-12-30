@@ -1,4 +1,4 @@
-import { Kind, minimumMm, segment, signedGap, type Row, type Segment } from "./line";
+import { Kind, minimumMm, radians, segment, signedGap, type Row, type Segment } from "./line";
 import { identifier } from "./protocol";
 
 // Arc angles are fixed relative to sketch axes. Radius is an unknown.
@@ -12,6 +12,7 @@ type Rim =
   | readonly [id: string, kind: "arc", x: number, y: number, radius: number, start: number, sweep: number];
 export type Guide = Datum | Axis | Rim;
 export type Guided =
+  | readonly [id: string, kind: "arcStart" | "arcEnd", point: string, arc: string]
   | readonly [id: string, kind: "radius" | "diameter", round: string, parameter: string]
   | readonly [id: string, kind: "touching" | "midpoint", point: string, guide: string]
   | readonly [id: string, kind: "symmetric", point: string, guide: string, axis: string]
@@ -104,6 +105,15 @@ function tangent(geometry: Geometry, moving: string, fixed: Guide, side: string)
   return [Kind.LineOnRound, ...line, x, y, fixed[4], sign];
 }
 
+function endpoint(geometry: Geometry, point: string, arc: string, end: boolean): Row | undefined {
+  const index = geometry.slots.get(point);
+  const round = geometry.rounds.get(arc);
+  if (index === undefined || !round || round.shape.length !== 5) return;
+  if (!segment(geometry.xy, round.center, index)) return;
+  const angle = round.shape[3] + (end ? round.shape[4] : 0);
+  return [Kind.ArcEndpoint, round.center, round.radius, index, 0, angle * radians];
+}
+
 function dimension(geometry: Geometry, moving: string, radius: number): Row | undefined {
   const round = geometry.rounds.get(moving);
   if (!round || radius <= minimumMm) return;
@@ -112,6 +122,7 @@ function dimension(geometry: Geometry, moving: string, radius: number): Row | un
 
 export function guideRow(rule: Guided, geometry: Geometry, value: number): Row | undefined {
   const [, kind, moving, id] = rule;
+  if (kind === "arcStart" || kind === "arcEnd") return endpoint(geometry, moving, id, kind === "arcEnd");
   if (kind === "radius") return dimension(geometry, moving, value);
   if (kind === "diameter") return dimension(geometry, moving, value / 2);
   const fixed = geometry.guides.get(id);
