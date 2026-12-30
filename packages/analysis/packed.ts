@@ -76,7 +76,11 @@ export function admitInspection(header: Uint8Array, bytes: number, limits: Inspe
 }
 
 class Exhausted {
-  constructor(readonly limit: Resource) {}
+  readonly limit: Resource;
+
+  constructor(limit: Resource) {
+    this.limit = limit;
+  }
 }
 
 function inspect(bytes: Uint8Array, errorMm: number, limits: InspectionLimits, admitted: Admission): PackedInspection {
