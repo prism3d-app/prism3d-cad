@@ -33,6 +33,8 @@ Import `Evaluator` from `@prism3d/cad` in a TypeScript-aware bundler.
 The host supplies a resolved provider description, limits and an executor.
 See [protocol 1](docs/evaluation.md) for the wire format and ownership rules
 and the [standalone worker](browser/consumer.ts) for the complete example.
+The worker uses the [adapter binding](docs/adapter.md) to check declared
+accuracy and budgets, release the session and exercise grant withdrawal.
 No engine is selected, downloaded or authorized by the SDK.
 
 ## Qualification reference

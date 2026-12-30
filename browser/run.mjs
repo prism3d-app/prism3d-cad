@@ -45,7 +45,7 @@ try {
     });
     assert.deepEqual(replies.openings.map(v => typeof v === "number" ? v.toFixed(4) : v), ["5.9887", "invalid", "6.1925"]);
     assert.deepEqual(replies.evaluation, {
-      capability: "fixture.place", refused: "unsupported", calls: 1, id: "mount",
+      capability: "fixture.place", refused: "unsupported", calls: 1, disposed: 1, withdrawn: "withdrawn", id: "mount",
       xyz: "[-8,18,31]", digest: "4b1a9c4bedf9d573c8b56d5c8485d68bf09c66ac039afbe7168a6ee4cd8c8569", original: "[1,2,3]",
     });
     console.log(`Packed CAD reference and evaluation passed in Chromium ${browser.version()}`);

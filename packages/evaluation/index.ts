@@ -1,4 +1,6 @@
-import { negotiate, type Description, type Evaluated, type Job, type Output, type Recipe, type Reply, type Result } from "./protocol";
+import {
+  negotiate, type Description, type Evaluated, type Failure, type Job, type Output, type Recipe, type Reply, type Result,
+} from "./protocol";
 
 export { placePointMm } from "./protocol";
 export type { Description, Evaluated, Invocation, Job, Output, Pins, Placement, Port, Recipe,
@@ -8,6 +10,11 @@ export interface Limits {
   readonly maxInputBytes: number;
   readonly maxOutputBytes: number;
   readonly timeoutMs: number;
+}
+
+export interface Admission {
+  readonly grant: AbortSignal;
+  readonly check: (recipe: Recipe) => Failure | undefined;
 }
 
 async function sha256(bytes: BufferSource): Promise<string> {
@@ -96,15 +103,17 @@ export class Evaluator {
   readonly #description: Description;
   readonly #limits: Limits;
   readonly #execute: (job: Job) => Promise<Reply>;
+  readonly #admission: Admission | undefined;
   #active: AbortController | undefined;
 
-  constructor(description: Description, limits: Limits, execute: (job: Job) => Promise<Reply>) {
+  constructor(description: Description, limits: Limits, execute: (job: Job) => Promise<Reply>, admission?: Admission) {
     const { maxInputBytes, maxOutputBytes, timeoutMs } = limits;
     if (![maxInputBytes, maxOutputBytes, timeoutMs].every(n => Number.isSafeInteger(n) && n > 0)
       || timeoutMs > 2_147_483_647) throw new RangeError("Invalid CAD evaluation limits");
     this.#description = structuredClone(description);
     this.#limits = { maxInputBytes, maxOutputBytes, timeoutMs };
     this.#execute = execute;
+    this.#admission = admission && { grant: admission.grant, check: admission.check.bind(admission) };
   }
 
   describe(): Description {
@@ -124,8 +133,12 @@ export class Evaluator {
       signal.addEventListener("abort", () => resolve({ ok: false, reason: signal.reason }), { once: true });
     });
     const timer = setTimeout(() => current.abort("timeout"), this.#limits.timeoutMs);
+    const grant = this.#admission?.grant;
+    const withdraw = () => current.abort("withdrawn");
+    grant?.addEventListener("abort", withdraw, { once: true });
     try {
       previous?.abort("cancelled");
+      if (grant?.aborted) return { ok: false, reason: "withdrawn" };
       // Stop waiting even if a host executor ignores cancellation or never replies.
       const work = this.#run(json, sources, signal);
       const result = await Promise.race([stopped, work]);
@@ -133,6 +146,7 @@ export class Evaluator {
     } catch {
       return { ok: false, reason: signal.aborted ? signal.reason : "failed" };
     } finally {
+      grant?.removeEventListener("abort", withdraw);
       clearTimeout(timer);
       if (this.#active === current) this.#active = undefined;
     }
@@ -142,6 +156,9 @@ export class Evaluator {
     signal.throwIfAborted();
     const recipe = negotiate(json, this.#description);
     if (typeof recipe === "string") return { ok: false, reason: recipe };
+    const refusal = this.#admission?.check(structuredClone(recipe));
+    if (refusal) return { ok: false, reason: refusal };
+    signal.throwIfAborted();
     if (!Array.isArray(sources) || sources.length !== recipe.inputs.length) return { ok: false, reason: "invalid-request" };
     const snapshot: Blob[] = [];
     let budget = this.#limits.maxInputBytes;
