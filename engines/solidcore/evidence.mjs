@@ -48,10 +48,11 @@ const controls = {
 };
 
 function fixture({ parameters, inputs, outputs }) {
-  // Normalize object key order, not source or reference order.
-  const keys = Object.keys(parameters).sort();
-  const fields = inputs.map(s => [s.id, s.representation, s.references, s.bytes, s.sha256, s.space, s.units]);
-  return hash(JSON.stringify([keys.map(k => [k, parameters[k]]), fields, outputs.map(p => [p.id, p.representation])]));
+  // Protocol names exclude comma, equals and newline. Keep port/reference order.
+  const fields = Object.keys(parameters).sort().map(key => `${key}=${parameters[key]}`);
+  for (const s of inputs) fields.push(["in", s.id, s.representation, s.bytes, s.sha256, s.space, s.units, ...s.references].join(","));
+  for (const p of outputs) fields.push(["out", p.id, p.representation].join(","));
+  return hash(fields.join("\n"));
 }
 
 function criteriaFor(test, build) {
