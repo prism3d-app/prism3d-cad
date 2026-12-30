@@ -32,8 +32,11 @@ const place: Adapter = {
   requirements: recipe => Object.keys(recipe.parameters).length === 0 ? need : null,
   open: () => ({
     async run(job) {
-      const xyz = JSON.parse(await job.sources[0]!.text());
-      return reply(job, new Blob([JSON.stringify(placePointMm(job.recipe.inputs[0]!, xyz))]));
+      const [input] = job.recipe.inputs;
+      const [bytes] = job.sources;
+      if (!input || !bytes) throw new Error("Missing point input");
+      const world = placePointMm(input, JSON.parse(await bytes.text()));
+      return reply(job, new Blob([JSON.stringify(world)]));
     },
     dispose() {},
   }),
