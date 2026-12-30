@@ -71,7 +71,7 @@ export const failures = [
 ] as const;
 export type Failure = typeof failures[number];
 export type Repair = {
-  readonly reason: "missing-reference" | "ambiguous-reference" | "split-reference";
+  readonly reason: "missing-reference" | "ambiguous-reference" | "split-reference" | "invalid-feature";
   readonly inputId: string;
   readonly reference: string;
 };

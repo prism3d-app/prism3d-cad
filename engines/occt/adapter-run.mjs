@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { chromium } from "playwright";
+
+const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+const native = JSON.parse(readFileSync("test/reference.json", "utf8"));
+const adapter = readFileSync("occt.js");
+const worker = readFileSync("test/adapter-worker.mjs");
+const pins = {
+  engine: hash(readFileSync("package/dist/occt-wasm.wasm")),
+  adapter: hash(Buffer.concat([adapter, worker])),
+  extension: hash(readFileSync("occt-wasm.tgz")), // isolated test package, not a host approval
+};
+
+function check(shape, volume, bounds) {
+  assert.ok(Math.abs(shape.volumeMm3 - volume) <= 0.001, `expected ${volume}, got ${shape.volumeMm3}`);
+  assert.deepEqual(shape.bounds, bounds);
+  assert.ok(shape.bytes > 0 && shape.bytes <= 262144);
+}
+
+function compare({ brackets, edits, pair }) {
+  assert.equal(brackets.stopped, "cancelled");
+  assert.equal(brackets.refused, "limit");
+  assert.equal(brackets.preserved, true);
+  assert.equal(brackets.parts.length, native.length);
+  for (const [i, { bracket, enclosure, blind }] of brackets.parts.entries()) {
+    const reference = native[i], radius = 3 + i;
+    for (const [actual, expected] of [[bracket, reference.bracket], [enclosure, reference.enclosure]]) {
+      check(actual, expected.volumeMm3, expected.bounds);
+      assert.equal(actual.faces, expected.faces);
+    }
+    const hole = { x: 28 + 8 * i, y: 12, radius, depth: 4 };
+    assert.deepEqual(bracket.bores, [hole]);
+    assert.deepEqual(blind.bores, [{ ...hole, depth: 2 }]);
+    check(blind, reference.bracket.volumeMm3 + 2 * Math.PI * radius ** 2, reference.bracket.bounds);
+  }
+  assert.deepEqual(edits.invalid, { ok: false, reason: "invalid-feature", inputId: "stock", reference: "stock/top" });
+  assert.deepEqual(edits.missing, { ok: false, reason: "missing-reference", inputId: "stock", reference: "lost/edge" });
+  assert.equal(edits.preserved, true);
+  const bounds = native[0].stock.bounds;
+  check(edits.imported, 19200, bounds);
+  check(edits.drilled, 19200 - 3 * Math.PI * 9 * 4, bounds);
+  assert.deepEqual(edits.drilled.bores, [10, 20, 30].map(x => ({ x, y: 12, radius: 3, depth: 4 })));
+  check(pair.a, 19200, bounds);
+  check(pair.b, 19200, [0, 0, 0, 24, 40, 20]);
+  check(pair.cut, 16 * 24 * 20, [24, 0, 0, 40, 24, 20]);
+  assert.equal(pair.split, "disconnected-result");
+}
+
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage({ offline: true });
+  const origin = "https://solids.invalid";
+  await page.route(`${origin}/`, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
+  for (const name of ["index.js", "types.js", "xcaf-document.js", "png.js", "svg.js", "views.js", "font5x7.js",
+    "occt-wasm.js", "occt-wasm.wasm"]) {
+    await page.route(`${origin}/dist/${name}`, route => route.fulfill({ path: `package/dist/${name}` }));
+  }
+  for (const [name, body] of [["occt.js", adapter], ["adapter-worker.mjs", worker],
+    ["exercise.mjs", readFileSync("test/exercise.mjs")]]) {
+    await page.route(`${origin}/${name}`, route => route.fulfill({ contentType: "text/javascript", body }));
+  }
+  await page.goto(`${origin}/`);
+  const start = performance.now();
+  const results = await page.evaluate(async pins => (await import("/exercise.mjs")).exercise(pins), pins);
+  const elapsedMs = performance.now() - start;
+  compare(results);
+  assert.ok(elapsedMs <= 60000);
+  console.log(JSON.stringify({ kind: "occt-adapter", pins, browser: browser.version(), elapsedMs, results }));
+} finally {
+  await browser.close();
+}

@@ -66,3 +66,5 @@ and retry. These tiny budgets are fixture limits, not performance evidence.
 Run independent geometric and resource comparisons for each real build.
 The [Manifold example](../engines/manifold/README.md#two-operand-adapter)
 uses the same lifecycle for bounded two-input mesh operations.
+The [OpenCascade candidate](../engines/occt/README.md#packed-solid-adapter)
+keeps solids in a versioned binary B-rep across disposable sessions.
