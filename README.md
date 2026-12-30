@@ -9,7 +9,7 @@ an analytical reference, [mesh measurements](docs/analysis.md),
 [polygon editing](docs/polygon.md),
 an offline browser consumer, a bounded
 [Manifold Boolean adapter](engines/manifold/README.md#two-operand-adapter)
-and a [PlaneGCS axial sketch adapter](engines/planegcs/README.md#solve-an-axial-sketch).
+and a [PlaneGCS sketch adapter](engines/planegcs/README.md#solve-a-sketch).
 No engine ships with the SDK. The [`private` flag](package.json) prevents
 accidental publication of this public source project.
 

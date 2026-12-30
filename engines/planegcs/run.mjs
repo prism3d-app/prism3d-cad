@@ -16,8 +16,8 @@ function artifact(name) {
 
 const wasm = artifact("probe.wasm");
 const native = artifact("native.bin");
-const axial = artifact("axial.wasm");
-const results = artifact("axial.bin");
+const solver = artifact("solver.wasm");
+const results = artifact("solver.bin");
 const reference = Array.from(new Float64Array(native.buffer, native.byteOffset, native.byteLength / 8));
 const browser = await chromium.launch();
 try {
@@ -34,7 +34,7 @@ try {
   console.log(JSON.stringify({
     kind: "planegcs-build-probe", browser: `Chromium ${browser.version()}`, ...compare(reference, output),
   }));
-  await checkAdapter(browser, axial, results);
+  await checkAdapter(browser, solver, results);
 } finally {
   await browser.close();
 }

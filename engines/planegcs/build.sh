@@ -20,7 +20,7 @@ docker run --rm --network none --platform linux/arm64 --cpus 2 \
     --mount "type=bind,src=$work/input,dst=/input,readonly" \
     --mount "type=bind,src=$work/out,dst=/out" "$image" sh -ec '
         cd /input
-        sha256sum source.tar.gz eigen.tar.bz2 boost.deb compile.sh probe.cpp standalone.cpp axial.cpp requests.bin \
+        sha256sum source.tar.gz eigen.tar.bz2 boost.deb compile.sh probe.cpp standalone.cpp solver.cpp requests.bin \
             | diff -u inputs.sha256 -
         cd /src
         mkdir upstream eigen
@@ -30,11 +30,11 @@ docker run --rm --network none --platform linux/arm64 --cpus 2 \
         sha256sum -c /input/notices.sha256
         sh /input/compile.sh
         sed -n "1,4p" /input/artifacts.sha256 > binaries.sha256
-        sha256sum reference probe.wasm axial axial.wasm | diff -u binaries.sha256 -
+        sha256sum reference probe.wasm solver solver.wasm | diff -u binaries.sha256 -
         ./reference > native.bin
-        ./axial < /input/requests.bin > axial.bin
-        sha256sum reference probe.wasm axial axial.wasm native.bin axial.bin | diff -u /input/artifacts.sha256 -
-        cp native.bin probe.wasm axial.bin axial.wasm /out/
+        ./solver < /input/requests.bin > solver.bin
+        sha256sum reference probe.wasm solver solver.wasm native.bin solver.bin | diff -u /input/artifacts.sha256 -
+        cp native.bin probe.wasm solver.bin solver.wasm /out/
     '
 mkdir -p target/planegcs
 mv "$work/out/"* target/planegcs/

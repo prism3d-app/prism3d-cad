@@ -16,20 +16,20 @@ compile() {
     cd "$compiler"
     "$compiler" -std=c++17 -O1 -DNDEBUG -DEIGEN_MPL2_ONLY -DEIGEN_DONT_VECTORIZE \
         -ffp-contract=off -I../upstream/src -isystem ../eigen -isystem ../deps/usr/include \
-        -c ../upstream/src/*.cpp /input/probe.cpp /input/axial.cpp
+        -c ../upstream/src/*.cpp /input/probe.cpp /input/solver.cpp
     set -- Constraints.o GCS.o Geo.o SubSystem.o qp_eq.o
     if [ "$compiler" = g++ ]; then
         g++ "$@" probe.o -o ../reference
-        g++ "$@" axial.o -o ../axial
+        g++ "$@" solver.o -o ../solver
     else
         set -- "$@" /input/standalone.cpp -O1 --no-entry -sFILESYSTEM=0 \
             -sINITIAL_MEMORY=33554432 -sALLOW_MEMORY_GROWTH=0
         em++ "$@" probe.o -sEXPORTED_FUNCTIONS=_probe -o ../probe.wasm
-        em++ "$@" axial.o -sEXPORTED_FUNCTIONS=_coordinates,_equations,_tags,_solve -o ../axial.wasm
+        em++ "$@" solver.o -sEXPORTED_FUNCTIONS=_coordinates,_constraints,_tags,_solve -o ../solver.wasm
     fi
 }
 compile g++ &
 native=$!
 (compile em++)
 wait "$native"
-sha256sum reference probe.wasm axial axial.wasm
+sha256sum reference probe.wasm solver solver.wasm

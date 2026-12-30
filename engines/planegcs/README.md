@@ -1,4 +1,4 @@
-# PlaneGCS axial sketches and rectangle build probe
+# PlaneGCS line sketches and rectangle build probe
 
 From the repository root with [Bun and Node](../../README.md#build-and-test),
 `curl` and Docker supporting Linux ARM64:
@@ -15,14 +15,14 @@ probe and a caller-driven solver. Neither is distributed in the SDK. The
 standalone checks need no application, account, printer or sibling checkout.
 Conformance does not qualify a solver or authorize an extension.
 
-## Solve an axial sketch
+## Solve a sketch
 
 Use [protocol 1](../../docs/evaluation.md) and the
 [adapter binding](../../docs/adapter.md). A trusted host supplies pins,
 a fresh worker per call and an existing grant, **not** a path from the
 document. The [packed consumer](../../browser/sketch.ts) and
 [test worker](../../browser/sketch-worker.ts) illustrate the whole exchange.
-Pass the reviewed `axial.wasm` Blob to `runPlaneGcs` inside the worker.
+Pass the reviewed `solver.wasm` Blob to `runPlaneGcs` inside the worker.
 It checks the engine digest, rejects imports and copies out a complete
 result. The test origin is intercepted offline; it is not a package loader.
 
@@ -46,32 +46,41 @@ Request `sketch.solve` version 1 with **one** `sketch.constraints.v1`
 source (UTF-8 JSON in design mm, no placement), and one named
 `sketch.solution.v1` output. Use protocol names, unique JSON fields and
 only the documented tuples. Supply the exact byte count and SHA-256, all
-point, constraint and optional motion IDs exactly once in `references`
+point, line, constraint and optional motion IDs exactly once in `references`
 (`a,b,axis,width,move` above), and the named values in `parameters` (e.g.
 `{w: 48}`). Change `w` to resize without replacing the source. Parameter
 names are not geometry IDs. No implicit defaults or unused parameters.
+Do not bind the same name to both lengths and angles.
 
 - `points`: 1–16 `[id, x, y]` tuples. Input positions seed the solve;
-  (0, 0) is not an implicit anchor. Coordinates, parameters and translation
-  components are finite within ±10,000 mm. Limit input to 32 KiB.
-- `constraints`: 1–64 scalar equations. `[id, "horizontal", a, b]` equates
+  (0, 0) is not an implicit anchor. Coordinates, lengths and translation
+  components are finite within ±10,000 mm. Use degrees for angles, never
+  display units. The caller maps the XY sketch plane. Limit input to 32 KiB.
+- Optional `lines`: 1–16 `[id, startPointId, endPointId]` tuples. Supply
+  each endpoint pair once, in authored traversal order. Require lengths
+  above 0.000001 mm before and after solving, even for unconstrained
+  segments. The caller retains connectivity; match solved points by ID.
+- `constraints`: 1–64 relations. `[id, "horizontal", a, b]` equates
   Y; `"vertical"` equates X. `[id, "dx", a, b, name]` sets `b.x − a.x`
   to the signed parameter, and `"dy"` sets `b.y − a.y`. Endpoints must be
   distinct IDs. `[id, "fixX", point, name]` or `"fixY"` pins one coordinate
-  to a named value. Use two to anchor a point. This models points and
-  axial relations, not finite edge topology or nonzero length guarantees.
+  to a named value. Use two to anchor a point. Point pairs alone do not
+  assert nonzero length. See [line relations](#line-relations) below.
 - Optional `translation: [id, mode, across, up]` moves the **whole solved
   set** without resizing it. A fixed coordinate anywhere blocks translation
   on that axis. `"exact"` refuses a blocked nonzero component and identifies
-  the motion and a blocking anchor; `"project"` keeps only free components.
+  the motion and a blocking anchor; `"project"` keeps only free components
+  and refuses a nonzero gesture that would produce no motion.
   This is not a drag of one endpoint or motion within internal freedoms.
 - Success returns UTF-8 `SolvedSketch` JSON (≤8 KiB) with `points` in
   input order, achieved `displacement` from the solve before translation,
   `freedom: {across, up, internal}` and `maxResidualMm`. The two booleans
   describe whole-set translation. Add the true flags to `internal` to
   recover total DOF, including any independent component motion. The
-  adapter independently counts unanchored coordinate groups and checks
-  every final equation within 0.0000001 mm. Tighter tolerances are refused.
+  adapter independently checks the rank of the differential equations
+  at the returned coordinates and measures the maximum geometric residual
+  within 0.0000001 mm. Tighter tolerances are refused. DOF is local to
+  the solution, not a guarantee of global mobility or uniqueness.
 - Refuse unsupported equations, bad parameters and malformed shapes, not
   silently dropping constraints. Missing or duplicate requested identities
   use the protocol's repair refusals. `constraint-conflict` carries caller
@@ -80,12 +89,48 @@ names are not geometry IDs. No implicit defaults or unused parameters.
   geometry. Keep the previous source and valid result and retry with a new
   invocation. Never substitute another provider.
 
+## Line relations
+
+Use full authored segments, not trimmed pieces or generated closing edges.
+The SDK never infers a driving axis or angle from a drawing suggestion.
+
+| Constraint | Meaning |
+| --- | --- |
+| `[id, "length", line, name]` | Named length above 0.000001 mm. |
+| `[id, "direction", line, name]` | Named angle from +X, counterclockwise, within ±10,000°, modulo 360°. |
+| `[id, "parallel", first, second]` | Either traversal, including opposite directions. |
+| `[id, "perpendicular", first, second]` | Right angle, either turn sense. |
+| `[id, "equal", first, second]` | Shared unknown length; no implied parallelism. |
+| `[id, "angle", first, second, name]` | Unsigned included angle strictly between 0° and 180°. Use outward rays at a shared endpoint, otherwise authored directions. Keep the turn side of the seed; refuse when the absolute sine is ≤1e-9. |
+| `[id, "gap", first, second, name]` | Parallel supporting lines with a positive normal distance above 0.000001 mm. Both endpoints of the second segment must start on the same side of the first supporting line and farther than 0.000001 mm from it. Preserve that side. |
+
+For example, `lines: [["ab", "a", "b"], ["bc", "b", "c"]]` and
+`["corner", "angle", "ab", "bc", "opening"]` with `opening: 120` mean
+120° between BA and BC, not the 60° traversal change. Swapping the two
+line IDs preserves that meaning. Link a separate accepted horizontal
+constraint with point IDs, not line IDs.
+
+The [bridge](solver.cpp) converts each relation into tagged equations.
+For directly incompatible directions or a direction and an axis on the
+same endpoints it reports both IDs even when the numerical solver cannot
+localize them. The [independent checks](../../packages/evaluation/sketch-checks.ts)
+measure direction and angle error in radians times segment length, using
+the longer segment and at least 1 mm. Parallel and perpendicular use the
+absolute sine or cosine times that same scale. Check both gap endpoints.
+Reject rank disagreement (relative independence threshold 1e-9), a
+degenerate segment or excessive residual, not just solver failure.
+Inputs close to singular configurations can therefore be refused.
+
 ## Adapter conformance
 
-The [matrix](cases.mjs) specifies native scalar equations independently
+The [matrix](cases.mjs) specifies native constraints independently
 of the SDK mapping. The [offline comparison](consumer.mjs) checks a
 48 × 28 mm rectangle, one and two fixed coordinates, a reversed signed
 dimension, an undriven height, redundancy and two conflicting edits.
+The [line cases](lines.mjs) add a right-angle edit with equal nonparallel
+lengths, reversed adjacent picks, a nonadjacent 120° turn, overlapping gaps
+and transitive equalities with an oblique connector, redundant constraints,
+and incompatible dimensions and axes.
 Compare DOF and tagged conflicts exactly, coordinates to native and
 analytic positions within 0.0000001 mm, and repeat the browser solve in
 fresh workers. Test exact refusal vs projected displacement and successful
@@ -133,8 +178,8 @@ equation. The final JSON line records the browser and measurements.
   Local WASM stubs expose an empty environment and reject descriptor
   closes. [run.mjs](run.mjs) refuses any imports before instantiation.
 - [artifacts.sha256](artifacts.sha256) locks all four binaries before native
-  execution and both native results before staging. `native.bin`, `axial.bin`,
-  `probe.wasm`, `axial.wasm` and packed consumer bundles go to ignored
+  execution and both native results before staging. `native.bin`, `solver.bin`,
+  `probe.wasm`, `solver.wasm` and packed consumer bundles go to ignored
   `target/planegcs/`. `sh engines/planegcs/browser.sh` rechecks both modules
   and reference outputs and runs offline Chromium in the pinned image.
   Each module has 32 MiB fixed linear memory, not a process memory guarantee.
