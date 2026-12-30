@@ -1,7 +1,10 @@
 // Private ABI of engines/planegcs/solver.cpp. Offsets name the X slot of
 // a point, except for scalar rows, which address individual coordinates.
-export enum Kind { Scalar, Length, Direction, Parallel, Perpendicular, Equal, Angle, Gap }
-export type Row = readonly [kind: Kind, a: number, b: number, c: number, d: number, value: number];
+export enum Kind {
+  Scalar, Length, Direction, Parallel, Perpendicular, Equal, Angle, Gap,
+  Target, Radius, RoundOnLine, External, LineOnRound,
+}
+export type Row = readonly [kind: Kind, a: number, b: number, c: number, d: number, value: number, s?: number, t?: number];
 export type Segment = readonly [start: number, end: number];
 export type Line = readonly [id: string, from: string, to: string];
 export type Relation =
@@ -9,8 +12,8 @@ export type Relation =
   | readonly [id: string, kind: "parallel" | "perpendicular" | "equal", first: string, second: string]
   | readonly [id: string, kind: "angle" | "gap", first: string, second: string, parameter: string];
 
-const minimumMm = 1e-6;
-const radians = Math.PI / 180;
+export const minimumMm = 1e-6;
+export const radians = Math.PI / 180;
 type Coordinates = ArrayLike<number>;
 
 export function segment(xy: Coordinates, a: number, b: number) {

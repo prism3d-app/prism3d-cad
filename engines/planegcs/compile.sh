@@ -25,7 +25,7 @@ compile() {
         set -- "$@" /input/standalone.cpp -O1 --no-entry -sFILESYSTEM=0 \
             -sINITIAL_MEMORY=33554432 -sALLOW_MEMORY_GROWTH=0
         em++ "$@" probe.o -sEXPORTED_FUNCTIONS=_probe -o ../probe.wasm
-        em++ "$@" solver.o -sEXPORTED_FUNCTIONS=_coordinates,_constraints,_tags,_solve -o ../solver.wasm
+        em++ "$@" solver.o -sEXPORTED_FUNCTIONS=_coordinates,_constraints,_tags,_solveSketch -o ../solver.wasm
     fi
 }
 compile g++ &
