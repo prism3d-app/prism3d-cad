@@ -113,7 +113,9 @@ test("check parameter order, copy results before disposal and recover after a wo
   expect(await client.evaluate(JSON.stringify(bracket), [])).toEqual({ ok: false, reason: "failed" });
   for (const recipe of [bracket, holes]) {
     const result = await client.evaluate(JSON.stringify(recipe), recipe.inputs.map(() => new Blob([wasm])));
-    expect(result.ok && Array.from(await result.outputs[0]!.data.bytes())).toEqual([1, 2, 3]);
+    if (!result.ok) throw new Error(`Unexpected refusal: ${result.reason}`);
+    const body = result.outputs.find(output => output.id === port.id);
+    expect(await body?.data.bytes()).toEqual(new Uint8Array([1, 2, 3]));
   }
   expect(stopped).toBe(3);
   expect(calls).toEqual([[40, 24, 20, 4, 28, 12, 3, 4], [28, 12, 3, 4]]);
