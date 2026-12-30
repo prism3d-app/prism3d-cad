@@ -115,15 +115,19 @@ async function report(test, native, result, browser) {
 }
 
 const batch = nativeResults().filter(({ test }) => test.operation === process.argv[2]);
-assert.ok(batch.some(entry => entry.native));
+const positive = batch.filter(entry => entry.native);
+assert.equal(positive.length, 1);
+const [{ test, native }] = positive;
 const browser = await chromium.launch();
+let result;
 try {
   const page = await consumer(browser);
-  for (const { test, native } of batch) {
-    const result = await evaluate(page, test);
-    if (native) await report(test, native, result, `Chromium ${browser.version()}`);
-    else console.log(test.operation, result.reason);
+  for (const { test: control } of batch.filter(entry => !entry.native)) {
+    const refusal = await evaluate(page, control);
+    console.log(control.operation, refusal.reason);
   }
+  result = await evaluate(page, test);
 } finally {
   await browser.close();
 }
+await report(test, native, result, `Chromium ${browser.version()}`);
