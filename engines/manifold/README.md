@@ -42,8 +42,33 @@ The test bridge returns little-endian uint32 vertex and triangle counts,
 then float32 XYZ and uint32 triangle triples (at most 16 KiB total). The
 pinned output has 136 vertices and 272 triangles. Exact agreement detects
 build drift **for this probe**; two implementations can agree on the wrong
-shape. Do not infer dimensional accuracy, general mesh equivalence, host
-isolation or engine qualification from this check.
+shape. The runner also applies the independent geometry checks below to
+each mesh. Neither check proves general mesh equivalence, host isolation
+or engine qualification.
+
+## Independent geometry check
+
+`inspectBoreFixture` from `@prism3d/cad/qualification` takes an exact byte
+view in the fixture format above. It does not need the compiler or a working
+engine. Run `bun test packages/qualification` for the independent controls.
+
+- Reject malformed, oversized, nonfinite or out-of-range data with `RangeError`.
+  Require nondegenerate triangles, opposite edge pairs, one connected
+  component and Euler characteristic zero. These are necessary checks, not
+  a full proof of manifoldness or freedom from self-intersection.
+- Measure the limiting centred diameter over projected triangles, not just
+  vertices. The expected opening is `6.2 × cos(π/64)` ≈ 6.192532 mm. Compare
+  signed volume to the block minus a regular polygon prism:
+  `400 − 4 × 32 × 3.1² × sin(π/32)` ≈ 279.431076 mm³.
+- Check each triangle against one common stock or bore facet plane and the
+  stock extents. `maxDeviationMm` is the largest such residual or bounds
+  overrun, not a general surface distance. Bore vertices start on +X; this
+  test deliberately distinguishes rotating the facets from retriangulation.
+- Return measured values and all failed checks. Allow 0.00001 mm on lengths
+  and 0.001 mm³ on volume for float32 rounding at this scale only. Test an
+  independently triangulated control and damage it: a displaced bore keeps
+  the volume, an undersize bore stays closed, and neither is acceptable.
+  These limits say nothing about printer tolerances or physical fit.
 
 ## Review and change policy
 

@@ -5,11 +5,17 @@
   "license": "Apache-2.0",
   "type": "module",
   "packageManager": "bun@1.4.4",
-  "files": ["packages/evaluation/*.ts", "packages/qualification/pocket.ts", "NOTICE.md"],
+  "files": [
+    "packages/evaluation/*.ts",
+    "packages/qualification/index.ts",
+    "packages/qualification/bore.ts",
+    "packages/qualification/pocket.ts",
+    "NOTICE.md"
+  ],
   "exports": {
     ".": "./packages/evaluation/index.ts",
     "./adapter": "./packages/evaluation/adapter.ts",
-    "./qualification": "./packages/qualification/pocket.ts"
+    "./qualification": "./packages/qualification/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
