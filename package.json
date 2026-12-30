@@ -14,7 +14,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "check": "bun run typecheck && bun test",
-    "test:browser": "node browser/run.mjs"
+    "test:browser": "node browser/run.mjs",
+    "test:manifold": "sh engines/manifold/build.sh && node engines/manifold/run.mjs"
   },
   "devDependencies": {
     "@types/bun": "1.5.0",

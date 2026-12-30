@@ -5,10 +5,10 @@ sculpted figure to a dimensioned mount, or keep them as detachable parts,
 without replacing either source. The caller owns the editable design.
 
 **Current scope:** a [versioned evaluation client](docs/evaluation.md),
-an analytical reference and an offline browser consumer.
-There is no geometry engine, editor, approved extension or published package
-here yet. The [`private` flag](package.json) prevents accidental publication
-of this public source project.
+an analytical reference, an offline browser consumer and a separate
+[reproducible Manifold build probe](engines/manifold/README.md).
+No engine ships with the SDK. The [`private` flag](package.json) prevents
+accidental publication of this public source project.
 
 ## Build and test
 
@@ -26,6 +26,10 @@ The [browser test](browser/run.mjs) packs the project, builds a stand-alone
 consumer against the tarball, and runs it in an offline Chromium worker.
 It checks a known opening, discovers an operation, refuses a version mismatch
 and evaluates a placed point through a host-supplied fixture.
+
+For the additional native and WASM build check, use `bun run test:manifold`
+with Linux ARM64 Docker, `curl` and Chromium. This rebuilds a single test
+operation from pinned upstream source without loading it into the application.
 
 ## Evaluate one operation
 

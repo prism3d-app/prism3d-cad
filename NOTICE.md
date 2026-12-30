@@ -14,3 +14,7 @@ to include Chromium installation and retain [CC BY 4.0](https://creativecommons.
 
 The SDK license does not relicense Prism3D, third-party adapters or geometry
 engines. Review each build's license, notices and source obligations separately.
+
+The [Manifold build probe](engines/manifold/README.md) downloads upstream
+source solely for a local comparison. Neither that source nor its build
+artifacts are included in the package. See the linked upstream notices there.
