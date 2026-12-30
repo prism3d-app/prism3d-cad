@@ -1,32 +1,36 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { cases, chains } from "./cases.mjs";
 import { drags, invalidContacts } from "./guides.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const toleranceMm = 1e-7;
 
-async function packedConsumer(browser, wasm) {
+export async function packedConsumer(browser, wasm) {
   const page = await browser.newPage({ offline: true });
   const origin = "https://sketch.invalid";
-  const caller = readFileSync("target/planegcs/sketch.js");
-  const worker = readFileSync("target/planegcs/sketch-worker.js");
+  const [caller, worker] = await Promise.all([
+    readFile("target/planegcs/sketch.js"), readFile("target/planegcs/sketch-worker.js"),
+  ]);
   await page.route(`${origin}/`, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
   for (const [name, body] of [["sketch.js", caller], ["sketch-worker.js", worker], ["solver.wasm", wasm]]) {
     const contentType = name.endsWith(".js") ? "text/javascript" : "application/wasm";
     await page.route(`${origin}/${name}`, route => route.fulfill({ contentType, body }));
   }
+  await page.route(`${origin}/sketch-worker.js?interrupt`, route =>
+    route.fulfill({ contentType: "text/javascript", body: worker }));
   await page.goto(`${origin}/`);
   const pins = { engine: hash(wasm), adapter: hash(worker), extension: hash(Buffer.concat([caller, worker, wasm])) };
   const solve = await page.evaluateHandle(async pins => (await import("/sketch.js")).consumer(pins), pins);
-  return ({ points, lines, rounds, guides, constraints, parameters }, translation) => solve.evaluate(
+  const evaluate = ({ points, lines, rounds, guides, constraints, parameters }, translation) => solve.evaluate(
     (run, { sketch, parameters }) => run(sketch, parameters),
     { sketch: { points, lines, rounds, guides, constraints, translation }, parameters },
   );
+  return { evaluate, page, pins };
 }
 
-function nativeResults(bytes) {
+export function nativeResults(bytes) {
   let offset = 0;
   const results = cases.map(({ points, rounds = [] }) => {
     const dof = bytes.readInt32LE(offset);
@@ -48,7 +52,7 @@ function checkCoordinates(xy, example, [x, y] = [0, 0]) {
   for (const [i, value] of xy.entries()) assert.ok(Math.abs(expected[i] - value) <= toleranceMm);
 }
 
-function checkCase(example, { dof, values }, result) {
+export function checkCase(example, { dof, values }, result) {
   const { freedom, conflict, constraints } = example;
   if (conflict) {
     assert.equal(dof, -conflict.length);
@@ -140,7 +144,7 @@ async function dependents(solve) {
 
 export async function checkAdapter(browser, wasm, bytes) {
   const native = nativeResults(bytes);
-  const solve = await packedConsumer(browser, wasm);
+  const { evaluate: solve } = await packedConsumer(browser, wasm);
   for (const [index, example] of cases.entries()) {
     const result = await solve(example);
     checkCase(example, native[index], result);
