@@ -122,7 +122,7 @@ function dimension(geometry: Geometry, moving: string, radius: number): Row | un
 
 export function guideRow(rule: Guided, geometry: Geometry, value: number): Row | undefined {
   const [, kind, moving, id] = rule;
-  if (kind === "arcStart" || kind === "arcEnd") return endpoint(geometry, moving, id, kind === "arcEnd");
+  if (["arcStart", "arcEnd"].includes(kind)) return endpoint(geometry, moving, id, kind === "arcEnd");
   if (kind === "radius") return dimension(geometry, moving, value);
   if (kind === "diameter") return dimension(geometry, moving, value / 2);
   const fixed = geometry.guides.get(id);

@@ -99,6 +99,9 @@ Do not bind the same name to both lengths and angles.
 
 Use full authored segments, not trimmed pieces or generated closing edges.
 The SDK never infers a driving axis or angle from a drawing suggestion.
+An accepted axis and a driving direction cannot both control the same
+pair of endpoints, even if the current angle agrees. A signed span whose
+value happens to be zero is not an accepted axis.
 
 | Constraint | Meaning |
 | --- | --- |
@@ -149,6 +152,7 @@ All IDs share a namespace; the caller owns edits and parameter formulas.
 | Constraint | Meaning |
 | --- | --- |
 | `[id, "radius", round, name]` or `"diameter"` | Named size in mm. The input radius is a seed, not an implicit driving dimension. |
+| `[id, "arcStart", point, arc]` or `"arcEnd"` | Bind a moving point to the authored angle or angle plus signed sweep. Use a distinct seed point more than 0.000001 mm from the center. Share its ID with a line or another arc. |
 | `[id, "touching", point, guidePoint]` | Coincide with the fixed point. |
 | `[id, "midpoint", point, guideLine]` | Follow the midpoint of the guide segment. |
 | `[id, "symmetric", point, guidePoint, guideLine]` | Reflect the guide point in the fixed construction axis. |
@@ -172,7 +176,31 @@ each actual arc sweep. Measure sweep overrun along the circumference in
 mm; the same residual limit applies. A solution on just the supporting
 line or circle fails without geometry. A failed drag never replaces a
 previous pose. This subset does not infer internal tangency, solve free
-arc endpoints or move earlier sketches.
+arc angles or move earlier sketches.
+
+## Sketch consumer parity
+
+These cases exercise the geometry needed by
+[the sketch feature](https://github.com/prism3d-app/prism3d/issues/1214)
+against the public SDK, not the application or a second document model.
+See the documented [path](https://github.com/prism3d-app/prism3d/blob/bd8acaf10c2fe5a15f9534155eb6ea3886dc7e83/docs/development/cad-design-v1.md#L254-L261)
+and [dimension, link and movement rules](https://github.com/prism3d-app/prism3d/blob/bd8acaf10c2fe5a15f9534155eb6ea3886dc7e83/docs/development/cad-design-v1.md#L332-L410).
+
+| Approved behavior | Standalone evidence | Caller responsibility or limit |
+| --- | --- | --- |
+| [Rectangle](https://github.com/prism3d-app/prism3d/issues/1743) | [48 × 28 at the origin](cases.mjs), one or two bound coordinates, undriven height, signed reversal | Supply only accepted dimensions; do not infer an anchor. |
+| [Named sizes](https://github.com/prism3d-app/prism3d/issues/1744) | [Radius 2 → 4 and diameter 4 → 8](guides.mjs) preserve segment contact. [Connected arc](cases.mjs) changes center and end while the start stays fixed. | Resolve formulas and units. The sweep is authored, not inferred from a radius or tangent edit. |
+| [Accepted axes](https://github.com/prism3d-app/prism3d/issues/1745) | [Matching and contradictory bearings](lines.mjs) both identify the axis and angle on refusal. | Suggestions, picking and acceptance are UI state. |
+| [Pairs](https://github.com/prism3d-app/prism3d/issues/1746) | [Angles and overlapping gaps](lines.mjs), [unequal fixed rectangle sides](cases.mjs), [redundant gaps](conformance.mjs) | Full authored edges, not trims. The solver is bounded to 64 relations, not the document's 512. |
+| [Links](https://github.com/prism3d-app/prism3d/issues/1747) | [Point targets, independent centers and sizes, explicit tangent branches and finite domains](guides.mjs) | Resolve stable same-plane guides. No internal tangency, spline constraints or generated closing edges. |
+| [Movement](https://github.com/prism3d-app/prism3d/issues/1748) | [Coupled paths, exact refusal and retry](conformance.mjs); [three dependent sketches](consumer.mjs) reject a locally valid move beyond a later contact. | Rebuild dependents in order. Adopt the whole candidate only after all affected results pass. |
+
+In the mixed chain, the start stays at (6, 3), the start angle is 0°
+and the sweep is −90°. With radius `r`, the center is (6 − r, 3), the
+shared end is (6 − r, 3 − r) and a 5 mm horizontal line ends at
+(11 − r, 3 − r). No change to a formula, edit history or approval is
+implied. The application still checks simple closed outlines, maps sketch
+planes, and retains earlier sources and the last accepted pose.
 
 ## Adapter conformance
 
