@@ -30,13 +30,17 @@ export type InterfaceResult =
     deviation: ReturnType<typeof displacement>;
   };
 
-function solid(mesh: Mesh) {
+function readGeometry<T>(read: () => T) {
   try {
-    return mesh.errorMm === 0 && inspectMesh(mesh).volumeMm3 !== null;
+    return read();
   } catch (error) {
-    if (error instanceof RangeError || error instanceof TypeError) return false;
+    if (error instanceof RangeError || error instanceof TypeError) return;
     throw error;
   }
+}
+
+function solid(mesh: Mesh) {
+  return readGeometry(() => mesh.errorMm === 0 && inspectMesh(mesh).volumeMm3 !== null);
 }
 
 function anchor({ anchor }: InterfacePlan): Seat | undefined {
@@ -83,15 +87,12 @@ function measure(mesh: Mesh, seat: Seat, plan: InterfacePlan) {
 }
 
 function checkedPlan(plan: InterfacePlan) {
-  try {
+  return readGeometry(() => {
     const limits = [plan.minClearanceMm, plan.maxDeviationMm];
     if (!limits.every(x => Number.isFinite(x) && x >= 0 && x <= 1e6)) return;
     const seat = anchor(plan);
     return seat && solid(plan.gauge) ? seat : undefined;
-  } catch (error) {
-    if (error instanceof RangeError || error instanceof TypeError) return;
-    throw error;
-  }
+  });
 }
 
 /** Check the trusted original and the complete proposed result, never a mask or edit log. */
