@@ -46,12 +46,13 @@ jobs:
           persist-credentials: false
       - run: >-
           semgrep scan --config .rules/typescript --config .rules/javascript --config .rules/yaml/github-actions
-          --metrics=off --disable-version-check --strict --error packages browser tools .github
+          --metrics=off --disable-version-check --strict --error packages browser engines tools .github
 
   verify:
     name: CI passed
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The locked native geometry reference is Linux ARM64.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,3 +68,5 @@ jobs:
       - run: bun run check
       - run: bunx playwright install --with-deps chromium
       - run: bun run test:browser
+      - run: shellcheck engines/manifold/*.sh
+      - run: bun run test:manifold
