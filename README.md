@@ -59,6 +59,9 @@ bounded comparisons](docs/analysis.md) in design millimetres. It works on
 placed triangles, not a provider handle. Open patches can still be compared;
 they do not get a volume.
 
+Use `@prism3d/cad/comparison` to [compare an isolated candidate](docs/comparison.md)
+with an adopted mesh operation. Only the caller can change the design.
+
 ## Qualification reference
 
 For a regular polygon inscribed in a 6.2 mm circle, the largest centred

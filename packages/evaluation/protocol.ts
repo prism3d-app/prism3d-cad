@@ -194,13 +194,20 @@ function validRecipe(value: unknown): value is Recipe {
     && ports(value["inputs"], source, 0) && ports(value["outputs"], output, 1);
 }
 
-function matches(ports: readonly Port[], expected: readonly string[]): boolean {
-  return ports.length === expected.length && ports.every((port, index) => port.representation === expected[index]);
+function matches(ports: readonly string[], expected: readonly string[]): boolean {
+  return ports.length === expected.length && ports.every((port, index) => port === expected[index]);
 }
 
-function supports(op: Signature, recipe: Recipe): boolean {
-  return op.operation === recipe.operation && op.version === recipe.version
-    && matches(recipe.inputs, op.inputs) && matches(recipe.outputs, op.outputs);
+export function signature(recipe: Recipe): Signature {
+  return {
+    operation: recipe.operation, version: recipe.version,
+    inputs: recipe.inputs.map(p => p.representation), outputs: recipe.outputs.map(p => p.representation),
+  };
+}
+
+export function supports(operations: readonly Signature[], required: Signature): boolean {
+  return operations.some(op => op.operation === required.operation && op.version === required.version
+    && matches(required.inputs, op.inputs) && matches(required.outputs, op.outputs));
 }
 
 function sameBuild(a: Pins, b: Pins): boolean {
@@ -219,7 +226,7 @@ export function negotiate(json: string, provider: Description): Recipe | Refusal
   if (!validRecipe(recipe)) return "invalid-request";
   if (recipe.protocol !== 1) return "unsupported";
   if (!sameBuild(recipe.pins, provider.pins)) return "unavailable";
-  if (!provider.operations.some(op => supports(op, recipe))) return "unsupported";
+  if (!supports(provider.operations, signature(recipe))) return "unsupported";
   if (recipe.inputs.some(s => s.space === "local" && !rigid(s.transform))) return "unsupported";
   return recipe;
 }
