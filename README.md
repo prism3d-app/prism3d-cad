@@ -4,7 +4,8 @@ Headless modeling tools for browser applications. The goal is to join a
 sculpted figure to a dimensioned mount, or keep them as detachable parts,
 without replacing either source. The caller owns the editable design.
 
-**Current scope:** one analytical reference and an offline browser consumer.
+**Current scope:** a [versioned evaluation client](docs/evaluation.md),
+an analytical reference and an offline browser consumer.
 There is no geometry engine, editor, approved extension or published package
 here yet. The [`private` flag](package.json) prevents accidental publication
 of this public source project.
@@ -23,7 +24,16 @@ bun run test:browser
 
 The [browser test](browser/run.mjs) packs the project, builds a stand-alone
 consumer against the tarball, and runs it in an offline Chromium worker.
-It checks a known opening, an invalid request and a subsequent valid one.
+It checks a known opening, discovers an operation, refuses a version mismatch
+and evaluates a placed point through a host-supplied fixture.
+
+## Evaluate one operation
+
+Import `Evaluator` from `@prism3d/cad` in a TypeScript-aware bundler.
+The host supplies a resolved provider description, limits and an executor.
+See [protocol 1](docs/evaluation.md) for the wire format and ownership rules
+and the [standalone worker](browser/consumer.ts) for the complete example.
+No engine is selected, downloaded or authorized by the SDK.
 
 ## Qualification reference
 

@@ -5,8 +5,9 @@
   "license": "Apache-2.0",
   "type": "module",
   "packageManager": "bun@1.4.4",
-  "files": ["packages/qualification/pocket.ts", "NOTICE.md"],
+  "files": ["packages/evaluation/*.ts", "packages/qualification/pocket.ts", "NOTICE.md"],
   "exports": {
+    ".": "./packages/evaluation/index.ts",
     "./qualification": "./packages/qualification/pocket.ts"
   },
   "scripts": {
