@@ -51,6 +51,7 @@ try {
     });
     assert.deepEqual(replies.analysis, {
       manufacturing: { refused: "surface", volume: 4 },
+      polygon: { refused: true, before: 2400, point: [-7, -5, 14], seat: [-10, -8, 0], oldTop: null, original: 8 },
       volume: null, defects: ["open-edge", "open-edge", "open-edge"], distance: 1,
       segments: [{ face: 0, start: [1, 0, 0], end: [1, 1, 0] }], samples: [1, 1, 1],
     });

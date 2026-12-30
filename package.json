@@ -9,6 +9,7 @@
     "packages/analysis/*.ts",
     "packages/manufacturing/*.ts",
     "packages/evaluation/*.ts",
+    "packages/polygon/*.ts",
     "packages/qualification/index.ts",
     "packages/qualification/bore.ts",
     "packages/qualification/evidence.ts",
@@ -22,6 +23,7 @@
     "./manufacturing": "./packages/manufacturing/index.ts",
     "./adapter": "./packages/evaluation/adapter.ts",
     "./manifold": "./packages/evaluation/manifold.ts",
+    "./polygon": "./packages/polygon/index.ts",
     "./qualification": "./packages/qualification/index.ts"
   },
   "scripts": {

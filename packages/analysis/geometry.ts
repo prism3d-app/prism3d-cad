@@ -17,7 +17,7 @@ export interface Mesh {
 export type Vector = [bigint, bigint, bigint];
 export const scale = 2 ** 160;
 export const roundingMm = 1e-8;
-const maxFaces = 1024;
+export const maxFaces = 1024;
 export const maxMeshBytes = 8 + 48 * maxFaces;
 
 function coordinate(x: number): bigint {
