@@ -39,4 +39,4 @@ docker run --rm --network none --platform linux/arm64 \
     '
 mkdir -p target/manifold
 mv "$work/out/"* target/manifold/
-node --input-type=module -e 'import { packConsumer } from "./browser/pack.mjs"; packConsumer(["boolean.ts", "boolean-worker.ts"], "target/manifold")'
+node --input-type=module -e 'import { packConsumer } from "./browser/pack.mjs"; packConsumer(["boolean.ts", "boolean-worker.ts", "organizer.ts"], "target/manifold")'
