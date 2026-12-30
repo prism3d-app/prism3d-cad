@@ -1,5 +1,6 @@
-import { Kind, segment, signedGap, type Row } from "./line";
-import type { Problem } from "./sketch";
+import { Kind, minimumMm, segment, signedGap, type Row } from "./line";
+import { guideError, guideGradients } from "./contact";
+import { errorMm, type Problem } from "./sketch";
 
 // Compare angular errors as transverse distances, with a one mm lever
 // minimum so a tiny segment cannot pass with an arbitrary orientation.
@@ -76,7 +77,8 @@ function gradients(xy: Float64Array, [kind, a, b, c, d]: Row) {
 
 function degrees(xy: Float64Array, rows: Row[]) {
   const basis: number[][] = [];
-  for (let row of rows.flatMap(rule => gradients(xy, rule))) {
+  const equations = rows.flatMap(rule => rule[0] >= Kind.Target ? guideGradients(xy, rule) : gradients(xy, rule));
+  for (let row of equations) {
     const original = Math.hypot(...row);
     for (const axis of basis) {
       const projection = row.reduce((sum, n, i) => sum + n * axis[i]!, 0);
@@ -90,7 +92,9 @@ function degrees(xy: Float64Array, rows: Row[]) {
 
 export function measure(problem: Problem, xy: Float64Array, dof: number) {
   for (const [a, b] of problem.lines.values()) if (!segment(xy, a, b)) return;
-  const error = Math.max(...problem.rows.map(rule => residual(rule, xy, problem.xy)));
-  if (!Number.isFinite(error) || dof !== degrees(xy, problem.rows)) return;
+  for (const { radius } of problem.rounds.values()) if (xy[radius]! <= minimumMm) return;
+  const error = Math.max(...problem.rows.map((rule, i) =>
+    rule[0] >= Kind.Target ? guideError(problem, xy, i) : residual(rule, xy, problem.xy)));
+  if (!(error <= errorMm) || dof !== degrees(xy, problem.rows)) return;
   return error;
 }
