@@ -41,7 +41,7 @@ async function compare({ test, native }, candidate, baseline) {
   // #72: the existing Manifold bridge accepts a nested cavity. Its result
   // is not a valid reference for the single-boundary requirement.
   if (test.reason === "unsupported" || test.label === "nested") {
-    console.log("Clipper2 only", test.operation, test.label, result.reason);
+    console.log("Clipper2 only", test.operation, test.label ?? "off-grid", result.reason);
     return;
   }
   const other = await baseline.run(test);

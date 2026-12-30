@@ -8,7 +8,8 @@ without replacing either source. The caller owns the editable design.
 an analytical reference, [mesh measurements](docs/analysis.md),
 [polygon editing](docs/polygon.md),
 an offline browser consumer, a bounded
-[Manifold Boolean adapter](engines/manifold/README.md#two-operand-adapter)
+[Manifold Boolean adapter](engines/manifold/README.md#two-operand-adapter),
+an independent [Clipper2 prism adapter](engines/clipper2/README.md)
 and a [PlaneGCS sketch adapter](engines/planegcs/README.md#solve-a-sketch).
 No engine ships with the SDK. The [`private` flag](package.json) prevents
 accidental publication of this public source project.
@@ -37,6 +38,11 @@ with Linux ARM64 Docker, cgroup v2 and `curl`. This rebuilds the fixed bore
 probe and a separate two-operand bridge from pinned upstream source. A packed
 consumer exercises union, difference and intersection in disposable workers.
 See [qualification evidence](docs/qualification.md) for the report and limits.
+
+After `bun run test:manifold`, run `bun run test:clipper2` to rebuild a
+second native and WASM provider and compare both packed adapters on
+prismatic cutters, a thin wall, disjoint and contact cases. This checks
+a bounded subset, not arbitrary solids or permission to ship an engine.
 
 `bun run test:solidcore` rebuilds an independent [Solidcore reference](engines/solidcore/README.md)
 on Linux ARM64 Docker. Check both bracket sizes, blind pockets and enclosures

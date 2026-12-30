@@ -19,6 +19,11 @@ The [Manifold build probe](engines/manifold/README.md) downloads upstream
 source solely for a local comparison. Neither that source nor its build
 artifacts are included in the package. See the linked upstream notices there.
 
+The [prismatic mesh check](engines/clipper2/README.md#selection-and-notices)
+builds Clipper2 (copyright Angus Johnson, Boost Software License 1.0)
+from a verified archive. Neither its source nor its native or WASM
+binaries are included in this package.
+
 The [PlaneGCS build probe](engines/planegcs/README.md#source-and-license-review)
 uses a separate local build of PlaneGCS (FreeCAD contributors, GNU Library
 GPL v2 or later), Eigen and Boost. The SDK does not include those sources,
