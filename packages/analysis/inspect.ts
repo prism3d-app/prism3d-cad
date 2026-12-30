@@ -12,7 +12,7 @@ interface Incidence {
   balance: number;
 }
 
-function incidence(faces: Triangle[]) {
+export function incidence(faces: Triangle[]) {
   const edges = new Map<string, Incidence>();
   const vertices = new Map<number, number[]>();
   for (const { face, ids } of faces) {
