@@ -82,7 +82,7 @@ export type Reply = Invocation & (
   | ({ ok: false } & Repair)
 );
 
-export type Refusal = Failure | "invalid-request" | "source-mismatch" | "cancelled" | "timeout" | "stale" | "invalid-result";
+export type Refusal = Failure | "invalid-request" | "missing-input" | "source-mismatch" | "cancelled" | "timeout" | "stale" | "invalid-result";
 export type Evaluated = Output & {
   readonly space: "design";
   readonly units: "mm";
@@ -92,7 +92,7 @@ export type Evaluated = Output & {
 export type Result =
   | { ok: false; reason: Refusal }
   | ({ ok: false } & Repair)
-  | { ok: true; provenance: Invocation & { recipe: Recipe }; outputs: readonly Evaluated[] };
+  | { ok: true; provenance: Invocation & { recipe: Recipe; reusedFrom?: string }; outputs: readonly Evaluated[] };
 
 const name = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const digest = /^[a-f0-9]{64}$/;
@@ -102,7 +102,7 @@ export async function sha256(bytes: BufferSource): Promise<string> {
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function identifier(value: unknown): value is string {
+export function identifier(value: unknown): value is string {
   return typeof value === "string" && name.test(value);
 }
 
