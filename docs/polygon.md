@@ -71,6 +71,51 @@ neighbours: compare [open edges](analysis.md) separately. A mapping is not
 a fit guarantee. Check protected interfaces before accepting geometry;
 do not silently transfer masks, features or paint to a replacement.
 
+## Adjust detail without shifting the boundary
+
+`refineRegion(mesh, region, edit, { maxFaces, maxDeviationMm })` returns
+the same edit result plus `before` and `after` (face counts and XYZ
+`minMm`/`maxMm` bounds), and `deviationUpperMm` for the whole edit. Use
+a nonnegative finite deviation budget. All selected changes must fit;
+there is no partial mesh, automatic second pass or tolerance relaxation.
+
+```ts
+import { refineRegion } from "@prism3d/cad/polygon";
+
+const selected = selectRegion(box, { kind: "faces", ids: [2, 3] });
+const budget = { maxFaces: 16, maxDeviationMm: 0 };
+const split = refineRegion(box, selected, { kind: "adaptive", splitAboveMm2: 100 }, budget);
+const centres = selectRegion(split.mesh, { kind: "vertices", ids: [8, 9] });
+const restored = refineRegion(split.mesh, centres, { kind: "simplify" }, budget);
+```
+
+- `subdivide` replaces each selected face with three triangles meeting
+  at its computed centroid. `adaptive` splits only selected faces whose
+  area is **strictly greater** than `splitAboveMm2` (positive, at most
+  10¹³ mm², representable on the squared analysis grid). This is one
+  local area-driven remeshing pass, not a promise of a final edge length,
+  aspect ratio or smooth surface. No eligible faces means no change.
+- `simplify` replaces each selected vertex's complete three-triangle
+  interior fan with its outer triangle. Require disjoint face sets and a
+  strictly interior projected centre. Reject open, folded-over or ambiguous
+  fans and invalid results. This is not a general decimator.
+- Both operations leave outer edges and all retained points exactly
+  fixed. Removed centres, their incident edges and replaced faces map to
+  `null`; surviving IDs can shift on compaction. No inferred mask transfer.
+
+**Deviation proof.** For each fan, orthogonally project its centre onto
+the outer triangle. Use exact analysis predicates on the actual stored
+coordinates to verify the projection is strictly inside. The projected
+fan partitions the triangle. Match each point to the same barycentric
+coordinates on its corresponding triangle in the other surface. Only
+the centre moves, so its displacement bounds both directed deviations.
+Take the maximum across changed fans (unchanged faces contribute zero).
+For noncoplanar centres use `distanceToMesh` on the single outer triangle
+plus its numerical allowance, including when a rounded centroid is just
+off the plane. Exact coplanarity proves zero even when generic
+`deviation` cannot certify it in reverse: one unsplit face can span
+several children. A sampled lower bound alone is never acceptance evidence.
+
 ## Limits and verification
 
 The [analysis limits](analysis.md#limits-and-checks) apply, including 1024

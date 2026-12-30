@@ -1,10 +1,24 @@
 import { clearance, deviation, inspectMesh, sectionMesh, type Mesh } from "@prism3d/cad/analysis";
-import { createPrimitive, editRegion, selectRegion } from "@prism3d/cad/polygon";
+import { createPrimitive, editRegion, refineRegion, selectRegion } from "@prism3d/cad/polygon";
 
 const patch: Mesh = {
   space: "design", units: "mm", errorMm: 0,
   points: [[0, 0, 0], [2, 0, 0], [0, 2, 0]], indices: [0, 1, 2],
 };
+
+function refinePatch() {
+  const budget = { maxFaces: 3, maxDeviationMm: 0 };
+  const face = selectRegion(patch, { kind: "faces", ids: [0] });
+  const split = refineRegion(patch, face, { kind: "adaptive", splitAboveMm2: 1 }, budget);
+  const centre = selectRegion(split.mesh, { kind: "vertices", ids: [3] });
+  const reduced = refineRegion(split.mesh, centre, { kind: "simplify" }, budget);
+  const again = selectRegion(reduced.mesh, { kind: "faces", ids: [0] });
+  const uniform = refineRegion(reduced.mesh, again, { kind: "subdivide" }, budget);
+  return {
+    counts: [split.after.faces, reduced.after.faces, uniform.after.faces],
+    lost: reduced.remap.vertices[3], bound: reduced.deviationUpperMm, restored: reduced.mesh.indices,
+  };
+}
 
 function editTip() {
   const box = createPrimitive({ kind: "box", sizeMm: [20, 16, 4] });
@@ -35,6 +49,7 @@ self.onmessage = () => {
   const report = inspectMesh(patch);
   const cut = sectionMesh(patch, { origin: [1, 0, 0], normal: [1, 0, 0] });
   self.postMessage({
+    detail: refinePatch(),
     polygon: editTip(),
     volume: report.volumeMm3, defects: report.defects.map(d => d.kind),
     segments: cut.segments, distance: clearance(patch, reference).distanceMm,
