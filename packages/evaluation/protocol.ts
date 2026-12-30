@@ -202,7 +202,7 @@ function sameBuild(a: Pins, b: Pins): boolean {
   return a.engine === b.engine && a.adapter === b.adapter && a.extension === b.extension;
 }
 
-export function negotiate(json: string, provider: Description): Recipe | Refusal {
+export function parseRecipe(json: string): Recipe | Refusal {
   if (typeof json !== "string") return "invalid-request";
   if (json.length > 65536 || new TextEncoder().encode(json).length > 65536) return "limit";
   let recipe: unknown;
@@ -213,8 +213,18 @@ export function negotiate(json: string, provider: Description): Recipe | Refusal
   }
   if (!validRecipe(recipe)) return "invalid-request";
   if (recipe.protocol !== 1) return "unsupported";
+  return recipe;
+}
+
+export function negotiate(json: string, provider: Description): Recipe | Refusal {
+  const recipe = parseRecipe(json);
+  if (typeof recipe === "string") return recipe;
   if (!sameBuild(recipe.pins, provider.pins)) return "unavailable";
   if (!provider.operations.some(op => supports(op, recipe))) return "unsupported";
-  if (recipe.inputs.some(s => s.space === "local" && !rigid(s.transform))) return "unsupported";
+  if (!validPlacements(recipe)) return "unsupported";
   return recipe;
+}
+
+export function validPlacements(recipe: Recipe) {
+  return recipe.inputs.every(s => s.space === "design" || rigid(s.transform));
 }

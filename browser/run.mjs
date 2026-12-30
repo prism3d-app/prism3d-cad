@@ -50,10 +50,11 @@ try {
       xyz: "[-8,18,31]", digest: "4b1a9c4bedf9d573c8b56d5c8485d68bf09c66ac039afbe7168a6ee4cd8c8569", original: "[1,2,3]",
     });
     assert.deepEqual(replies.analysis, {
+      manufacturing: { refused: "surface", volume: 4 },
       volume: null, defects: ["open-edge", "open-edge", "open-edge"], distance: 1,
       segments: [{ face: 0, start: [1, 0, 0], end: [1, 1, 0] }], samples: [1, 1, 1],
     });
-    console.log(`Packed CAD reference, evaluation and analysis passed in Chromium ${browser.version()}`);
+    console.log(`Packed CAD reference, evaluation, analysis and manufacturing passed in Chromium ${browser.version()}`);
   } finally {
     await browser.close();
   }

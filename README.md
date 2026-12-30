@@ -27,7 +27,8 @@ The [browser test](browser/run.mjs) packs the project, builds a stand-alone
 consumer against the tarball, and runs it in an offline Chromium worker.
 It checks a known opening, discovers an operation, refuses a version mismatch
 and evaluates a placed point through a host-supplied fixture. A second worker
-checks open geometry, a section, clearance and unsigned deviation.
+checks open geometry, a section, clearance, unsigned deviation and a
+manufacturing refusal followed by a valid retry.
 
 For the additional native and WASM build check, use `bun run test:manifold`
 with Linux ARM64 Docker, cgroup v2 and `curl`. This rebuilds the fixed bore
@@ -58,6 +59,13 @@ Use `@prism3d/cad/analysis` for [located mesh diagnostics, sections and
 bounded comparisons](docs/analysis.md) in design millimetres. It works on
 placed triangles, not a provider handle. Open patches can still be compared;
 they do not get a volume.
+
+## Check printable outputs
+
+`@prism3d/cad/manufacturing` checks [one joined or two detachable parts](docs/manufacturing.md)
+against an independent manufacturing plan. Reuse requires current evaluation
+receipts, exact placed bytes, surface evidence and, for detachable parts,
+two measured magnet recesses. It neither rewrites sources nor slices.
 
 ## Qualification reference
 
