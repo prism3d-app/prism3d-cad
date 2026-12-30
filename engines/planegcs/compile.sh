@@ -10,12 +10,26 @@ sed -i -E '
 ' upstream/src/GCS.cpp
 echo 'a9a6d4104f33d3286dabbf3a47ee5487a275b8e796825f84ebe20a00608f8109  upstream/src/GCS.cpp' | sha256sum -c -
 
-set -- -std=c++17 -O1 -DNDEBUG -DEIGEN_MPL2_ONLY -DEIGEN_DONT_VECTORIZE \
-    -ffp-contract=off -Iupstream/src -isystem eigen -isystem deps/usr/include \
-    upstream/src/*.cpp /input/probe.cpp
-g++ "$@" -o reference &
+compile() {
+    compiler=$1
+    mkdir "$compiler"
+    cd "$compiler"
+    "$compiler" -std=c++17 -O1 -DNDEBUG -DEIGEN_MPL2_ONLY -DEIGEN_DONT_VECTORIZE \
+        -ffp-contract=off -I../upstream/src -isystem ../eigen -isystem ../deps/usr/include \
+        -c ../upstream/src/*.cpp /input/probe.cpp /input/axial.cpp
+    set -- Constraints.o GCS.o Geo.o SubSystem.o qp_eq.o
+    if [ "$compiler" = g++ ]; then
+        g++ "$@" probe.o -o ../reference
+        g++ "$@" axial.o -o ../axial
+    else
+        set -- "$@" /input/standalone.cpp -O1 --no-entry -sFILESYSTEM=0 \
+            -sINITIAL_MEMORY=33554432 -sALLOW_MEMORY_GROWTH=0
+        em++ "$@" probe.o -sEXPORTED_FUNCTIONS=_probe -o ../probe.wasm
+        em++ "$@" axial.o -sEXPORTED_FUNCTIONS=_coordinates,_equations,_tags,_solve -o ../axial.wasm
+    fi
+}
+compile g++ &
 native=$!
-em++ "$@" --no-entry -sEXPORTED_FUNCTIONS=_probe -sFILESYSTEM=0 \
-    -sINITIAL_MEMORY=33554432 -sALLOW_MEMORY_GROWTH=0 -o probe.wasm
+(compile em++)
 wait "$native"
-sha256sum reference probe.wasm
+sha256sum reference probe.wasm axial axial.wasm

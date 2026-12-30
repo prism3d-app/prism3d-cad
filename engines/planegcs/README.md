@@ -1,4 +1,4 @@
-# PlaneGCS rectangle build probe
+# PlaneGCS axial sketches and rectangle build probe
 
 From the repository root with [Bun and Node](../../README.md#build-and-test),
 `curl` and Docker supporting Linux ARM64:
@@ -9,12 +9,94 @@ bun test engines/planegcs
 bun run test:planegcs
 ```
 
-This is a **fixed build probe** for [#11](https://github.com/prism3d-app/prism3d-cad/issues/11).
-It reads no user geometry. There is no SDK operation, extension, loader or
-grant. A passing comparison does not qualify a solver, measure peak resource
-use or demonstrate editing, dragging, conflicts, cancellation or recovery.
+The last command builds two separate targets for
+[#11](https://github.com/prism3d-app/prism3d-cad/issues/11): a fixed test
+probe and a caller-driven solver. Neither is distributed in the SDK. The
+standalone checks need no application, account, printer or sibling checkout.
+Conformance does not qualify a solver or authorize an extension.
 
-## What should happen?
+## Solve an axial sketch
+
+Use [protocol 1](../../docs/evaluation.md) and the
+[adapter binding](../../docs/adapter.md). A trusted host supplies pins,
+a fresh worker per call and an existing grant, **not** a path from the
+document. The [packed consumer](../../browser/sketch.ts) and
+[test worker](../../browser/sketch-worker.ts) illustrate the whole exchange.
+Pass the reviewed `axial.wasm` Blob to `runPlaneGcs` inside the worker.
+It checks the engine digest, rejects imports and copies out a complete
+result. The test origin is intercepted offline; it is not a package loader.
+
+```ts
+import { bindAdapter } from "@prism3d/cad/adapter";
+import { planeGcsAdapter, type Sketch } from "@prism3d/cad/planegcs";
+
+const client = bindAdapter(planeGcsAdapter(pins, createWorker), {
+  maxInputBytes: 32768, maxOutputBytes: 8192,
+  maxWorkingBytes: 33554432, timeoutMs: 10000,
+}, grant.signal);
+const sketch: Sketch = {
+  points: [["a", 0, 0], ["b", 30, 0]],
+  constraints: [["axis", "horizontal", "a", "b"], ["width", "dx", "a", "b", "w"]],
+  translation: ["move", "exact", 2, 3],
+};
+const source = new Blob([JSON.stringify(sketch)]);
+```
+
+Request `sketch.solve` version 1 with **one** `sketch.constraints.v1`
+source (UTF-8 JSON in design mm, no placement), and one named
+`sketch.solution.v1` output. Use protocol names, unique JSON fields and
+only the documented tuples. Supply the exact byte count and SHA-256, all
+point, constraint and optional motion IDs exactly once in `references`
+(`a,b,axis,width,move` above), and the named values in `parameters` (e.g.
+`{w: 48}`). Change `w` to resize without replacing the source. Parameter
+names are not geometry IDs. No implicit defaults or unused parameters.
+
+- `points`: 1–16 `[id, x, y]` tuples. Input positions seed the solve;
+  (0, 0) is not an implicit anchor. Coordinates, parameters and translation
+  components are finite within ±10,000 mm. Limit input to 32 KiB.
+- `constraints`: 1–64 scalar equations. `[id, "horizontal", a, b]` equates
+  Y; `"vertical"` equates X. `[id, "dx", a, b, name]` sets `b.x − a.x`
+  to the signed parameter, and `"dy"` sets `b.y − a.y`. Endpoints must be
+  distinct IDs. `[id, "fixX", point, name]` or `"fixY"` pins one coordinate
+  to a named value. Use two to anchor a point. This models points and
+  axial relations, not finite edge topology or nonzero length guarantees.
+- Optional `translation: [id, mode, across, up]` moves the **whole solved
+  set** without resizing it. A fixed coordinate anywhere blocks translation
+  on that axis. `"exact"` refuses a blocked nonzero component and identifies
+  the motion and a blocking anchor; `"project"` keeps only free components.
+  This is not a drag of one endpoint or motion within internal freedoms.
+- Success returns UTF-8 `SolvedSketch` JSON (≤8 KiB) with `points` in
+  input order, achieved `displacement` from the solve before translation,
+  `freedom: {across, up, internal}` and `maxResidualMm`. The two booleans
+  describe whole-set translation. Add the true flags to `internal` to
+  recover total DOF, including any independent component motion. The
+  adapter independently counts unanchored coordinate groups and checks
+  every final equation within 0.0000001 mm. Tighter tolerances are refused.
+- Refuse unsupported equations, bad parameters and malformed shapes, not
+  silently dropping constraints. Missing or duplicate requested identities
+  use the protocol's repair refusals. `constraint-conflict` carries caller
+  IDs from localized solver tags, not necessarily a minimal set. A failed
+  solve, unverified freedom or out-of-range result returns `failed` without
+  geometry. Keep the previous source and valid result and retry with a new
+  invocation. Never substitute another provider.
+
+## Adapter conformance
+
+The [matrix](cases.mjs) specifies native scalar equations independently
+of the SDK mapping. The [offline comparison](consumer.mjs) checks a
+48 × 28 mm rectangle, one and two fixed coordinates, a reversed signed
+dimension, an undriven height, redundancy and two conflicting edits.
+Compare DOF and tagged conflicts exactly, coordinates to native and
+analytic positions within 0.0000001 mm, and repeat the browser solve in
+fresh workers. Test exact refusal vs projected displacement and successful
+retry. [Bun conformance](conformance.mjs) also checks disposal and withdrawal.
+
+These cases are not evidence of arbitrary line or curve relationships,
+per-point dragging, resource qualification, in-flight interruption,
+application integration or distribution rights. A free solution may have
+multiple valid placements; do not infer an implicit fixed corner.
+
+## Fixed build probe
 
 [probe.cpp](probe.cpp) starts with four shared points at (1, 2), (10, 3),
 (11, 9) and (0, 8) mm. Constrain alternate edges horizontal and vertical
@@ -50,11 +132,12 @@ equation. The final JSON line records the browser and measurements.
   when upstream supports a serial build. No generated JavaScript glue.
   Local WASM stubs expose an empty environment and reject descriptor
   closes. [run.mjs](run.mjs) refuses any imports before instantiation.
-- [artifacts.sha256](artifacts.sha256) locks both binaries before native
-  execution and the native result before staging. Only `native.bin` and
-  `probe.wasm` go to ignored `target/planegcs/`. `sh engines/planegcs/browser.sh`
-  rechecks those bytes and runs offline Chromium in the pinned image. The
-  module has 32 MiB fixed linear memory, not a process memory guarantee.
+- [artifacts.sha256](artifacts.sha256) locks all four binaries before native
+  execution and both native results before staging. `native.bin`, `axial.bin`,
+  `probe.wasm`, `axial.wasm` and packed consumer bundles go to ignored
+  `target/planegcs/`. `sh engines/planegcs/browser.sh` rechecks both modules
+  and reference outputs and runs offline Chromium in the pinned image.
+  Each module has 32 MiB fixed linear memory, not a process memory guarantee.
 - Rebuild twice from clean inputs. In a disposable copy, append a newline
   to `probe.cpp`: the input comparison must fail before compilation. After
   a clean build, change one byte in the staged WASM: the browser command
