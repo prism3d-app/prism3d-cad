@@ -44,13 +44,18 @@ export function solid(mesh: Mesh, maxFaces: number) {
 }
 
 /** Reverse the retained open edges to orient the missing seat outwards. */
-export function boundary(mesh: Mesh) {
+function openEdges(mesh: Mesh) {
   const next = new Map<number, number>();
   for (const { edge: [a, b], faces } of edgesOf(mesh).values()) {
     if (faces.length !== 1) continue;
     if (next.has(b)) throw new RangeError("Ambiguous seat boundary");
     next.set(b, a);
   }
+  return next;
+}
+
+function boundary(mesh: Mesh) {
+  const next = openEdges(mesh);
   const loop: number[] = [];
   let at = next.keys().next().value;
   while (at !== undefined && next.has(at)) {
