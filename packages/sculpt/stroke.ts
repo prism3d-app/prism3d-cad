@@ -65,6 +65,7 @@ function stamp(brush: Extract<Brush, { kind: "stamp" }>, radius: number) {
 }
 
 function checkedBrush(brush: Brush, radius: number): Brush {
+  if (!brush) throw new SculptError("stroke");
   switch (brush.kind) {
     case "stamp": return stamp(brush, radius);
     case "draw":
@@ -79,6 +80,11 @@ function checkedBrush(brush: Brush, radius: number): Brush {
   }
 }
 
+function checkDabs(centres: readonly Point[]) {
+  if (!Array.isArray(centres) || !centres.length || centres.length > 64) throw new SculptError("stroke");
+  for (const centre of centres) vector(centre);
+}
+
 export function checkedStroke(stroke: Stroke) {
   const { radiusMm, strength, centresMm, symmetry, falloff } = stroke;
   if (stroke.detail !== null && typeof stroke.detail !== "object") throw new SculptError("stroke");
@@ -87,8 +93,7 @@ export function checkedStroke(stroke: Stroke) {
   if (strength > 1 || !["none", "mirror-x"].includes(symmetry) || !["linear", "smooth"].includes(falloff)) {
     throw new SculptError("stroke");
   }
-  if (!Array.isArray(centresMm) || !centresMm.length || centresMm.length > 64) throw new SculptError("stroke");
-  for (const centre of centresMm) vector(centre);
+  checkDabs(centresMm);
   return { ...stroke, brush: checkedBrush(stroke.brush, radiusMm) };
 }
 

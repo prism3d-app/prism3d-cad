@@ -76,6 +76,10 @@ Use `@prism3d/cad/polygon` to [create a primitive, select a region and
 edit a new mesh](docs/polygon.md) in the same design frame. Check the
 reference maps before accepting an edit. History stays with the caller.
 
+Use `@prism3d/cad/sculpt` to [preview a masked brush stroke or stamp](docs/sculpt.md)
+on a selected region. The packed browser check cancels a preview, refuses
+an over-budget refinement and retries on an unchanged miniature.
+
 ## Qualification reference
 
 For a regular polygon inscribed in a 6.2 mm circle, the largest centred
