@@ -4,6 +4,7 @@ import { identifier } from "../evaluation/protocol.ts";
 import { finite, position, register, type HandlePlan, type Observation, type Sample } from "./registration";
 
 export type { HandlePlan, Observation, Sample };
+export { fitMount, type MountSelection, type Witness } from "./fit";
 
 type Reason = "budget" | "invalid-input" | "alignment" | "overlap" | "noise" | "thin" | "hole" | "invalid-surface";
 function refuse(reason: Reason, cells: number[] = [], observation?: string) {

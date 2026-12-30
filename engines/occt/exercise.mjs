@@ -1,4 +1,4 @@
-import { bindAdapter, brepFormat, occtAdapter, stepFormat } from "./occt.js";
+import { bindAdapter, brepFormat, fitMount, occtAdapter, stepFormat } from "./occt.js";
 import { OcctKernel } from "./dist/index.js";
 
 const limits = { maxInputBytes: 524288, maxOutputBytes: 3 * 262144, maxWorkingBytes: 1024 ** 3, timeoutMs: 15000 };
@@ -93,6 +93,31 @@ async function bracketCases(k, call) {
   };
 }
 
+// The same measured seat drives two edits, with no re-selection by array order.
+async function replaceMount(k, call, target) {
+  const ring = (observation, x, z) => Array.from({ length: 8 }, (_, index) => ({
+    observation, index, point: [x + 2 * Math.cos(index * Math.PI / 4), 12 + 2 * Math.sin(index * Math.PI / 4), z],
+  }));
+  const bore = (name, x) => ({ name, near: ring(`${name}/top`, x, 20), far: ring(`${name}/end`, x, 16) });
+  const holes = [bore("moving", 22), bore("fixed", 10)];
+  const results = [];
+  for (const confirmedMm of [12, 14]) {
+    const fit = fitMount({
+      space: "design", units: "mm", toleranceMm: 0.05, plane: ring("seat", 16, 20), holes,
+      spacing: { fixed: "fixed", confirmedMm },
+    });
+    if (!fit.ok) throw new Error(`Mount repair: ${fit.region} ${fit.reason}`);
+    const fixed = fit.sketch.find(c => c.name === "fixed");
+    const params = {
+      centerXMm: fixed.center[0], centerYMm: fixed.center[1], radiusMm: fixed.diameterMm / 2,
+      depthMm: fixed.depthMm, count: 2, pitchMm: fit.proposedSpacingMm,
+    };
+    const part = output(await call("holes", params, [target]));
+    results.push(await inspect(k, part));
+  }
+  return results;
+}
+
 async function editStock(k, call) {
   const step = new Blob([k.exportStep(k.makeBox(40, 24, 20))]);
   const source = await input("step", step, [], stepFormat);
@@ -103,6 +128,7 @@ async function editStock(k, call) {
   const missing = await call("holes", pattern, [{ ...target, references: ["lost/edge"] }]);
   const drilled = output(await call("holes", pattern, [target]));
   return {
+    mounts: await replaceMount(k, call, target),
     invalid, missing, drilled: await inspect(k, drilled), imported: await inspect(k, stock),
     preserved: await hash(stock) === target.sha256 && await hash(step) === source.sha256,
   };
