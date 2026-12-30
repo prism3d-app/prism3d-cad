@@ -44,6 +44,10 @@ Compare native and browser dimensions, remaining freedom and conflicts.
 The packed consumer also exercises constrained translation. These are
 build and conformance checks, not qualification.
 
+`bun run test:occt` compares an independently built ARM64 OpenCascade
+reference with a pinned browser release. The [STEP fixtures](engines/occt/README.md)
+check a bracket and open enclosure at two sizes, without triangulating them.
+
 ## Evaluate one operation
 
 Import `Evaluator` from `@prism3d/cad` in a TypeScript-aware bundler.
