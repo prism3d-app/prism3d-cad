@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-image=mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+image=$(node -p 'require("./engines/planegcs/build.json").browserImage')
 run() {
     docker run --rm --init --network none --platform linux/arm64 --shm-size 1g \
     --memory=1g --memory-swap=1g \

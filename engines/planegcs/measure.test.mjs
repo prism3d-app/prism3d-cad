@@ -34,4 +34,6 @@ test("reject a clipped hole, a displaced protected leg and missing or duplicate 
   expect(measureBracket(displaced).topologyValid).toBe(false);
   expect(() => measureBracket({ ...solved, radii: [["other", 4]] })).toThrow();
   expect(() => measureBracket({ ...solved, points: [...solved.points, solved.points[0]] })).toThrow();
+  expect(() => measureBracket({ ...solved, freedom: { ...solved.freedom, up: true } })).toThrow();
+  expect(() => measureBracket({ ...solved, displacement: [1, 0] })).toThrow();
 });

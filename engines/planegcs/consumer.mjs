@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { cases, chains } from "./cases.mjs";
 import { drags, invalidContacts } from "./guides.mjs";
 
@@ -10,8 +10,9 @@ const toleranceMm = 1e-7;
 export async function packedConsumer(browser, wasm) {
   const page = await browser.newPage({ offline: true });
   const origin = "https://sketch.invalid";
-  const caller = readFileSync("target/planegcs/sketch.js");
-  const worker = readFileSync("target/planegcs/sketch-worker.js");
+  const [caller, worker] = await Promise.all([
+    readFile("target/planegcs/sketch.js"), readFile("target/planegcs/sketch-worker.js"),
+  ]);
   await page.route(`${origin}/`, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
   for (const [name, body] of [["sketch.js", caller], ["sketch-worker.js", worker], ["solver.wasm", wasm]]) {
     const contentType = name.endsWith(".js") ? "text/javascript" : "application/wasm";

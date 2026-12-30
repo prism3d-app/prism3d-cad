@@ -17,9 +17,10 @@ function artifact(name) {
 
 const solver = artifact("solver.wasm");
 const results = artifact("solver.bin");
+const wasm = artifact("probe.wasm");
+const native = artifact("native.bin");
+
 async function conformance(browser) {
-  const wasm = artifact("probe.wasm");
-  const native = artifact("native.bin");
   const reference = Array.from(new Float64Array(native.buffer, native.byteOffset, native.byteLength / 8));
   const page = await browser.newPage({ offline: true });
   const output = await page.evaluate(async bytes => {
