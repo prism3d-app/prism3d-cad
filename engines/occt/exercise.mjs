@@ -1,7 +1,7 @@
 import { bindAdapter, brepFormat, occtAdapter, stepFormat } from "./occt.js";
 import { OcctKernel } from "./dist/index.js";
 
-const limits = { maxInputBytes: 524288, maxOutputBytes: 524288, maxWorkingBytes: 1024 ** 3, timeoutMs: 15000 };
+const limits = { maxInputBytes: 524288, maxOutputBytes: 3 * 262144, maxWorkingBytes: 1024 ** 3, timeoutMs: 15000 };
 const box = { lengthMm: 40, widthMm: 24, heightMm: 20 };
 const bore = { centerXMm: 28, centerYMm: 12, radiusMm: 3, depthMm: 4 };
 
@@ -115,6 +115,43 @@ async function pairCases(k, call) {
   };
 }
 
+async function featureCases(k, call) {
+  const bodies = {};
+  async function record(name, data) {
+    const bytes = new Uint8Array(await data.arrayBuffer());
+    bodies[name] = { measurement: await inspect(k, data), binary: bytes.toBase64() };
+  }
+  const profiles = {
+    revolve: { innerMm: 2, outerMm: 4, heightMm: 8, angleDeg: 270 },
+    sweep: { sideMm: 4, heightMm: 8 },
+    loft: { sideMm: 4, endMm: 2, heightMm: 8 },
+    taper: { sideMm: 10, heightMm: 5, angleDeg: 5 },
+    thread: { radiusMm: 4, pitchMm: 1, heightMm: 4 },
+    outline: { strokeMm: 1, heightMm: 2 },
+  };
+  for (const [name, params] of Object.entries(profiles)) await record(name, output(await call(name, params)));
+  const shaft = k.fromBREPBinary(Uint8Array.fromBase64(bodies.thread.binary));
+  const flank = [1, 1.5, 2, 2.5, 3].map(z =>
+    [3.8, -3.8].map(x => k.classifyPoint(shaft, { x, y: 0, z }, 1e-6)));
+  const stock = output(await call("extrude", box));
+  const edge = await input("stock", stock, ["stock/top-front"]);
+  const impossible = await call("fillet", { radiusMm: 25 }, [edge]);
+  await record("fillet", output(await call("fillet", { radiusMm: 2 }, [edge])));
+  await record("chamfer", output(await call("chamfer", { distanceMm: 2 }, [edge])));
+  await record("shell", output(await call("shell", { wallMm: 2 }, [await input("stock", stock, ["stock/top"])])));
+  const resized = output(await call("extrude", { ...box, lengthMm: 48 }));
+  await record("resized", output(await call("fillet", { radiusMm: 2 }, [
+    await input("stock", resized, ["stock/top-front"]),
+  ])));
+  const seed = await input("mark", new Blob([Uint8Array.fromBase64(bodies.outline.binary)]));
+  for (const count of [2, 3]) {
+    const names = Array.from({ length: count }, (_, i) => `mark/${i}`).reverse();
+    const pattern = await call("pattern", { count, pitchMm: 6 }, [seed], names);
+    for (const name of names) await record(`pattern-${count}-${name.slice(5)}`, output(pattern, name));
+  }
+  return { bodies, flank, impossible, preserved: await hash(stock) === edge.sha256 };
+}
+
 export async function exercise(pins) {
   const wasm = await (await fetch("/dist/occt-wasm.wasm")).arrayBuffer();
   using kernel = await OcctKernel.init({ wasm });
@@ -122,5 +159,6 @@ export async function exercise(pins) {
   const brackets = await bracketCases(kernel, call);
   const edits = await editStock(kernel, call);
   const pair = await pairCases(kernel, call);
-  return { brackets, edits, pair };
+  const features = await featureCases(kernel, call);
+  return { brackets, edits, pair, features };
 }

@@ -166,3 +166,22 @@ test("a line through the center does not establish a tangent branch in either op
     expect(await run(candidate, { inputs: [source], parameters: {} })).toEqual({ ...refused, reason: "unsupported" });
   }
 });
+
+test("an arc endpoint must name a distinct point and an authored arc", async () => {
+  const sketch: Sketch = {
+    points: [["p", 1, 0], ["c", 0, 0]], rounds: [["bend", "c", 1, 0, 90]],
+    constraints: [["join", "arcStart", "p", "bend"]],
+  };
+  const source = { ...input, references: sketchReferences(sketch) };
+  const change = { inputs: [source], parameters: {} };
+  for (const patch of [
+    { rounds: [["bend", "c", 1]] },
+    { constraints: [["join", "arcEnd", "c", "bend"]] },
+    { constraints: [["join", "arcEnd", "p", "absent"]] },
+    { constraints: [["join", "arcStart", "lost", "bend"]] },
+    { points: [["p", 0, 0], ["c", 0, 0]] },
+  ]) {
+    expect(await run({ ...sketch, ...patch }, change)).toEqual({ ...refused, reason: "unsupported" });
+  }
+  expect(await run(sketch, change)).toEqual({ ...refused, reason: "unavailable" });
+});

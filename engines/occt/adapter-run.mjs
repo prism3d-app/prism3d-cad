@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
+import { compareFeatures } from "./feature-checks.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const native = JSON.parse(readFileSync("test/reference.json", "utf8"));
@@ -66,6 +67,18 @@ try {
   const results = await page.evaluate(async pins => (await import("/exercise.mjs")).exercise(pins), pins);
   const elapsedMs = performance.now() - start;
   compare(results);
+  compareFeatures(results.features);
+  for (const [name, part] of Object.entries(results.features.bodies)) {
+    if (!/^[a-z0-9-]+$/.test(name)) throw new Error("Invalid feature name");
+    const bytes = Buffer.from(part.binary, "base64");
+    assert.equal(bytes.length, part.measurement.bytes);
+    if (process.argv[2]) writeFileSync(`${process.argv[2]}/${name}.brep`, bytes);
+    delete part.binary;
+  }
+  if (process.argv[2]) {
+    const measurements = Object.fromEntries(Object.entries(results.features.bodies).map(([id, part]) => [id, part.measurement]));
+    writeFileSync(`${process.argv[2]}/browser.json`, JSON.stringify(measurements));
+  }
   assert.ok(elapsedMs <= 60000);
   console.log(JSON.stringify({ kind: "occt-adapter", pins, browser: browser.version(), elapsedMs, results }));
 } finally {
