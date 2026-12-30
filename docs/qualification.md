@@ -63,6 +63,12 @@ in separate containers. These `boolean-fixture` reports require their **own**
 successful recovery observations and an empty gap list, not the probe's three
 expected gaps. They cover only the listed workloads, not all CAD designs.
 
+After the Manifold build, `bun run test:clipper2` applies this same
+evidence gate to [independent prismatic Booleans](../engines/clipper2/README.md).
+Compare closed surfaces across a native build and both browser providers
+by their oriented planar boundaries, not triangle order. The operation's
+fresh cgroup includes both browser comparisons and recovery attempts.
+
 ## Independent solid evidence
 
 Run `bun run test:solidcore` for [the six bracket and stock cut cases](../engines/solidcore/README.md#qualification-scope).
@@ -70,3 +76,9 @@ Require exact native B-rep agreement before using the reader's measurements,
 then compare with analytic shape, bore and depth controls. A passing fixed
 probe, different target or unmeasured browser process cannot qualify the
 packed adapter.
+
+`bun run test:occt` uses the [same caller](../browser/precision.mjs) for
+these dimensions, with its own stock bytes, build pins and
+[bracket evidence](../engines/occt/README.md). Compare geometry across
+providers, not binary files. The extra stock edits are comparison cases,
+not an extension of the OpenCascade qualification scope.
