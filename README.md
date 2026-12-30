@@ -62,6 +62,13 @@ No engine is selected, downloaded or authorized by the SDK.
 Use [bounded incremental rebuilds](docs/evaluation.md#incremental-rebuilds)
 to reuse unchanged steps without retaining live geometry engines.
 
+## Configure a model
+
+Use `@prism3d/cad/generator` to [discover a command and expand typed
+edits](docs/generator.md) into ordinary protocol-1 recipes. The host renders
+controls, selects exact builds and decides whether to adopt a candidate.
+The packed browser check refuses an impossible shelf, then edits its span.
+
 ## Inspect geometry
 
 Use `@prism3d/cad/analysis` for [located mesh diagnostics, sections and
