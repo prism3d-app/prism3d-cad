@@ -139,6 +139,55 @@ test("repair outcomes identify only requested references; exceptions and withdra
   expect(await run(client(() => { throw new Error("trap"); }))).toEqual({ ok: false, reason: "failed" });
 });
 
+const solve = { operation: "sketch.solve", version: 1 };
+const sketch = { ...input, references: ["anchor", "width", "height"] };
+const conflict = { ok: false, reason: "constraint-conflict", inputId: sketch.id } as const;
+
+test("a conflict copies requested constraint IDs without replacing the previous solved sketch", async () => {
+  const references = ["width", "anchor"];
+  const solver = new Evaluator(
+    { pins, operations: [{ ...operation, ...solve }] }, { ...limits, maxRetainedBytes: 4 },
+    async job => job.recipe.parameters["width"] === 12
+      ? complete(job)
+      : { ...job, ...conflict, references, outputs: [{ ...joined, data: body }] },
+  );
+  const rebuild = (width: number) => solver.rebuild("sketch", JSON.stringify({
+    ...recipe, ...solve, inputs: [sketch], parameters: { width },
+  }), [body]);
+  const previous = success(await rebuild(12));
+  const result = await rebuild(10);
+  references[0] = "foreign";
+  expect(result).toEqual({ ...conflict, references: ["width", "anchor"] });
+  expect(success(await rebuild(12)).provenance.reusedFrom).toBe(previous.provenance.id);
+  expect((await solver.evaluate(JSON.stringify(previous.provenance.recipe), [body])).ok).toBe(true);
+});
+
+test("sketch conflicts must be bounded, scoped to one input, and from the negotiated invocation", async () => {
+  const names = Array.from({ length: 65 }, (_, i) => `dimension/${i}`);
+  const inputs = [{ ...input, references: names }, { ...sketch, id: "other" }];
+  const check = (references: unknown, patch: object = {}, signature = solve) => {
+    const evaluator = new Evaluator(
+      { pins, operations: [{ ...operation, ...signature, inputs: [mesh, mesh] }] },
+      { ...limits, maxInputBytes: 8 },
+      async job => ({ ...job, ...conflict, references, ...patch } as Reply),
+    );
+    return evaluator.evaluate(JSON.stringify({ ...recipe, ...signature, inputs }), [body, body]);
+  };
+  const invalid = { ok: false, reason: "invalid-result" } as const;
+  for (const references of [[], null, undefined, "width", names, ["anchor"], [null], [names[0], names[0]], Array(1)]) {
+    expect(await check(references)).toEqual(invalid);
+  }
+  const one = names.slice(0, 1);
+  expect(await check(one, { inputId: "missing" })).toEqual(invalid);
+  expect(await check(one, {}, { ...solve, operation: "fixture.mount" })).toEqual(invalid);
+  expect(await check(one, {}, { ...solve, version: 2 })).toEqual(invalid);
+  expect(await check(one, { id: "old" })).toEqual({ ok: false, reason: "stale" });
+  expect(await check(one, { recipeSha256: pins.engine })).toEqual({ ok: false, reason: "stale" });
+  for (const references of [one, names.slice(0, 64)]) {
+    expect(await check(references)).toEqual({ ...conflict, references });
+  }
+});
+
 test("the recipe digest covers exact bytes, ordered operands and named references", async () => {
   const two = { pins, operations: [{ ...operation, inputs: [mesh, mesh] }] };
   const evaluator = new Evaluator(two, { ...limits, maxInputBytes: 8 }, async job => complete(job));
