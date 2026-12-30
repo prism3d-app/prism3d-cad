@@ -67,9 +67,9 @@ async function evaluate(page, test) {
   return result;
 }
 
-function closedBody(bytes) {
+function closedBody(bytes, expectedEuler = 2) {
   const { points, indices } = readMesh(bytes, 262144);
-  assert.equal(checkTopology(points.length, indices), test.euler ?? 2);
+  assert.equal(checkTopology(points.length, indices), expectedEuler);
   let volumeMm3 = 0;
   for (let i = 0; i < indices.length; i += 3) {
     volumeMm3 += signedVolume(points[indices[i]], points[indices[i + 1]], points[indices[i + 2]]);
@@ -95,7 +95,7 @@ async function recess(page) {
 }
 
 function inspect(bytes, test) {
-  const { points, volumeMm3 } = closedBody(bytes);
+  const { points, volumeMm3 } = closedBody(bytes, test.euler);
   const axes = [0, 1, 2].map(axis => points.map(p => p[axis]));
   const bounds = [...axes.map(a => Math.min(...a)), ...axes.map(a => Math.max(...a))];
   const boundsErrorMm = Math.max(...bounds.map((value, i) => Math.abs(value - test.bounds[i])));
@@ -147,7 +147,7 @@ async function report(test, native, result, browser) {
 const batch = nativeResults().filter(({ test }) => test.operation === process.argv[2]);
 const positive = batch.filter(entry => entry.native && entry.test.local);
 assert.equal(positive.length, 1);
-const [{ test, native }] = positive;
+const [primary] = positive;
 const browser = await chromium.launch();
 let result;
 try {
@@ -164,9 +164,9 @@ try {
     const refusal = await evaluate(page, control);
     console.log(control.operation, refusal.reason);
   }
-  result = await evaluate(page, test);
-  if (test.operation === "difference") await recess(page);
+  result = await evaluate(page, primary.test);
+  if (primary.test.operation === "difference") await recess(page);
 } finally {
   await browser.close();
 }
-await report(test, native, result, `Chromium ${browser.version()}`);
+await report(primary.test, primary.native, result, `Chromium ${browser.version()}`);
