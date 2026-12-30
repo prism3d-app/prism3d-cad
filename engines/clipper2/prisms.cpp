@@ -115,6 +115,11 @@ bool addEdges(const Face& f, size_t n, std::set<Edge>& edges) {
   return true;
 }
 
+bool paired(const std::set<Edge>& edges) {
+  for (auto [a, b] : edges) if (!edges.count({b, a})) return false;
+  return true;
+}
+
 int readFaces(const uint8_t* bytes, unsigned count, const std::vector<Vertex>& points, Prism& p) {
   std::set<Edge> edges;
   std::map<unsigned, unsigned> next;
@@ -126,7 +131,7 @@ int readFaces(const uint8_t* bytes, unsigned count, const std::vector<Vertex>& p
     if (kind < 0) return kind;
     if (kind && !addRim(f, points, p.hi, next)) return Invalid;
   }
-  for (auto [a, b] : edges) if (!edges.count({b, a})) return Invalid;
+  if (!paired(edges)) return Invalid;
   return perimeter(points, next, p) ? 0 : Unsupported;
 }
 
@@ -240,7 +245,6 @@ int connected(const std::set<Edge>& edges, size_t count) {
     auto v = stack.back();
     stack.pop_back();
     for (auto it = edges.lower_bound({v, 0}); it != edges.end() && it->first == v; ++it) {
-      if (!edges.count({it->second, v})) return Failed;
       if (reached.insert(it->second).second) stack.push_back(it->second);
     }
   }
@@ -272,6 +276,7 @@ int encode(const Skin& skin) {
     if (!addEdges(f, compact.size(), edges)) return Failed;
     faces.push_back(f);
   }
+  if (!paired(edges)) return Failed;
   if (int error = connected(edges, compact.size())) return error;
   return writeMesh(skin, compact, faces);
 }
