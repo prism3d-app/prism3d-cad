@@ -56,6 +56,7 @@ try {
     });
     const { source, ...polygon } = replies.analysis.polygon;
     assert.deepEqual({ ...replies.analysis, polygon }, {
+      scan: { refused: "hole", faces: 24 },
       wallMm: 0.25, unavailable: ["build-volume", "overhang", "small-gap"],
       detail: { counts: [3, 1, 3], lost: null, bound: 0, restored: [0, 1, 2] },
       manufacturing: { refused: "surface", volume: 4 },
