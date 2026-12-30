@@ -7,7 +7,7 @@ import { packConsumer } from "./pack.mjs";
 
 const directory = mkdtempSync(join(tmpdir(), "cad-consumer-"));
 try {
-  packConsumer(["consumer.ts", "analysis.ts"], directory);
+  packConsumer(["consumer.ts", "analysis.ts", "comparison.ts"], directory);
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ offline: true });
@@ -16,10 +16,12 @@ try {
     await page.route(`${origin}/`, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
     await page.route(`${origin}/worker.js`, route => route.fulfill({ path: join(directory, "consumer.js") }));
     await page.route(`${origin}/analysis.js`, route => route.fulfill({ path: join(directory, "analysis.js") }));
+    await page.route(`${origin}/comparison.js`, route => route.fulfill({ path: join(directory, "comparison.js") }));
     await page.goto(`${origin}/`);
     const replies = await page.evaluate(async () => {
       const worker = new Worker("/worker.js", { type: "module" });
       const analysis = new Worker("/analysis.js", { type: "module" });
+      const comparison = new Worker("/comparison.js", { type: "module" });
       try {
         async function ask(request, target = worker) {
           let timeout;
@@ -37,10 +39,12 @@ try {
         return {
           openings: [await ask(12), await ask(0), await ask(64)], evaluation: await ask("evaluate"),
           analysis: await ask("analyse", analysis),
+          comparison: await ask("compare", comparison),
         };
       } finally {
         worker.terminate();
         analysis.terminate();
+        comparison.terminate();
       }
     });
     assert.deepEqual(replies.openings.map(v => typeof v === "number" ? v.toFixed(4) : v), ["5.9887", "invalid", "6.1925"]);
@@ -55,7 +59,8 @@ try {
       volume: null, defects: ["open-edge", "open-edge", "open-edge"], distance: 1,
       segments: [{ face: 0, start: [1, 0, 0], end: [1, 1, 0] }], samples: [1, 1, 1],
     });
-    console.log(`Packed CAD reference, evaluation and analysis passed in Chromium ${browser.version()}`);
+    assert.deepEqual(replies.comparison, { compatible: false, changed: ["tip"] });
+    console.log(`Packed CAD reference, evaluation, analysis and comparison passed in Chromium ${browser.version()}`);
   } finally {
     await browser.close();
   }

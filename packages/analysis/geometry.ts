@@ -18,6 +18,7 @@ export type Vector = [bigint, bigint, bigint];
 export const scale = 2 ** 160;
 export const roundingMm = 1e-8;
 export const maxFaces = 1024;
+export const maxMeshBytes = 8 + 48 * maxFaces;
 
 function coordinate(x: number): bigint {
   if (!Number.isFinite(x) || Math.abs(x) > 1e6 || !Number.isInteger(x * scale)) {
@@ -105,7 +106,7 @@ export function triangles(mesh: Mesh) {
 
 /** Decode a design-space mesh.xyz32.tri32.v1, not an unplaced source. */
 export function decodeMesh(bytes: Uint8Array, errorMm: number): Mesh {
-  const mesh = { ...design, errorMm, ...readMesh(bytes, 8 + 48 * maxFaces) };
+  const mesh = { ...design, errorMm, ...readMesh(bytes, maxMeshBytes) };
   triangles(mesh);
   return mesh;
 }
