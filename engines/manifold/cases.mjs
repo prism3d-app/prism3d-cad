@@ -51,6 +51,13 @@ export const cases = [
   ...test, part: test.part ?? stock, tool: test.tool ?? placed, local: test.tool ? null : { bytes: local, placement },
 }));
 
+const cube = box(0, 0, 0, 4, 4, 4);
+export const boundaryCases = [
+  { tool: box(1, 1, 1), reason: "disconnected-result" },
+  { tool: box(1, 1, 3, 1, 1, 2), volume: 63, euler: 2 },
+  { tool: box(1, 1, -1, 1, 1, 6), volume: 60, euler: 0 },
+].map(test => ({ ...test, operation: "difference", part: cube, local: null, bounds: [0, 0, 0, 4, 4, 4] }));
+
 export function nativeRequests(batch = cases) {
   return Buffer.concat(batch.flatMap(({ operation, part, tool }) => {
     const header = Buffer.alloc(12);

@@ -1,0 +1,5 @@
+{
+  "sourceCommit": "07df2a56ec4bf64638c790ea538104b53dde9eb4",
+  "compilerImage": "emscripten/emsdk@sha256:ee03ae8611b1f71584b8419bb0edcecbde7c1003a6d45269049bbb51df1227bd",
+  "browserImage": "mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199"
+}

@@ -7,14 +7,28 @@ async function digest(source: Blob) {
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export function consumer(pins: Pins) {
+function binding(pins: Pins) {
   const grant = new AbortController();
-  const adapter = planeGcsAdapter(pins, () => new Worker("/sketch-worker.js", { type: "module" }));
+  let interrupt: "cancel" | "withdraw" | undefined;
+  let opened = 0;
+  const adapter = planeGcsAdapter(pins, () => {
+    opened++;
+    const action = interrupt;
+    const worker = new Worker(action ? "/sketch-worker.js?interrupt" : "/sketch-worker.js", { type: "module" });
+    if (action) worker.addEventListener("message", event => {
+      if (event.data !== "loaded") return;
+      event.stopImmediatePropagation();
+      if (action === "cancel") client.cancel();
+      else grant.abort();
+    });
+    return worker;
+  });
   const client = bindAdapter(adapter, {
     maxInputBytes: 32768, maxOutputBytes: 8192, maxWorkingBytes: 33554432, timeoutMs: 10000,
   }, grant.signal);
-  return async (sketch: Sketch, parameters: Recipe["parameters"]) => {
-    const source = new Blob([JSON.stringify(sketch)]);
+  async function solve(sketch: Sketch, parameters: Recipe["parameters"], stop?: typeof interrupt, padding = "") {
+    interrupt = stop;
+    const source = new Blob([JSON.stringify(sketch), padding]);
     const references = sketchReferences(sketch);
     const sha256 = await digest(source);
     const recipe: Recipe = {
@@ -25,12 +39,37 @@ export function consumer(pins: Pins) {
       }],
       outputs: [{ id: "solved", representation: solutionFormat }],
     };
+    const start = performance.now();
     const result = await client.evaluate(JSON.stringify(recipe), [source]);
+    const elapsedMs = performance.now() - start;
     if (await digest(source) !== sha256) throw new Error("Changed source");
-    if (!result.ok) return result;
+    if (!result.ok) return { result, opened };
     const output = result.outputs.find(port => port.id === "solved");
     if (!output || output.sha256 !== await digest(output.data)) throw new Error("Invalid solution");
     const solution: SolvedSketch = JSON.parse(await output.data.text());
-    return { ok: true, solution };
-  };
+    return {
+      result: { ok: true, solution } as const, opened, elapsedMs,
+      inputBytes: source.size, outputBytes: output.bytes, sourceSha256: sha256, outputSha256: output.sha256,
+      recipeSha256: result.provenance.recipeSha256,
+    };
+  }
+  return solve;
+}
+
+export function consumer(pins: Pins) {
+  const solve = binding(pins);
+  return async (sketch: Sketch, parameters: Recipe["parameters"]) => (await solve(sketch, parameters)).result;
+}
+
+/** Exercise a single solver build. Only this offline test host controls interruption. */
+export async function recovery(pins: Pins, sketch: Sketch, parameters: Recipe["parameters"]) {
+  const solve = binding(pins);
+  const cold = await solve(sketch, parameters);
+  // JSON whitespace keeps the same valid sketch while exceeding the byte cap.
+  const limit = await solve(sketch, parameters, undefined, " ".repeat(32769));
+  const cancelled = await solve(sketch, parameters, "cancel");
+  const withdrawn = await solve(sketch, parameters, "withdraw");
+  const revoked = await solve(sketch, parameters);
+  const retry = await binding(pins)(sketch, parameters);
+  return { cold, limit, cancelled, withdrawn, revoked, retry };
 }

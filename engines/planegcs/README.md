@@ -1,7 +1,7 @@
 # PlaneGCS sketches and rectangle build probe
 
 From the repository root with [Bun and Node](../../README.md#build-and-test),
-`curl` and Docker supporting Linux ARM64:
+`curl` and Docker supporting Linux ARM64 and cgroup v2 peak counters:
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
@@ -13,7 +13,8 @@ The last command builds two separate targets for
 [#11](https://github.com/prism3d-app/prism3d-cad/issues/11): a fixed test
 probe and a caller-driven solver. Neither is distributed in the SDK. The
 standalone checks need no application, account, printer or sibling checkout.
-Conformance does not qualify a solver or authorize an extension.
+Conformance does not qualify a solver or authorize an extension. A
+separate [bracket report](#bracket-evidence) measures one exact workload.
 
 ## Solve a sketch
 
@@ -225,6 +226,64 @@ per-point dragging, resource qualification, in-flight interruption,
 application integration or distribution rights. A free solution may have
 multiple valid placements; do not infer an implicit fixed corner.
 
+## Bracket evidence
+
+`bun run test:planegcs` runs the conformance suite first, then starts a
+fresh network-disabled Chromium container for `sketch-bracket`. To repeat
+the two browser runs after a verified build, use `sh engines/planegcs/browser.sh`.
+Require both a successful exit and an empty `gaps` list. The [runner](qualify.mjs)
+uses the SDK's [evidence gate](../../docs/qualification.md), not just the
+solver status. The [fixture](bracket.mjs) matches the dimensions of the
+[precision bracket](../occt/README.md), **not** the solid or STEP operation.
+The XY plan and XZ elevation share the bottom X edge. The origin is the
+stock minimum. Inspect these in a single 2D solve as two projections,
+not a combined extrusion profile.
+
+| Measurement, in mm | Original | Edited |
+| --- | ---: | ---: |
+| Length × width × height | 40 × 24 × 20 | 48 × 24 × 20 |
+| Floor and wall thickness | 4 | 4 |
+| `axis` center | (28, 12) | (36, 12) |
+| `hole` diameter | 6 | 8 |
+| Minimum clearance from hole rim to foot edges or upright | 9 | 8 |
+
+Change only named `length` and `diameter` on the same 883-byte source.
+`axis` remains 12 mm from the free end and 12 mm above the baseline.
+Adding an incompatible 2 mm radius must refuse `bore` and `other` without
+geometry. Retry without that constraint. Compare the points and radius
+against native output and analytic positions within 0.0000001 mm, and
+check the unchanged origin and upright, corner closure, positive clearance,
+zero remaining freedom and zero requested motion. These are the topology
+and unchanged-region checks for this fixture, not a general profile test.
+The gate must reject a deliberately wrong X reference of 35 mm. The
+[controls](measure.test.mjs) also detect a displaced axis with unchanged
+diameter, a clipped hole and a moved leg.
+
+The [packed caller](../../browser/sketch.ts) times its first edited
+`evaluate` through receipt of the checked result, including source
+verification, a fresh worker, module loading and copies. This excludes
+browser startup, fixture preparation and independent measurements. The
+10 s and 8 KiB output limits are smoke bounds, not interactive targets.
+The 1 GiB no-swap cgroup peak includes Node, Chromium, workers, copies,
+startup, failed requests and retries, not the compiler or native process.
+Reject excess input before opening a worker. Cancel and withdraw at a
+test-only barrier after the worker receives the request and module bytes,
+not in the middle of a WASM instruction. The revoked binding must stay
+closed. Require an identical recipe and output on a fresh authorized retry.
+
+The JSON record includes the [source and image pins](build.json), hashes
+of the build script and input lock, native and WASM binaries, native result
+stream, packed worker (`pins.adapter`), combined test bundle (`pins.extension`),
+source, edited fixture, recipe and output. The fixture hash covers the
+UTF-8 JSON of `{sketch, parameters}`; the source hash covers just the
+sketch. Re-evaluate after any change to these identities, target or limits.
+This qualification is specific to the standalone bracket sketch. Its 19
+constraints do not demonstrate all 64 supported relations at once, much
+less the document's 512. Coupled linear and circular paths count as one
+freedom and have [separate conformance cases](#sketch-consumer-parity);
+this fixed bracket does not qualify their performance. No application
+acceptance or permission to distribute the linked engine is implied.
+
 ## Fixed build probe
 
 [probe.cpp](probe.cpp) starts with four shared points at (1, 2), (10, 3),
@@ -248,7 +307,8 @@ equation. The final JSON line records the browser and measurements.
 
 ## Rebuild and review
 
-- [build.sh](build.sh) downloads the three pinned inputs. The compiler
+- [build.sh](build.sh) downloads the three pinned inputs using the
+  [source and image identities](build.json). The compiler
   container has no network, checkout or persistent cache. It checks the
   [input hashes](inputs.sha256) before extraction and the
   [notices](notices.sha256) before compilation. The pinned ARM64 emsdk

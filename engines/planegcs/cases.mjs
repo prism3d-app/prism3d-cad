@@ -1,5 +1,6 @@
 import { lineCases } from "./lines.mjs";
 import { guideCases } from "./guides.mjs";
+import { original, incompatible, edited } from "./bracket.mjs";
 
 // The native stream is specified independently of the SDK's ID-to-slot mapping.
 const points = [["a", 0, 0], ["b", 48, 0], ["c", 48, 28], ["d", 0, 28]];
@@ -68,7 +69,7 @@ export const chains = [2, 4].map(radius => ({
   freedom: fixed,
 }));
 
-export const cases = [...rectangles, unequal, ...lineCases, ...guideCases, ...chains];
+export const cases = [...rectangles, unequal, ...lineCases, ...guideCases, ...chains, original, incompatible, edited];
 
 export function nativeRequests() {
   return Buffer.concat(cases.flatMap(({ rows, points, rounds = [] }) => {

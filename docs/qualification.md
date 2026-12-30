@@ -25,6 +25,15 @@ or permission to distribute or execute a package.
   successful invocation. See the [controlled adapter and negative tests](../packages/qualification/evidence.test.ts).
   A passing synthetic record demonstrates the harness, not a real provider.
 
+## Constrained bracket sketch
+
+Run `bun run test:planegcs` after the frozen install for the
+[bracket evidence](../engines/planegcs/README.md#bracket-evidence).
+The fixed probe, conformance comparisons and isolated `sketch-bracket`
+report are separate. Only the last measures the packed caller's cold
+invocation and workload peak. Require an empty gap list and a failing
+wrong-axis reference. The two 2D projections do not qualify a solid.
+
 ## Reproduce a deliberately incomplete report
 
 Run `bun install --frozen-lockfile --ignore-scripts`, `bun run check` and
