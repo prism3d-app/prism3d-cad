@@ -154,7 +154,7 @@ All IDs share a namespace; the caller owns edits and parameter formulas.
 | `[id, "symmetric", point, guidePoint, guideLine]` | Reflect the guide point in the fixed construction axis. |
 | `[id, "concentric", round, guideRound]` | Match centers without matching sizes. |
 | `[id, "equalRadius", round, guideRound]` | Match sizes without matching centers. |
-| `[id, "tangent", moving, guide, side]` | Exactly one line and one round. The round center must be on the specified `"left"` or `"right"` of the directed line. |
+| `[id, "tangent", moving, guide, side]` | Exactly one line and one round. A line through the seed center (within 0.000001 mm) is ambiguous. The solved center must be on the specified `"left"` or `"right"` of the directed line. |
 | `[id, "external", round, guideRound]` | External contact only; require unambiguous distinct seed centers. |
 
 For example, a radius-2 circle centered at (3, 2) on the left of the

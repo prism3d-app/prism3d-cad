@@ -1,4 +1,4 @@
-import { Kind, minimumMm, segment, type Row, type Segment } from "./line";
+import { Kind, minimumMm, segment, signedGap, type Row, type Segment } from "./line";
 import { identifier } from "./protocol";
 
 // Arc angles are fixed relative to sketch axes. Radius is an unknown.
@@ -83,18 +83,25 @@ function circleRule(rule: Guided, geometry: Geometry, fixed: Rim): Row | undefin
   }
 }
 
+function roundOnLine(geometry: Geometry, moving: string, axis: Axis, sign: number): Row | undefined {
+  const round = geometry.rounds.get(moving);
+  if (!round) return;
+  const [, , x, y, u, v] = axis;
+  const { center, radius } = round;
+  const coords = [x, y, u, v, geometry.xy[center]!, geometry.xy[center + 1]!];
+  if (Math.abs(signedGap(coords, 0, 2, 4)) <= minimumMm) return;
+  return [Kind.RoundOnLine, center, radius, x, y, sign, u, v];
+}
+
 function tangent(geometry: Geometry, moving: string, fixed: Guide, side: string): Row | undefined {
   if (side !== "left" && side !== "right") return;
   const sign = side === "left" ? 1 : -1;
   const [, kind, x, y] = fixed;
-  if (kind === "line") {
-    const round = geometry.rounds.get(moving);
-    if (round) return [Kind.RoundOnLine, round.center, round.radius, x, y, sign, fixed[4], fixed[5]];
-  } else if (kind !== "point") {
-    const line = geometry.lines.get(moving);
-    if (line) return [Kind.LineOnRound, ...line, x, y, fixed[4], sign];
-  }
-  return;
+  if (kind === "line") return roundOnLine(geometry, moving, fixed, sign);
+  const line = geometry.lines.get(moving);
+  if (!line || kind === "point") return;
+  if (Math.abs(signedGap([...geometry.xy, x, y], ...line, geometry.xy.length)) <= minimumMm) return;
+  return [Kind.LineOnRound, ...line, x, y, fixed[4], sign];
 }
 
 function dimension(geometry: Geometry, moving: string, radius: number): Row | undefined {

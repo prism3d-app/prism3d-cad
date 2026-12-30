@@ -151,3 +151,18 @@ test("validate round sizes, directed sweeps and guide types before engine access
   expect(await run(orbit, { ...change, parameters: { r: -1 } })).toEqual(unsupported);
   expect(await run(orbit, change)).toEqual({ ...refused, reason: "unavailable" });
 });
+
+test("a line through the center does not establish a tangent branch in either operand order", async () => {
+  const movingRound: Sketch = {
+    points: [["p", 1, 0]], rounds: [["rim", "p", 1]], guides: [["axis", "line", 0, 0, 2, 0]],
+    constraints: [["branch", "tangent", "rim", "axis", "left"]],
+  };
+  const movingLine: Sketch = {
+    points: [["a", 0, 0], ["b", 2, 0]], lines: [["axis", "a", "b"]], guides: [["rim", "circle", 1, 0, 1]],
+    constraints: [["branch", "tangent", "axis", "rim", "right"]],
+  };
+  for (const candidate of [movingRound, movingLine]) {
+    const source = { ...input, references: sketchReferences(candidate) };
+    expect(await run(candidate, { inputs: [source], parameters: {} })).toEqual({ ...refused, reason: "unsupported" });
+  }
+});

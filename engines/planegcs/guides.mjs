@@ -8,6 +8,14 @@ const centered = [8, 0, 0, 1, 2, 0];
 const size = [9, 0, 2, 0, 0, 2];
 const track = [["rail", "line", 0, 0, 10, 0]];
 
+const resized = [2, 4].flatMap(r => ["radius", "diameter"].map(kind => ({
+  points: [["p", 3, 2]], rounds: kind === "radius" ? [["rim", "p", 2, 0, -180]] : circle,
+  guides: track, parameters: { size: kind === "radius" ? r : 2 * r, x: 3 },
+  constraints: [["size-link", kind, "rim", "size"], ["contact", "tangent", "rim", "rail", "left"], ["x", "fixX", "p", "x"]],
+  rows: [[9, 0, 2, 0, 0, r], [10, 0, 2, 0, 0, 1, 10, 0], [0, 0, -1, 0, 0, 3]],
+  expected: [3, r, r],
+})));
+
 export const guideCases = [
   {
     guides: [["corner", "point", 4, 3]], constraints: [["touch", "touching", "p", "corner"]],
@@ -61,6 +69,7 @@ export const guideCases = [
     constraints: [radius, ["match", "equalRadius", "rim", "pin"]],
     rows: [size, [9, 0, 2, 0, 0, 4]], conflict: ["size", "match"],
   },
+  ...resized,
 ].map(example => ({ points: origin, parameters: {}, freedom: fixed, ...example }));
 
 // All satisfy the infinite supporting line or circle equation. None is
