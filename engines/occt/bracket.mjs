@@ -5,8 +5,13 @@ const fixture = {
   lengthMm: 40, widthMm: 24, heightMm: 20, centerXMm: 28, centerYMm: 12,
   radiusMm: 3, depthMm: 4, thicknessMm: 4,
 };
-const keys = Object.keys(fixture);
-const digest = p => createHash("sha256").update(JSON.stringify(keys.map(key => [key, p[key]]))).digest("hex");
+function digest(parameters) {
+  const hash = createHash("sha256");
+  for (const [name, value] of Object.entries(parameters).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+    hash.update(`${name}=${value}\n`);
+  }
+  return hash.digest("hex");
+}
 
 // Independent criteria; never derive the expected build or dimensions from a reply.
 const target = {

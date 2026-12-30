@@ -29,6 +29,11 @@ test("only the exact trial and measured recovery count as bracket evidence", () 
   expect(check(control, NaN)).toEqual(["memory"]);
   expect(check({ ...control, platform: "linux-x64/wasm32" })).toEqual(["target.platform"]);
   const changed = structuredClone(control);
+  changed.brackets.retry.parameters = Object.fromEntries(Object.entries(control.brackets.retry.parameters).reverse());
+  expect(check(changed)).toEqual([]);
+  expect(check({ ...control, brackets: { ...control.brackets, retry: {
+    ...control.brackets.retry, parameters: { ...control.brackets.retry.parameters, extra: 0 },
+  } } })).toEqual(["target.fixtureSha256"]);
   changed.brackets.retry.parameters.centerXMm = 30;
   changed.brackets.parts[0].bracket.bores[0].x = 30;
   changed.brackets.stopped = "failed";
