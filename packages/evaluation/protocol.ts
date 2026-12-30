@@ -147,7 +147,7 @@ function source(value: unknown): boolean {
   const keys = ["id", "representation", "sha256", "bytes", "references", "space", "units"];
   if (!fields(value, keys) && !fields(value, [...keys, "transform"])) return false;
   return identifier(value["id"]) && identifier(value["representation"]) && hash(value["sha256"])
-    && positive(value["bytes"]) && Number.isSafeInteger(value["bytes"])
+    && positiveInteger(value["bytes"])
     && references(value["references"]) && placement(value);
 }
 
@@ -169,9 +169,13 @@ function positive(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
+function positiveInteger(value: unknown): boolean {
+  return positive(value) && Number.isSafeInteger(value);
+}
+
 function validRecipe(value: unknown): value is Recipe {
   return fields(value, ["protocol", "operation", "version", "pins", "parameters", "toleranceMm", "inputs", "outputs"])
-    && identifier(value["operation"]) && positive(value["version"]) && Number.isSafeInteger(value["version"])
+    && identifier(value["operation"]) && positiveInteger(value["version"])
     && validPins(value["pins"]) && parameters(value["parameters"]) && positive(value["toleranceMm"])
     && ports(value["inputs"], source, 0) && ports(value["outputs"], output, 1);
 }

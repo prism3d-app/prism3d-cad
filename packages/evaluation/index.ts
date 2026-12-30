@@ -1,4 +1,4 @@
-import { negotiate, type Description, type Evaluated, type Job, type Recipe, type Reply, type Result } from "./protocol";
+import { negotiate, type Description, type Evaluated, type Job, type Output, type Recipe, type Reply, type Result } from "./protocol";
 
 export { placePointMm } from "./protocol";
 export type { Description, Evaluated, Invocation, Job, Output, Pins, Placement, Port, Recipe,
@@ -46,6 +46,13 @@ function refusal(recipe: Recipe, reply: Extract<Reply, { ok: false }>): Result {
   }
 }
 
+function outputBlob(recipe: Recipe, output: Output): Blob | undefined {
+  const port = recipe.outputs.find(p => p.id === output?.id);
+  if (!port || port.representation !== output.representation || !(output.data instanceof Blob)) return;
+  const data = Blob.prototype.slice.call(output.data);
+  return data.size ? data : undefined;
+}
+
 function collect(recipe: Recipe, reply: Extract<Reply, { ok: true }>, budget: number) {
   // Capture the complete set before yielding. An executor's order is not body identity.
   if (!Array.isArray(reply.outputs) || reply.outputs.length !== recipe.outputs.length) {
@@ -53,26 +60,17 @@ function collect(recipe: Recipe, reply: Extract<Reply, { ok: true }>, budget: nu
   }
   const blobs = new Map<string, Blob>();
   for (const output of reply.outputs) {
-    const port = recipe.outputs.find(p => p.id === output?.id);
-    if (!port || port.representation !== output.representation || blobs.has(port.id)) return "invalid-result";
-    if (!(output.data instanceof Blob)) return "invalid-result";
-    const data = Blob.prototype.slice.call(output.data);
-    if (!data.size) return "invalid-result";
+    const data = outputBlob(recipe, output);
+    if (!data || blobs.has(output.id)) return "invalid-result";
     budget -= data.size;
     if (budget < 0) return "limit";
-    blobs.set(port.id, data);
+    blobs.set(output.id, data);
   }
   return blobs;
 }
 
-async function accept(job: Job, reply: Reply, budget: number): Promise<Result> {
+async function receipt(job: Job, blobs: Map<string, Blob>): Promise<Result> {
   const { id, recipeSha256, recipe, signal } = job;
-  if (!reply || typeof reply !== "object") return { ok: false, reason: "invalid-result" };
-  if (reply.id !== id || reply.recipeSha256 !== recipeSha256) return { ok: false, reason: "stale" };
-  if (reply.ok === false) return refusal(recipe, reply);
-  if (reply.ok !== true) return { ok: false, reason: "invalid-result" };
-  const blobs = collect(recipe, reply, budget);
-  if (typeof blobs === "string") return { ok: false, reason: blobs };
   const outputs: Evaluated[] = [];
   for (const port of recipe.outputs) {
     signal.throwIfAborted();
@@ -81,6 +79,16 @@ async function accept(job: Job, reply: Reply, budget: number): Promise<Result> {
     outputs.push({ ...port, data, space: "design", units: "mm", bytes: data.size, sha256: digest });
   }
   return { ok: true, provenance: { id, recipeSha256, recipe }, outputs };
+}
+
+async function accept(job: Job, reply: Reply, budget: number): Promise<Result> {
+  if (!reply || typeof reply !== "object") return { ok: false, reason: "invalid-result" };
+  if (reply.id !== job.id || reply.recipeSha256 !== job.recipeSha256) return { ok: false, reason: "stale" };
+  if (reply.ok === false) return refusal(job.recipe, reply);
+  if (reply.ok !== true) return { ok: false, reason: "invalid-result" };
+  const blobs = collect(job.recipe, reply, budget);
+  if (typeof blobs === "string") return { ok: false, reason: blobs };
+  return receipt(job, blobs);
 }
 
 /** One replaceable invocation per instance. Use a separate instance for comparison. */
