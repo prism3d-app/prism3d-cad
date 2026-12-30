@@ -39,6 +39,7 @@ const arity: Record<Constraint[1], number> = {
   horizontal: 4, vertical: 4, fixX: 4, fixY: 4, dx: 5, dy: 5,
   length: 4, direction: 4, parallel: 4, perpendicular: 4, equal: 4, angle: 5, gap: 5,
   radius: 4, diameter: 4, touching: 4, midpoint: 4, symmetric: 5, concentric: 4, equalRadius: 4, external: 4, tangent: 5,
+  arcStart: 4, arcEnd: 4,
 };
 
 function constraint(value: unknown): value is Constraint {
@@ -87,7 +88,8 @@ function scalar(rule: Constraint, slots: Map<string, number>, value: number): Ro
   const end = slots.get(second);
   if (end === undefined || start === end) return;
   const axis = Number(kind === "horizontal" || kind === "dy");
-  return [Kind.Scalar, end + axis, start + axis, 0, 0, value];
+  const explicitAxis = Number(kind === "horizontal" || kind === "vertical");
+  return [Kind.Scalar, end + axis, start + axis, explicitAxis, 0, value];
 }
 
 function parameter(rule: Constraint) {
