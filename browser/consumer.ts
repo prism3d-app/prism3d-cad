@@ -1,5 +1,6 @@
 // Bundled in a temporary consumer directory with only the packed public entry points.
-import { Evaluator, placePointMm, type Description, type Recipe } from "@prism3d/cad";
+import { placePointMm, type Description, type Recipe } from "@prism3d/cad";
+import { bindAdapter, type Adapter } from "@prism3d/cad/adapter";
 import { centredOpeningMm } from "@prism3d/cad/qualification";
 
 const point = "fixture.xyz-json";
@@ -9,16 +10,26 @@ const description: Description = {
 };
 
 async function exercise() {
-  const limits = { maxInputBytes: 128, maxOutputBytes: 128, timeoutMs: 1000 };
+  const limits = { maxInputBytes: 128, maxOutputBytes: 128, maxWorkingBytes: 1024, timeoutMs: 1000 };
+  const grant = new AbortController();
   let calls = 0;
-  const client = new Evaluator(description, limits, async job => {
-    calls++;
-    const { id, recipeSha256, recipe, sources } = job;
-    const xyz = JSON.parse(await sources[0]!.text());
-    const world = placePointMm(recipe.inputs[0]!, xyz);
-    const data = new Blob([JSON.stringify(world)]);
-    return { id, recipeSha256, ok: true, outputs: [{ ...recipe.outputs[0]!, data }] };
-  });
+  let disposed = 0;
+  const adapter: Adapter = {
+    description,
+    requirements: recipe => Object.keys(recipe.parameters).length === 0
+      ? { errorMm: 0.001, workingBytes: 512, outputBytes: 128 } : null,
+    open: () => ({
+      async run({ id, recipeSha256, recipe, sources }) {
+        calls++;
+        const xyz = JSON.parse(await sources[0]!.text());
+        const world = placePointMm(recipe.inputs[0]!, xyz);
+        const data = new Blob([JSON.stringify(world)]);
+        return { id, recipeSha256, ok: true, outputs: [{ ...recipe.outputs[0]!, data }] };
+      },
+      dispose() { disposed++; },
+    }),
+  };
+  const client = bindAdapter(adapter, limits, grant.signal);
   const { pins, operations } = client.describe();
   const input = new Blob(["[1,2,3]"]);
   const recipe: Recipe = {
@@ -35,8 +46,11 @@ async function exercise() {
   if (!result.ok) throw new Error(result.reason);
   const output = result.outputs.find(port => port.id === "mount");
   if (!output) throw new Error("Missing mount");
+  grant.abort();
+  const withdrawn = await client.evaluate(JSON.stringify(recipe), [input]);
   return {
-    capability: operations[0]!.operation, refused: !refused.ok && refused.reason, calls,
+    capability: operations[0]!.operation, refused: !refused.ok && refused.reason, calls, disposed,
+    withdrawn: !withdrawn.ok && withdrawn.reason,
     id: output.id, xyz: await output.data.text(), digest: output.sha256, original: await input.text(),
   };
 }
