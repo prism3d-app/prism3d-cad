@@ -39,6 +39,7 @@ function editTip() {
     kind: "transform", matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 2],
   }, 28);
   return {
+    source: body.mesh,
     refused, before: inspectMesh(body.mesh).volumeMm3, point: edited.mesh.points[12],
     seat: edited.mesh.points[0], oldTop: body.remap.faces[2], original: box.points.length,
   };
