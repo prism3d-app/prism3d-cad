@@ -58,13 +58,14 @@ try {
     assert.deepEqual({ ...replies.analysis, polygon }, {
       wallMm: 0.25, unavailable: ["build-volume", "overhang", "small-gap"],
       detail: { counts: [3, 1, 3], lost: null, bound: 0, restored: [0, 1, 2] },
+      manufacturing: { refused: "surface", volume: 4 },
       polygon: { refused: true, before: 2400, point: [-7, -5, 14], seat: [-10, -8, 0], oldTop: null, original: 8 },
       volume: null, defects: ["open-edge", "open-edge", "open-edge"], distance: 1,
       segments: [{ face: 0, start: [1, 0, 0], end: [1, 1, 0] }], samples: [1, 1, 1],
     });
     assert.deepEqual(replies.comparison, { compatible: false, changed: ["tip"] });
     await exerciseSculpt(page, origin, directory, source);
-    console.log(`Packed CAD reference, evaluation, analysis, comparison and sculpt passed in Chromium ${browser.version()}`);
+    console.log(`Packed CAD reference, evaluation, analysis, manufacturing, comparison and sculpt passed in Chromium ${browser.version()}`);
   } finally {
     await browser.close();
   }
