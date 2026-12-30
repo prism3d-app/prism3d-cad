@@ -10,19 +10,21 @@
     "packages/qualification/index.ts",
     "packages/qualification/bore.ts",
     "packages/qualification/evidence.ts",
+    "packages/qualification/mesh.ts",
     "packages/qualification/pocket.ts",
     "NOTICE.md"
   ],
   "exports": {
     ".": "./packages/evaluation/index.ts",
     "./adapter": "./packages/evaluation/adapter.ts",
+    "./manifold": "./packages/evaluation/manifold.ts",
     "./qualification": "./packages/qualification/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "check": "bun run typecheck && bun test",
     "test:browser": "node browser/run.mjs",
-    "test:manifold": "sh engines/manifold/build.sh && sh engines/manifold/measure.sh"
+    "test:manifold": "sh engines/manifold/build.sh && bun test ./engines/manifold/conformance.mjs && sh engines/manifold/measure.sh"
   },
   "devDependencies": {
     "@types/bun": "1.5.0",

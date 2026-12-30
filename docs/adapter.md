@@ -28,8 +28,9 @@ plugin JavaScript, registry, approval mechanism or WASM ABI is provided here.
    the implementation can consume and produce.
 2. `requirements(recipe)` is synchronous, metadata-only and runs before
    any binary reads. Validate the operation's parameter names, ranges,
-   declared sizes and references. Return `null` for unsupported combinations
-   or `{errorMm, workingBytes, outputBytes}` for this request. The guaranteed
+   declared sizes and references. Return `null` for unsupported combinations,
+   `"limit"` for oversized inputs, or `{errorMm, workingBytes, outputBytes}`
+   for this request. The guaranteed
    maximum error must be finite, nonnegative and no larger than the requested
    tolerance. Both resource estimates must be positive safe integer upper
    bounds. Excess error means `unsupported`, excess capacity means `limit`,
@@ -63,3 +64,5 @@ a placed binary point and a parameter-only diameter calculation, including
 invalid results, refusal before reading geometry, loss of permission, cleanup
 and retry. These tiny budgets are fixture limits, not performance evidence.
 Run independent geometric and resource comparisons for each real build.
+The [Manifold example](../engines/manifold/README.md#two-operand-adapter)
+uses the same lifecycle for bounded two-input mesh operations.

@@ -21,8 +21,8 @@ export interface Session {
 /** Trusted host bindings, never code supplied by a document or downloaded package. */
 export interface Adapter {
   readonly description: Description;
-  /** Return null for unsupported parameter combinations. Must not load geometry. */
-  requirements(recipe: Recipe): Requirements | null;
+  /** Return null for unsupported parameters, "limit" for oversized inputs. No binary reads. */
+  requirements(recipe: Recipe): Requirements | null | "limit";
   /** Acquire a disposable session. Perform asynchronous startup inside run(). */
   open(limits: AdapterLimits): Session;
 }
@@ -31,10 +31,15 @@ function validSize(n: number): boolean {
   return Number.isSafeInteger(n) && n > 0;
 }
 
-function check(toleranceMm: number, need: Requirements | null, limits: AdapterLimits) {
+function validBounds(need: Requirements): boolean {
+  return Number.isFinite(need.errorMm) && need.errorMm >= 0
+    && validSize(need.workingBytes) && validSize(need.outputBytes);
+}
+
+function check(toleranceMm: number, need: ReturnType<Adapter["requirements"]>, limits: AdapterLimits) {
   if (need === null) return "unsupported";
-  if (!Number.isFinite(need.errorMm) || need.errorMm < 0) return "failed";
-  if (![need.workingBytes, need.outputBytes].every(validSize)) return "failed";
+  if (need === "limit") return "limit";
+  if (!validBounds(need)) return "failed";
   if (need.errorMm > toleranceMm) return "unsupported";
   if (need.workingBytes > limits.maxWorkingBytes || need.outputBytes > limits.maxOutputBytes) return "limit";
   return undefined;

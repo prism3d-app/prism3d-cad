@@ -95,7 +95,10 @@ An executor must echo `id` and `recipeSha256` on every reply:
   correctness and references. Receipt of bytes does **not** validate topology,
   fit, manufacturing suitability or freshness for Slicer.
 - `{ok: false, reason}` reports `unsupported`, `unavailable`, `withdrawn`,
-  `limit` or `failed`. For `missing-reference`, `ambiguous-reference` or
+  `limit` or `failed`. Mesh operations may also report `invalid-mesh`,
+  `disjoint`, `contact-only`, `empty-result` or `disconnected-result`
+  (see [Boolean semantics](../engines/manifold/README.md#two-operand-adapter)).
+  For `missing-reference`, `ambiguous-reference` or
   `split-reference` also return the requested `inputId` and `reference`.
   Refuse rather than silently remapping. No refusal returns partial bodies.
 - The client also reports `invalid-request`, `source-mismatch`, `stale`,

@@ -65,7 +65,11 @@ export interface Output extends Port {
   readonly data: Blob;
 }
 
-export type Failure = "unsupported" | "unavailable" | "limit" | "withdrawn" | "failed";
+export const failures = [
+  "unsupported", "unavailable", "limit", "withdrawn", "failed",
+  "invalid-mesh", "disjoint", "contact-only", "empty-result", "disconnected-result",
+] as const;
+export type Failure = typeof failures[number];
 export type Repair = {
   readonly reason: "missing-reference" | "ambiguous-reference" | "split-reference";
   readonly inputId: string;
@@ -92,6 +96,11 @@ export type Result =
 
 const name = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const digest = /^[a-f0-9]{64}$/;
+
+export async function sha256(bytes: BufferSource): Promise<string> {
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
+}
 
 function identifier(value: unknown): value is string {
   return typeof value === "string" && name.test(value);

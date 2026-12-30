@@ -1,7 +1,7 @@
-# A reproducible Manifold build probe
+# Reproducible Manifold builds and mesh Booleans
 
-This check builds **one fixed operation**, not an adapter, engine package
-or permission to distribute a binary. It has no user-supplied inputs.
+This check builds both a fixed probe and a separate, caller-driven adapter.
+Neither is an approved extension package or permission to distribute binaries.
 Use Bash or a POSIX shell from the repository root with `curl`, Docker
 supporting `linux/arm64` with cgroup v2 peak counters, Bun 1.4.4 and Node 24.22.1:
 
@@ -25,16 +25,92 @@ require Docker. No sibling checkout, application server, device or credentials.
   digest (6.0.10, GCC 13.3.0, CMake 3.28.3). Download the archive outside
   the container. Compile with networking disabled in a fresh filesystem
   without mounting a checkout, compiler cache or credentials.
-- [inputs.sha256](inputs.sha256) locks the archive, compiler options and
-  [test bridge](probe.cpp) independently of the SDK and adapter versions.
+- [inputs.sha256](inputs.sha256) locks the archive, compiler options,
+  [probe](probe.cpp), [Boolean bridge](boolean.cpp) and native input stream
+  independently of the SDK and adapter versions.
   [notices.sha256](notices.sha256) covers the licensing files below.
-  [artifacts.sha256](artifacts.sha256) lists the native executable, WASM
-  module and native mesh in that order. A mismatch stops before running
-  either new binary. A result mismatch prevents promotion of the new pair.
-- The ignored `target/manifold` receives only `native.mesh` and `probe.wasm`.
+  [artifacts.sha256](artifacts.sha256) lists the four binaries, then the
+  native outputs in build order. Refuse binary drift before execution and
+  output drift before staging the candidate.
+- The ignored `target/manifold` receives the two WASM modules, native
+  results and the test consumer bundles built against the SDK tarball.
   `sh engines/manifold/measure.sh` rechecks those exact bytes, rejects any
   WASM imports and compares an offline Chromium run with the ARM64 reference.
-  The module has a fixed 32 MiB linear memory, not a process memory bound.
+  Each module has a fixed 32 MiB linear memory, not a process memory bound.
+
+## Two-operand adapter
+
+```ts
+import { bindAdapter } from "@prism3d/cad/adapter";
+import { manifoldAdapter, meshFormat } from "@prism3d/cad/manifold";
+
+const client = bindAdapter(manifoldAdapter(pins, createWorker), {
+  maxInputBytes: 131072, maxOutputBytes: 262144,
+  maxWorkingBytes: 33554432, timeoutMs: 10000,
+}, grant.signal);
+const result = await client.evaluate(JSON.stringify(recipe), [stock, tool]);
+```
+
+Use [protocol 1](../../docs/evaluation.md) with `mesh.union`,
+`mesh.difference` (stock minus tool) or `mesh.intersection`, version 1.
+Supply exactly two ordered inputs, one caller-named output, `parameters: {}`
+and empty `references`. All three ports use `meshFormat` (`mesh.xyz32.tri32.v1`):
+little-endian uint32 vertex and triangle counts followed by float32 XYZ
+triples and zero-based uint32 triangle triples. No trailing data, normals,
+paint or material attributes. Place local inputs once in design mm. Model
+scale in source coordinates or units; v1 does not allow scale in the
+rigid placement matrix.
+
+The host resolves and verifies the **specific** engine (`boolean.wasm`),
+adapter and package pins before binding. It creates a fresh worker per job.
+In that trusted worker, call `runManifold(request, approvedWasmBlob)` and
+post its one reply. Do not accept module bytes from the design or use the
+fixed `probe.wasm`. The [caller](../../browser/boolean.ts) and
+[worker](../../browser/boolean-worker.ts) use an offline, intercepted
+test origin and fixture pins; they do not implement application grants,
+revocation checks or a package loader. No production access is granted.
+
+### Supported subset
+
+- **Limits:** 64 KiB per operand, 256 KiB output, coordinates in ±256 mm
+  after placement. The 0.001 mm admission threshold is for this bounded
+  float32 candidate, not a guarantee for arbitrary ill-conditioned inputs.
+  Reject tighter requests. A trap is a failed invocation, not permission
+  to use a different provider or a partial result.
+- **Inputs:** one closed, positively wound shell per operand. Require
+  valid indices, paired opposite edges, finite coordinates and nonzero
+  triangles. Reject invalid inputs as `invalid-mesh` rather than silently
+  welding, reorienting or filling holes. Supply already triangulated and
+  validated solids; these checks do not detect every self-intersection.
+- **Outputs:** one connected, nonempty shell. A join requires positive
+  overlap: `disjoint` means a gap, `contact-only` includes point, edge
+  and face contact. `empty-result` and `disconnected-result` are refusals,
+  including a difference that splits the stock or yields separate nested
+  boundaries. Keep multipart designs as independent bodies instead.
+
+### Evidence and limits
+
+The [matrix](cases.mjs) trims one corner of a 4 × 3 × 2 mm prism, leaving
+23 mm³. A tool of volume 8 mm³ overlaps by 2 mm³. The browser rotates and
+translates centimetre input; the native runner uses independently placed mm.
+Expect union/difference/intersection volumes of 29/21/2 mm³ within 0.001 mm³.
+Check bounds within 0.0001 mm, retained corners, orientation, paired edges,
+one component and Euler characteristic 2. Require identical native bytes for
+these **same indexed inputs**; changing the triangulation can change bytes.
+Negative cases include a gap, point and face contact, empty intersection,
+a split, missing face and reversed winding. The Bun bridge tests also cover
+invalid indices, collapsed faces, duplicate edges and out-of-range coordinates.
+
+Each operation runs in its own fresh 1 GiB no-swap measurement container.
+The [runner](boolean-run.mjs) verifies rejection before opening a worker for
+an oversized operand, cancels a dispatched invocation after the worker has
+loaded its bytes, then retries in a fresh worker. It times the retry through
+the public evaluator, including startup and copying, not just kernel time.
+Peak charge includes the caller, Chromium, previous attempts and copies.
+This is not evidence for general scans, an interrupted instruction inside
+WASM, application integration or production distribution.
+
+## Fixed build probe
 
 The reference cuts a 64-sided Ø6.2 mm through-bore in a 10 × 10 × 4 mm block.
 The test bridge returns little-endian uint32 vertex and triangle counts,
