@@ -3,12 +3,12 @@ const points = [["a", 0, 0], ["b", 3, 0], ["c", 3, 4]];
 const lines = [["first", "a", "b"], ["second", "b", "c"]];
 const origin = [["x", "fixX", "a", "zero"], ["y", "fixY", "a", "zero"]];
 const length = ["base", "length", "first", "width"];
-const direction = ["bearing", "direction", "first", "zero"];
+const direction = ["bearing", "direction", "first", "heading"];
 const equal = ["same", "equal", "first", "second"];
 const turn = ["corner", "angle", "first", "second", "degrees"];
 const base = [...origin, length, direction];
 const fixed = { across: false, up: false, internal: 0 };
-const parameters = { zero: 0, width: 6 };
+const parameters = { zero: 0, width: 6, heading: 0 };
 const anchor = [[0, 0, -1, 0, 0, 0], [0, 1, -1, 0, 0, 0]];
 const baseline = [...anchor, [1, 0, 2, 0, 0, 6], [2, 0, 2, 0, 0, 0]];
 const chain = [...baseline, [5, 0, 2, 2, 4, 3]];
@@ -77,7 +77,7 @@ export const lineCases = [
   },
   {
     constraints: [...origin, length, ["axis", "horizontal", "a", "b"], ["bearing", "direction", "first", "tilt"]],
-    parameters: { ...parameters, tilt: 30 },
+    parameters: { zero: 0, width: 6, tilt: 30 },
     rows: [...baseline.slice(0, 3), [0, 3, 1, 0, 0, 0], [2, 0, 2, 0, 0, Math.PI / 6]],
     conflict: ["axis", "bearing"],
   },

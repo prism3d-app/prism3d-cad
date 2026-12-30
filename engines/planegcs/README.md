@@ -50,6 +50,7 @@ point, line, constraint and optional motion IDs exactly once in `references`
 (`a,b,axis,width,move` above), and the named values in `parameters` (e.g.
 `{w: 48}`). Change `w` to resize without replacing the source. Parameter
 names are not geometry IDs. No implicit defaults or unused parameters.
+Do not bind the same name to both lengths and angles.
 
 - `points`: 1–16 `[id, x, y]` tuples. Input positions seed the solve;
   (0, 0) is not an implicit anchor. Coordinates, lengths and translation
@@ -68,7 +69,8 @@ names are not geometry IDs. No implicit defaults or unused parameters.
 - Optional `translation: [id, mode, across, up]` moves the **whole solved
   set** without resizing it. A fixed coordinate anywhere blocks translation
   on that axis. `"exact"` refuses a blocked nonzero component and identifies
-  the motion and a blocking anchor; `"project"` keeps only free components.
+  the motion and a blocking anchor; `"project"` keeps only free components
+  and refuses a nonzero gesture that would produce no motion.
   This is not a drag of one endpoint or motion within internal freedoms.
 - Success returns UTF-8 `SolvedSketch` JSON (≤8 KiB) with `points` in
   input order, achieved `displacement` from the solve before translation,

@@ -98,16 +98,25 @@ function row(rule: Constraint, geometry: Geometry, value: number) {
   return lineRow(rule as Relation, geometry.lines, geometry.xy, value);
 }
 
+function bindParameter(rule: Constraint, recipe: Recipe, used: Map<string, string>) {
+  const name = parameter(rule);
+  if (!name) return 0;
+  if (!Object.hasOwn(recipe.parameters, name)) return;
+  const unit = rule[1] === "direction" || rule[1] === "angle" ? "degrees" : "mm";
+  if (used.has(name) && used.get(name) !== unit) return;
+  used.set(name, unit);
+  return recipe.parameters[name];
+}
+
 function resolve(sketch: Sketch, recipe: Recipe, geometry: Geometry): Row[] | undefined {
-  const used = new Set<string>();
+  const used = new Map<string, string>();
   const rows: Row[] = [];
   for (const rule of sketch.constraints) {
-    const name = parameter(rule);
-    if (name && !Object.hasOwn(recipe.parameters, name)) return;
-    const equation = row(rule, geometry, name ? recipe.parameters[name]! : 0);
+    const value = bindParameter(rule, recipe, used);
+    if (value === undefined) return;
+    const equation = row(rule, geometry, value);
     if (!equation) return;
     rows.push(equation);
-    if (name) used.add(name);
   }
   if (used.size !== Object.keys(recipe.parameters).length) return;
   return rows;

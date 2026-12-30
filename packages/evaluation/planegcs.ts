@@ -61,6 +61,13 @@ async function bridge(approved: Blob, expected: string) {
   return engine;
 }
 
+function blockedMove(mode: "project" | "exact", dx: number, dy: number, displacement: readonly [number, number]) {
+  if (mode === "project" && displacement.some(component => component !== 0)) return;
+  if (dx !== displacement[0]) return 0;
+  if (dy !== displacement[1]) return 1;
+  return;
+}
+
 function position({ sketch, rows }: Problem, dof: number) {
   const pinned = (axis: number) => rows.findIndex(([kind, to, from]) =>
     kind === Kind.Scalar && from === -1 && to % 2 === axis);
@@ -71,9 +78,9 @@ function position({ sketch, rows }: Problem, dof: number) {
   if (!sketch.translation) return { freedom, displacement: [0, 0] as const };
   const [id, mode, dx, dy] = sketch.translation;
   const displacement = [across ? dx : 0, up ? dy : 0] as const;
-  if (mode === "exact") {
-    if (dx !== displacement[0]) return { conflict: [id, sketch.constraints[x]![0]] };
-    if (dy !== displacement[1]) return { conflict: [id, sketch.constraints[y]![0]] };
+  const blocked = blockedMove(mode, dx, dy, displacement);
+  if (blocked !== undefined) {
+    return { conflict: [id, sketch.constraints[blocked === 0 ? x : y]![0]] };
   }
   return { freedom, displacement };
 }

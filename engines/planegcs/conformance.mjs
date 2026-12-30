@@ -64,12 +64,15 @@ test("the pinned worker refuses conflicts, retries from the same source and disp
   expect(await evaluate(client, cases[2], ["goal", "exact", 0, 2])).toEqual({
     ok: false, reason: "constraint-conflict", inputId: "profile", references: ["goal", "anchor-y"],
   });
+  expect(await evaluate(client, vertical, ["goal", "project", 7, 0])).toEqual({
+    ok: false, reason: "constraint-conflict", inputId: "profile", references: ["goal", "anchor-x"],
+  });
   expect(await evaluate(client, free, ["goal", "project", 10000, 0])).toEqual({ ok: false, reason: "failed" });
   const retry = await evaluate(client, vertical, ["goal", "project", 7, 2]);
   expect(JSON.parse(await retry.outputs[0].data.text()).displacement).toEqual([0, 2]);
   grant.abort();
   expect(await evaluate(client, free)).toEqual({ ok: false, reason: "withdrawn" });
-  expect(disposed).toBe(cases.length + 4);
+  expect(disposed).toBe(cases.length + 5);
 });
 
 test("a single horizontal constraint preserves three freedoms and a free line translates", async () => {

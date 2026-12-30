@@ -95,6 +95,9 @@ test("refuse ambiguous, degenerate and unknown line picks before loading PlaneGC
   for (const degrees of [-1, 0, 180, 360]) {
     expect(await run(chain, { ...change, parameters: { degrees } })).toEqual(unsupported);
   }
+  const mixed = { ...chain, constraints: [...chain.constraints, ["size", "length", "ab", "degrees"]] };
+  const source = { ...chainSource, references: [...chainSource.references, "size"] };
+  expect(await run(mixed, { ...change, inputs: [source] })).toEqual(unsupported);
   expect(await run({ ...chain, lines: [["ab", "a", "b"], ["ab", "b", "c"]] }, change)).toEqual({
     ...refused, reason: "ambiguous-reference", inputId: input.id, reference: "ab",
   });
