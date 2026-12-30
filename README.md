@@ -80,6 +80,10 @@ edits](docs/generator.md) into ordinary protocol-1 recipes. The host renders
 controls, selects exact builds and decides whether to adopt a candidate.
 The packed browser check refuses an impossible shelf, then edits its span.
 
+`@prism3d/cad/organizer` is an original [Gridfinity-compatible bin
+example](docs/organizer.md). Rebuild a 3 × 2 bin from the same declaration,
+measure its mesh and keep the `bin` output for a downstream tool recess.
+
 ## Inspect geometry
 
 Use `@prism3d/cad/scan` to [register overlapping handle scans](docs/scan.md)

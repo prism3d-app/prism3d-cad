@@ -15,6 +15,7 @@ export async function consumer(browser, { caller, worker, wasm }) {
 export async function evaluate(page, test, pins, provider) {
   const example = {
     operation: test.operation,
+    stockId: test.stockId,
     part: new Uint8Array(test.part),
     tool: new Uint8Array(test.local?.bytes ?? test.tool),
     placement: test.local?.placement ?? { space: "design", units: "mm" },

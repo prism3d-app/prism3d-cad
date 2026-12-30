@@ -73,12 +73,13 @@ jobs:
       - run: bun run test:manifold
       - run: bun run test:clipper2
       - run: bun run test:planegcs
-      - name: Rebuild native OCCT when its reference or CI changes
+      - name: Check OCCT browser solids and rebuild affected native references
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           # Missing history (including multi-commit pushes) requires the clean build.
-          if ! git diff --quiet "$BASE" HEAD -- engines/occt .github/workflows/ci.yml; then
-            sh engines/occt/native.sh
+          if git diff --quiet "$BASE" HEAD -- engines/occt browser/occt.ts packages/evaluation/{features,occt,solid}.ts .github/workflows/ci.yml; then
+            sh engines/occt/browser.sh
+          else
+            bun run test:occt
           fi
-      - run: sh engines/occt/browser.sh
