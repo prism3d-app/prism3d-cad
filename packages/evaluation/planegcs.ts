@@ -78,13 +78,15 @@ function position({ sketch, rows }: Problem, dof: number) {
   const x = pinned(0), y = pinned(1);
   const across = x < 0, up = y < 0;
   const internal = dof - Number(across) - Number(up);
-  const move = sketch.translation;
-  const dx = move?.[2] ?? 0, dy = move?.[3] ?? 0;
-  if (move?.[1] === "exact") {
-    const blocked = !across && dx ? x : !up && dy ? y : -1;
-    if (blocked >= 0) return { conflict: [move[0], sketch.constraints[blocked]![0]] };
+  const freedom = { across, up, internal };
+  if (!sketch.translation) return { freedom, displacement: [0, 0] as const };
+  const [id, mode, dx, dy] = sketch.translation;
+  const displacement = [across ? dx : 0, up ? dy : 0] as const;
+  if (mode === "exact") {
+    if (dx !== displacement[0]) return { conflict: [id, sketch.constraints[x]![0]] };
+    if (dy !== displacement[1]) return { conflict: [id, sketch.constraints[y]![0]] };
   }
-  return { freedom: { across, up, internal }, displacement: [across ? dx : 0, up ? dy : 0] as const };
+  return { freedom, displacement };
 }
 
 function solution(problem: Problem, xy: Float64Array, dof: number): SolvedSketch | { conflict: string[] } | undefined {
@@ -116,6 +118,17 @@ function solve(engine: Bridge, problem: Problem) {
   return { conflict: Array.from(new Set(tags), tag => sketch.constraints[tag - 1]![0]) };
 }
 
+function reply({ id, recipeSha256, recipe }: SketchRequest, result: ReturnType<typeof solve>): Reply {
+  const refusal = { id, recipeSha256, ok: false } as const;
+  if (!result) return { ...refusal, reason: "failed" };
+  if ("conflict" in result) {
+    return { ...refusal, reason: "constraint-conflict", inputId: recipe.inputs[0]!.id, references: result.conflict };
+  }
+  const data = new Blob([JSON.stringify(result)]);
+  if (data.size > outputBytes) return { ...refusal, reason: "limit" };
+  return { id, recipeSha256, ok: true, outputs: [{ ...recipe.outputs[0]!, data }] };
+}
+
 /** One already negotiated invocation inside a disposable host worker. */
 export async function runPlaneGcs(request: SketchRequest, approved: Blob): Promise<Reply> {
   const { id, recipeSha256, recipe, sources } = request;
@@ -128,12 +141,5 @@ export async function runPlaneGcs(request: SketchRequest, approved: Blob): Promi
   if ("reason" in problem) return { ...refusal, ...problem };
   const engine = await bridge(approved, recipe.pins.engine);
   if (!engine) return { ...refusal, reason: "unavailable" };
-  const result = solve(engine, problem);
-  if (!result) return { ...refusal, reason: "failed" };
-  if ("conflict" in result) {
-    return { ...refusal, reason: "constraint-conflict", inputId: recipe.inputs[0]!.id, references: result.conflict };
-  }
-  const data = new Blob([JSON.stringify(result)]);
-  if (data.size > outputBytes) return { ...refusal, reason: "limit" };
-  return { id, recipeSha256, ok: true, outputs: [{ ...recipe.outputs[0]!, data }] };
+  return reply(request, solve(engine, problem));
 }

@@ -48,32 +48,36 @@ function translation(value: unknown) {
   return identifier(id) && (mode === "exact" || mode === "project") && inRange(x) && inRange(y);
 }
 
+function boundedList(value: unknown, limit: number, valid: (entry: unknown) => boolean) {
+  return Array.isArray(value) && value.length > 0 && value.length <= limit && value.every(valid);
+}
+
 function validSketch(value: unknown): value is Sketch {
   if (!value || typeof value !== "object") return false;
   const data = value as Record<string, unknown>;
-  const points = data["points"], constraints = data["constraints"];
-  if (!Array.isArray(points) || !points.length || points.length > 16 || !points.every(point)) return false;
-  if (!Array.isArray(constraints) || !constraints.length || constraints.length > 64) return false;
+  if (!boundedList(data["points"], 16, point) || !boundedList(data["constraints"], 64, constraint)) return false;
   if (Object.hasOwn(data, "translation") && !translation(data["translation"])) return false;
-  return constraints.every(constraint)
-    && Object.keys(data).every(key => ["points", "constraints", "translation"].includes(key));
+  return Object.keys(data).every(key => ["points", "constraints", "translation"].includes(key));
 }
 
 // Scalar row: coordinate[to] - coordinate[from] = value. -1 is the fixed datum.
-export type Row = readonly [to: number, from: number, value: number];
-function row(rule: Constraint, slots: Map<string, number>, parameters: Recipe["parameters"]): Row | undefined {
-  const [, kind, first, second, name] = rule;
+type Row = readonly [to: number, from: number, value: number];
+
+function row(rule: Constraint, slots: Map<string, number>, value: number): Row | undefined {
+  const [, kind, first, second] = rule;
   const start = slots.get(first);
   if (start === undefined) return;
   if (kind === "fixX" || kind === "fixY") {
-    if (!Object.hasOwn(parameters, second)) return;
-    return [start + Number(kind === "fixY"), -1, parameters[second]!];
+    return [start + Number(kind === "fixY"), -1, value];
   }
   const end = slots.get(second);
   if (end === undefined || start === end) return;
   const axis = Number(kind === "horizontal" || kind === "dy");
-  if (name && !Object.hasOwn(parameters, name)) return;
-  return [end + axis, start + axis, name ? parameters[name]! : 0];
+  return [end + axis, start + axis, value];
+}
+
+function parameter(rule: Constraint) {
+  return rule[1] === "fixX" || rule[1] === "fixY" ? rule[3] : rule[4];
 }
 
 function resolve(sketch: Sketch, recipe: Recipe): Row[] | undefined {
@@ -81,11 +85,12 @@ function resolve(sketch: Sketch, recipe: Recipe): Row[] | undefined {
   const used = new Set<string>();
   const rows: Row[] = [];
   for (const rule of sketch.constraints) {
-    const equation = row(rule, slots, recipe.parameters);
+    const name = parameter(rule);
+    if (name && !Object.hasOwn(recipe.parameters, name)) return;
+    const equation = row(rule, slots, name ? recipe.parameters[name]! : 0);
     if (!equation) return;
     rows.push(equation);
-    if (equation[1] === -1) used.add(rule[3]);
-    if (rule[4]) used.add(rule[4]);
+    if (name) used.add(name);
   }
   if (used.size !== Object.keys(recipe.parameters).length) return;
   return rows;
