@@ -18,3 +18,9 @@ engines. Review each build's license, notices and source obligations separately.
 The [Manifold build probe](engines/manifold/README.md) downloads upstream
 source solely for a local comparison. Neither that source nor its build
 artifacts are included in the package. See the linked upstream notices there.
+
+The [PlaneGCS build probe](engines/planegcs/README.md#source-and-license-review)
+uses a separate local build of PlaneGCS (FreeCAD contributors, GNU Library
+GPL v2 or later), Eigen and Boost. The SDK does not include those sources,
+headers or compiled artifacts. The linked review identifies the changes to
+the solver and the terms to check before any distribution.
