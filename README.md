@@ -5,7 +5,8 @@ sculpted figure to a dimensioned mount, or keep them as detachable parts,
 without replacing either source. The caller owns the editable design.
 
 **Current scope:** a [versioned evaluation client](docs/evaluation.md),
-an analytical reference, an offline browser consumer and a bounded
+an analytical reference, [mesh measurements](docs/analysis.md),
+an offline browser consumer and a bounded
 [Manifold Boolean adapter](engines/manifold/README.md#two-operand-adapter).
 No engine ships with the SDK. The [`private` flag](package.json) prevents
 accidental publication of this public source project.
@@ -25,7 +26,8 @@ bun run test:browser
 The [browser test](browser/run.mjs) packs the project, builds a stand-alone
 consumer against the tarball, and runs it in an offline Chromium worker.
 It checks a known opening, discovers an operation, refuses a version mismatch
-and evaluates a placed point through a host-supplied fixture.
+and evaluates a placed point through a host-supplied fixture. A second worker
+checks open geometry, a section, clearance and unsigned deviation.
 
 For the additional native and WASM build check, use `bun run test:manifold`
 with Linux ARM64 Docker, cgroup v2 and `curl`. This rebuilds the fixed bore
@@ -42,6 +44,13 @@ and the [standalone worker](browser/consumer.ts) for the complete example.
 The worker uses the [adapter binding](docs/adapter.md) to check declared
 accuracy and budgets, release the session and exercise grant withdrawal.
 No engine is selected, downloaded or authorized by the SDK.
+
+## Inspect geometry
+
+Use `@prism3d/cad/analysis` for [located mesh diagnostics, sections and
+bounded comparisons](docs/analysis.md) in design millimetres. It works on
+placed triangles, not a provider handle. Open patches can still be compared;
+they do not get a volume.
 
 ## Qualification reference
 

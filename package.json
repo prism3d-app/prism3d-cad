@@ -6,6 +6,7 @@
   "type": "module",
   "packageManager": "bun@1.4.4",
   "files": [
+    "packages/analysis/*.ts",
     "packages/evaluation/*.ts",
     "packages/qualification/index.ts",
     "packages/qualification/bore.ts",
@@ -16,6 +17,7 @@
   ],
   "exports": {
     ".": "./packages/evaluation/index.ts",
+    "./analysis": "./packages/analysis/index.ts",
     "./adapter": "./packages/evaluation/adapter.ts",
     "./manifold": "./packages/evaluation/manifold.ts",
     "./qualification": "./packages/qualification/index.ts"
