@@ -20,6 +20,7 @@
     ".": "./packages/evaluation/index.ts",
     "./analysis": "./packages/analysis/index.ts",
     "./adapter": "./packages/evaluation/adapter.ts",
+    "./planegcs": "./packages/evaluation/planegcs.ts",
     "./manifold": "./packages/evaluation/manifold.ts",
     "./occt": "./packages/evaluation/occt.ts",
     "./polygon": "./packages/polygon/index.ts",
@@ -30,7 +31,7 @@
     "check": "bun run typecheck && bun test",
     "test:browser": "node browser/run.mjs",
     "test:occt": "sh engines/occt/native.sh && sh engines/occt/browser.sh",
-    "test:planegcs": "sh engines/planegcs/build.sh && sh engines/planegcs/browser.sh",
+    "test:planegcs": "sh engines/planegcs/build.sh && bun test ./engines/planegcs/conformance.mjs && sh engines/planegcs/browser.sh",
     "test:manifold": "sh engines/manifold/build.sh && bun test ./engines/manifold/conformance.mjs && sh engines/manifold/measure.sh"
   },
   "devDependencies": {

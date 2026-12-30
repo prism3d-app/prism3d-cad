@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { compare } from "./compare.mjs";
+import { checkAdapter } from "./consumer.mjs";
 
 const lock = readFileSync(new URL("./artifacts.sha256", import.meta.url), "utf8").split("\n");
 function artifact(name) {
@@ -15,6 +16,8 @@ function artifact(name) {
 
 const wasm = artifact("probe.wasm");
 const native = artifact("native.bin");
+const axial = artifact("axial.wasm");
+const results = artifact("axial.bin");
 const reference = Array.from(new Float64Array(native.buffer, native.byteOffset, native.byteLength / 8));
 const browser = await chromium.launch();
 try {
@@ -31,6 +34,7 @@ try {
   console.log(JSON.stringify({
     kind: "planegcs-build-probe", browser: `Chromium ${browser.version()}`, ...compare(reference, output),
   }));
+  await checkAdapter(browser, axial, results);
 } finally {
   await browser.close();
 }
