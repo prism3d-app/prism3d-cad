@@ -55,7 +55,14 @@ test("a shifted hole preserves volume but not the intended fit", () => {
   expect(result.failures).toEqual(["opening", "surface"]);
 });
 
-test("locate exterior drift and reject an inside-out closed block", () => {
+test("the intended axis blocked by a triangle interior has no opening", () => {
+  const blocked = block(1, 2);
+  // Offset in Y as well, so the axis does not coincide with a vertex or edge.
+  for (let i = 4; i < blocked.xyz.length; i += 6) blocked.xyz[i] = blocked.xyz[i]! + 0.1;
+  expect(inspectBoreFixture(encode(blocked)).diameterMm).toBe(0);
+});
+
+test("detect exterior drift and reject an inside-out closed block", () => {
   const moved = block();
   moved.xyz[0] = 5.02;
   expect(inspectBoreFixture(encode(moved)).maxDeviationMm).toBeCloseTo(0.02, 5);

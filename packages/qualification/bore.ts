@@ -30,9 +30,7 @@ function readMesh(bytes: Uint8Array) {
   return { points, indices };
 }
 
-// Every oriented edge must have exactly one reverse. Traverse the adjacency
-// to reject a detached component even if all its edges are paired.
-function checkTopology(vertices: number, indices: number[]) {
+function outgoingEdges(vertices: number, indices: number[]) {
   const edges = Array.from({ length: vertices }, () => new Set<number>());
   for (let i = 0; i < indices.length; i++) {
     const from = indices[i]!;
@@ -40,6 +38,13 @@ function checkTopology(vertices: number, indices: number[]) {
     if (edges[from]!.has(to)) throw new RangeError(`Repeated edge ${from} → ${to}`);
     edges[from]!.add(to);
   }
+  return edges;
+}
+
+// Every oriented edge must have exactly one reverse. Traverse the adjacency
+// to reject a detached component even if all its edges are paired.
+function checkTopology(vertices: number, indices: number[]) {
+  const edges = outgoingEdges(vertices, indices);
   const visited = new Set([0]);
   for (const from of visited) {
     for (const to of edges[from]!) {
