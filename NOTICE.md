@@ -24,3 +24,9 @@ uses a separate local build of PlaneGCS (FreeCAD contributors, GNU Library
 GPL v2 or later), Eigen and Boost. The SDK does not include those sources,
 headers or compiled artifacts. The linked review identifies the changes to
 the solver and the terms to check before any distribution.
+
+The [precision solid tests](engines/occt/README.md#inputs-and-notices) use
+facilities of the Open CASCADE Technology software (LGPL-2.1-only with
+OCCT exception 1.0), the `occt-wasm` wrapper (MIT or Apache-2.0) and
+RapidJSON (see upstream notices). No third-party source, engine binary
+or generated loader from those tests is included in the SDK.

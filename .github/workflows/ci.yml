@@ -52,10 +52,11 @@ jobs:
     name: CI passed
     # The locked native geometry reference is Linux ARM64.
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -68,6 +69,15 @@ jobs:
       - run: bun run check
       - run: bunx playwright install --with-deps chromium
       - run: bun run test:browser
-      - run: shellcheck engines/manifold/*.sh engines/planegcs/*.sh
+      - run: shellcheck engines/manifold/*.sh engines/planegcs/*.sh engines/occt/*.sh
       - run: bun run test:manifold
       - run: bun run test:planegcs
+      - name: Rebuild native OCCT when its reference or CI changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Missing history (including multi-commit pushes) requires the clean build.
+          if ! git diff --quiet "$BASE" HEAD -- engines/occt .github/workflows/ci.yml; then
+            sh engines/occt/native.sh
+          fi
+      - run: sh engines/occt/browser.sh
