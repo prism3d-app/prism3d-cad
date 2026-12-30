@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { compare } from "./compare.mjs";
 import { checkAdapter } from "./consumer.mjs";
+import { qualify } from "./qualify.mjs";
 
 const lock = readFileSync(new URL("./artifacts.sha256", import.meta.url), "utf8").split("\n");
 function artifact(name) {
@@ -14,13 +15,13 @@ function artifact(name) {
   return bytes;
 }
 
-const wasm = artifact("probe.wasm");
-const native = artifact("native.bin");
 const solver = artifact("solver.wasm");
 const results = artifact("solver.bin");
-const reference = Array.from(new Float64Array(native.buffer, native.byteOffset, native.byteLength / 8));
-const browser = await chromium.launch();
-try {
+const wasm = artifact("probe.wasm");
+const native = artifact("native.bin");
+
+async function conformance(browser) {
+  const reference = Array.from(new Float64Array(native.buffer, native.byteOffset, native.byteLength / 8));
   const page = await browser.newPage({ offline: true });
   const output = await page.evaluate(async bytes => {
     const module = await WebAssembly.compile(bytes);
@@ -35,6 +36,12 @@ try {
     kind: "planegcs-build-probe", browser: `Chromium ${browser.version()}`, ...compare(reference, output),
   }));
   await checkAdapter(browser, solver, results);
+}
+
+const browser = await chromium.launch();
+try {
+  if (process.argv.includes("--bracket")) await qualify(browser, solver, results);
+  else await conformance(browser);
 } finally {
   await browser.close();
 }

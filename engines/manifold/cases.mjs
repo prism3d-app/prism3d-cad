@@ -1,5 +1,5 @@
 // Original convex prisms, ordered counterclockwise viewed from +Z.
-function prism(outline, bottom, top) {
+export function prism(outline, bottom, top) {
   const n = outline.length;
   const vertices = [bottom, top].flatMap(z => outline.flatMap(([x, y]) => [x, y, z]));
   const faces = [];
@@ -16,7 +16,7 @@ function prism(outline, bottom, top) {
   return bytes;
 }
 
-function box(x, y, z, dx = 1, dy = 1, dz = 1) {
+export function box(x, y, z, dx = 1, dy = 1, dz = 1) {
   return prism([[x, y], [x + dx, y], [x + dx, y + dy], [x, y + dy]], z, z + dz);
 }
 
@@ -51,8 +51,15 @@ export const cases = [
   ...test, part: test.part ?? stock, tool: test.tool ?? placed, local: test.tool ? null : { bytes: local, placement },
 }));
 
-export function nativeRequests() {
-  return Buffer.concat(cases.flatMap(({ operation, part, tool }) => {
+const cube = box(0, 0, 0, 4, 4, 4);
+export const boundaryCases = [
+  { tool: box(1, 1, 1), reason: "disconnected-result" },
+  { tool: box(1, 1, 3, 1, 1, 2), volume: 63, euler: 2 },
+  { tool: box(1, 1, -1, 1, 1, 6), volume: 60, euler: 0 },
+].map(test => ({ ...test, operation: "difference", part: cube, local: null, bounds: [0, 0, 0, 4, 4, 4] }));
+
+export function nativeRequests(batch = cases) {
+  return Buffer.concat(batch.flatMap(({ operation, part, tool }) => {
     const header = Buffer.alloc(12);
     header.writeUInt32LE({ union: 1, difference: 2, intersection: 3 }[operation]);
     header.writeUInt32LE(part.length, 4);

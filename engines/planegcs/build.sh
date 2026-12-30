@@ -1,7 +1,8 @@
 #!/bin/sh
 # Run from the repository root. Only fixed build inputs enter the compiler.
 set -eu
-image=emscripten/emsdk@sha256:ee03ae8611b1f71584b8419bb0edcecbde7c1003a6d45269049bbb51df1227bd
+image=$(node -p 'require("./engines/planegcs/build.json").compilerImage')
+commit=$(node -p 'require("./engines/planegcs/build.json").sourceCommit')
 mkdir -p target
 work=$(mktemp -d "$PWD/target/planegcs.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -12,7 +13,7 @@ node --input-type=module -e 'import { nativeRequests } from "./engines/planegcs/
 fetch() {
     curl -fsSL --retry 3 --proto '=https' "$1" -o "$work/input/$2"
 }
-fetch https://codeload.github.com/CadQuery/PlaneGCS/tar.gz/07df2a56ec4bf64638c790ea538104b53dde9eb4 source.tar.gz
+fetch "https://codeload.github.com/CadQuery/PlaneGCS/tar.gz/$commit" source.tar.gz
 fetch https://deb.debian.org/debian/pool/main/e/eigen3/eigen3_3.4.0.orig.tar.bz2 eigen.tar.bz2
 fetch https://deb.debian.org/debian/pool/main/b/boost1.83/libboost1.83-dev_1.83.0-4.2_arm64.deb boost.deb
 

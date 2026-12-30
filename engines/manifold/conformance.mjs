@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { bindAdapter } from "@prism3d/cad/adapter";
 import { manifoldAdapter, meshFormat, runManifold } from "@prism3d/cad/manifold";
-import { cases } from "./cases.mjs";
+import { boundaryCases, cases } from "./cases.mjs";
 import { checkedBytes, lockedDigest } from "./verify.mjs";
 
 const wasm = new Blob([checkedBytes("boolean.wasm", readFileSync("target/manifold/boolean.wasm"))]);
@@ -36,13 +36,13 @@ test("the SDK passes each native case to the verified module and releases the se
     terminate() { disposed++; },
   }));
   const evaluator = bindAdapter(adapter, limits, new AbortController().signal);
-  for (const example of cases) {
+  for (const example of [...cases, ...boundaryCases]) {
     const { recipe, sources } = fixture(example);
     const result = await evaluator.evaluate(JSON.stringify(recipe), sources);
     if (example.reason) expect(result).toEqual({ ok: false, reason: example.reason });
     else expect(result.ok).toBe(true);
   }
-  expect(disposed).toBe(cases.length);
+  expect(disposed).toBe(cases.length + boundaryCases.length);
 });
 
 test("bad indices, duplicate directed edges, collapsed faces and non-finite positions are refused", async () => {
@@ -61,4 +61,21 @@ test("bad indices, duplicate directed edges, collapsed faces and non-finite posi
     const result = await runManifold({ recipe, id: "bad", recipeSha256: digest(bad), sources: [new Blob([bad]), sources[1]] }, wasm);
     expect(result.reason).toBe("invalid-mesh");
   }
+});
+
+test("a cavity cannot re-enter the adapter as a single input shell", async () => {
+  const { recipe, sources } = fixture(boundaryCases[0]);
+  const [outside, inside] = await Promise.all(sources.map(async blob => Buffer.from(await blob.arrayBuffer())));
+  const vertices = outside.readUInt32LE(0);
+  const split = 8 + 12 * vertices;
+  const nested = Buffer.concat([outside.subarray(0, split), inside.subarray(8, split), outside.subarray(split), inside.subarray(split)]);
+  nested.writeUInt32LE(2 * vertices, 0);
+  nested.writeUInt32LE(2 * outside.readUInt32LE(4), 4);
+  for (let i = split; i < inside.length; i += 12) {
+    const dest = nested.length - inside.length + i;
+    for (let j = 0; j < 3; ++j) nested.writeUInt32LE(vertices + inside.readUInt32LE(i + 8 - 4 * j), dest + 4 * j);
+  }
+  const reply = await runManifold({ recipe, id: "nested", recipeSha256: digest(nested),
+    sources: [new Blob([nested]), sources[1]] }, wasm);
+  expect(reply).toMatchObject({ ok: false, reason: "invalid-mesh" });
 });
