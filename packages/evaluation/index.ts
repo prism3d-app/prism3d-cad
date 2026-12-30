@@ -46,20 +46,27 @@ async function verifySources(recipe: Recipe, sources: readonly Blob[], signal: A
   return true;
 }
 
-function conflict(recipe: Recipe, { inputId, references }: ConstraintConflict): Result {
-  const invalid = { ok: false, reason: "invalid-result" } as const;
-  if (recipe.operation !== "sketch.solve" || recipe.version !== 1) return invalid;
-  const source = recipe.inputs.find(input => input.id === inputId);
-  if (!source || !Array.isArray(references)) return invalid;
+function conflictIds(references: unknown, requested: readonly string[]) {
+  if (!Array.isArray(references)) return;
   const count = references.length;
-  if (!count || count > 64) return invalid;
+  if (!count || count > 64) return;
   const checked = new Set<string>();
   for (let i = 0; i < count; i++) {
     const id = references[i];
-    if (!source.references.includes(id) || checked.has(id)) return invalid;
+    if (!requested.includes(id) || checked.has(id)) return;
     checked.add(id);
   }
-  return { ok: false, reason: "constraint-conflict", inputId, references: [...checked] };
+  return [...checked];
+}
+
+function conflict(recipe: Recipe, reply: ConstraintConflict): Result {
+  const invalid = { ok: false, reason: "invalid-result" } as const;
+  if (recipe.operation !== "sketch.solve" || recipe.version !== 1) return invalid;
+  const { inputId } = reply;
+  const source = recipe.inputs.find(input => input.id === inputId);
+  const references = source && conflictIds(reply.references, source.references);
+  if (!references) return invalid;
+  return { ok: false, reason: "constraint-conflict", inputId, references };
 }
 
 function refusal(recipe: Recipe, reply: Extract<Reply, { ok: false }>): Result {
