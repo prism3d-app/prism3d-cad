@@ -132,27 +132,31 @@ export function placePointMm(placement: Placement, point: readonly [number, numb
   ];
 }
 
+function placement(value: Record<string, unknown>): boolean {
+  if (value["space"] === "design") return value["units"] === "mm" && !Object.hasOwn(value, "transform");
+  const m = value["transform"];
+  return value["space"] === "local" && typeof value["units"] === "string" && ["mm", "cm", "in"].includes(value["units"])
+    && Array.isArray(m) && m.length === 12 && m.every(Number.isFinite);
+}
+
+function references(refs: unknown): boolean {
+  return Array.isArray(refs) && refs.every(identifier) && new Set(refs).size === refs.length;
+}
+
 function source(value: unknown): boolean {
   const keys = ["id", "representation", "sha256", "bytes", "references", "space", "units"];
   if (!fields(value, keys) && !fields(value, [...keys, "transform"])) return false;
-  if (!identifier(value["id"]) || !identifier(value["representation"]) || !hash(value["sha256"])) return false;
-  const bytes = value["bytes"];
-  const refs = value["references"];
-  if (typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes <= 0) return false;
-  if (!Array.isArray(refs) || !refs.every(identifier) || new Set(refs).size !== refs.length) return false;
-  if (value["space"] === "design") return value["units"] === "mm" && !Object.hasOwn(value, "transform");
-  const m = value["transform"];
-  const units = value["units"];
-  return value["space"] === "local" && (units === "mm" || units === "cm" || units === "in")
-    && Array.isArray(m) && m.length === 12 && m.every(Number.isFinite);
+  return identifier(value["id"]) && identifier(value["representation"]) && hash(value["sha256"])
+    && positive(value["bytes"]) && Number.isSafeInteger(value["bytes"])
+    && references(value["references"]) && placement(value);
 }
 
 function output(value: unknown): boolean {
   return fields(value, ["id", "representation"]) && identifier(value["id"]) && identifier(value["representation"]);
 }
 
-function ports(value: unknown, valid: (entry: unknown) => boolean): boolean {
-  return Array.isArray(value) && value.length <= 64 && value.every(valid)
+function ports(value: unknown, valid: (entry: unknown) => boolean, minimum: number): boolean {
+  return Array.isArray(value) && value.length >= minimum && value.length <= 64 && value.every(valid)
     && new Set(value.map(entry => entry.id)).size === value.length;
 }
 
@@ -169,12 +173,20 @@ function validRecipe(value: unknown): value is Recipe {
   return fields(value, ["protocol", "operation", "version", "pins", "parameters", "toleranceMm", "inputs", "outputs"])
     && identifier(value["operation"]) && positive(value["version"]) && Number.isSafeInteger(value["version"])
     && validPins(value["pins"]) && parameters(value["parameters"]) && positive(value["toleranceMm"])
-    && ports(value["inputs"], source) && Array.isArray(value["outputs"])
-    && value["outputs"].length > 0 && ports(value["outputs"], output);
+    && ports(value["inputs"], source, 0) && ports(value["outputs"], output, 1);
 }
 
 function matches(ports: readonly Port[], expected: readonly string[]): boolean {
   return ports.length === expected.length && ports.every((port, index) => port.representation === expected[index]);
+}
+
+function supports(op: Signature, recipe: Recipe): boolean {
+  return op.operation === recipe.operation && op.version === recipe.version
+    && matches(recipe.inputs, op.inputs) && matches(recipe.outputs, op.outputs);
+}
+
+function sameBuild(a: Pins, b: Pins): boolean {
+  return a.engine === b.engine && a.adapter === b.adapter && a.extension === b.extension;
 }
 
 export function negotiate(json: string, provider: Description): Recipe | Refusal {
@@ -187,12 +199,9 @@ export function negotiate(json: string, provider: Description): Recipe | Refusal
     return "invalid-request";
   }
   if (!validRecipe(recipe)) return "invalid-request";
-  if (recipe.protocol !== 1 || recipe.inputs.some(s => s.space === "local" && !rigid(s.transform))) return "unsupported";
-  const { engine, adapter, extension } = provider.pins;
-  if (recipe.pins.engine !== engine || recipe.pins.adapter !== adapter || recipe.pins.extension !== extension) {
-    return "unavailable";
-  }
-  const supported = provider.operations.some(op => op.operation === recipe.operation && op.version === recipe.version
-    && matches(recipe.inputs, op.inputs) && matches(recipe.outputs, op.outputs));
-  return supported ? recipe : "unsupported";
+  if (recipe.protocol !== 1) return "unsupported";
+  if (!sameBuild(recipe.pins, provider.pins)) return "unavailable";
+  if (!provider.operations.some(op => supports(op, recipe))) return "unsupported";
+  if (recipe.inputs.some(s => s.space === "local" && !rigid(s.transform))) return "unsupported";
+  return recipe;
 }

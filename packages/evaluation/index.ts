@@ -48,15 +48,16 @@ function refusal(recipe: Recipe, reply: Extract<Reply, { ok: false }>): Result {
 
 function collect(recipe: Recipe, reply: Extract<Reply, { ok: true }>, budget: number) {
   // Capture the complete set before yielding. An executor's order is not body identity.
-  if (reply.ok !== true || !Array.isArray(reply.outputs) || reply.outputs.length !== recipe.outputs.length) {
+  if (!Array.isArray(reply.outputs) || reply.outputs.length !== recipe.outputs.length) {
     return "invalid-result";
   }
   const blobs = new Map<string, Blob>();
   for (const output of reply.outputs) {
     const port = recipe.outputs.find(p => p.id === output?.id);
     if (!port || port.representation !== output.representation || blobs.has(port.id)) return "invalid-result";
-    if (!(output.data instanceof Blob) || !output.data.size) return "invalid-result";
+    if (!(output.data instanceof Blob)) return "invalid-result";
     const data = Blob.prototype.slice.call(output.data);
+    if (!data.size) return "invalid-result";
     budget -= data.size;
     if (budget < 0) return "limit";
     blobs.set(port.id, data);
@@ -69,6 +70,7 @@ async function accept(job: Job, reply: Reply, budget: number): Promise<Result> {
   if (!reply || typeof reply !== "object") return { ok: false, reason: "invalid-result" };
   if (reply.id !== id || reply.recipeSha256 !== recipeSha256) return { ok: false, reason: "stale" };
   if (reply.ok === false) return refusal(recipe, reply);
+  if (reply.ok !== true) return { ok: false, reason: "invalid-result" };
   const blobs = collect(recipe, reply, budget);
   if (typeof blobs === "string") return { ok: false, reason: blobs };
   const outputs: Evaluated[] = [];
