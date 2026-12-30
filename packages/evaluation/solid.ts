@@ -177,15 +177,17 @@ function edit(k: SolidKernel, recipe: Recipe, stock: number): Built {
   return body(source.id, oneResult(k, result));
 }
 
+async function fromSketch(k: SolidKernel, recipe: Recipe, sources: readonly Blob[]): Promise<Built> {
+  const checked = await readProfile(recipe, sources);
+  if (typeof checked === "string") return { ok: false, reason: checked };
+  if ("reason" in checked) return { ok: false, ...checked };
+  return body(recipe.outputs[0]!.id, extrudeProfile(k, checked, recipe.parameters["distanceMm"]!));
+}
+
 export async function buildSolid(k: SolidKernel, recipe: Recipe, sources: readonly Blob[]): Promise<Built> {
   const { operation, inputs } = recipe;
   const id = recipe.outputs[0]!.id;
-  if (operation === "solid.extrude-profile") {
-    const checked = await readProfile(recipe, sources);
-    if (typeof checked === "string") return { ok: false, reason: checked };
-    if ("reason" in checked) return { ok: false, ...checked };
-    return body(id, extrudeProfile(k, checked, recipe.parameters["distanceMm"]!));
-  }
+  if (operation === "solid.extrude-profile") return fromSketch(k, recipe, sources);
   if (inputs.length === 0) return construct(k, recipe);
   if (operation === "solid.import") return body(id, await imported(k, sources[0]!));
   const load = async (blob: Blob) => single(k, k.fromBREPBinary(new Uint8Array(await blob.arrayBuffer())));

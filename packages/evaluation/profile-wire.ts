@@ -36,9 +36,7 @@ function outline(points: Map<number, Point>, problem: Problem, ids: readonly str
   return edges;
 }
 
-function ring(source: Source, problem: Problem, points: Map<number, Point>, circle: string | null) {
-  const { id: inputId, references } = source;
-  const ids = circle ? references.slice(0, -1) : references;
+function ring(inputId: string, problem: Problem, points: Map<number, Point>, ids: readonly string[]) {
   const edges = outline(points, problem, ids);
   if (typeof edges === "string") return { reason: "missing-reference", inputId, reference: edges } as const;
   if (edges.length < 3 || edges.length !== problem.lines.size) return "unsupported";
@@ -51,23 +49,26 @@ function ring(source: Source, problem: Problem, points: Map<number, Point>, circ
   return edges;
 }
 
-export function wire(source: Source, problem: Problem, xy: Float64Array, circle: string | null): Profile | Repair | "unsupported" {
-  const { id: inputId, references } = source;
-  const points = new Map<number, Point>();
-  for (const i of problem.slots.values()) points.set(i, { x: xy[i]!, y: xy[i + 1]!, z: 0 });
-  const edges = ring(source, problem, points, circle);
-  if (!Array.isArray(edges)) return edges;
-  const profile = { edges, area: area(edges) };
-  if (!circle) return problem.rounds.size ? "unsupported" : profile;
-  if (references.at(-1) !== circle) return "unsupported";
+function cutout(inputId: string, circle: string, problem: Problem, xy: Float64Array, edges: Edge[]): Profile | Repair | "unsupported" {
   const round = problem.rounds.get(circle);
   if (!round) return { reason: "missing-reference", inputId, reference: circle };
   if (problem.rounds.size !== 1 || round.shape.length !== 3) return "unsupported";
-  const center = points.get(round.center)!, radius = xy[round.radius]!;
+  const center = { x: xy[round.center]!, y: xy[round.center + 1]!, z: 0 }, radius = xy[round.radius]!;
   if (radius < clearance || edges.some(edge => leftDistance(edge, center) - radius < clearance)) {
     return { reason: "invalid-feature", inputId, reference: circle };
   }
-  return { edges, hole: { id: circle, center, radius }, area: profile.area - Math.PI * radius ** 2 };
+  return { edges, hole: { id: circle, center, radius }, area: area(edges) - Math.PI * radius ** 2 };
+}
+
+export function wire(source: Source, problem: Problem, xy: Float64Array, circle: string | null): Profile | Repair | "unsupported" {
+  const { id, references } = source;
+  const points = new Map<number, Point>();
+  for (const i of problem.slots.values()) points.set(i, { x: xy[i]!, y: xy[i + 1]!, z: 0 });
+  const edges = ring(id, problem, points, circle ? references.slice(0, -1) : references);
+  if (!Array.isArray(edges)) return edges;
+  if (!circle) return problem.rounds.size ? "unsupported" : { edges, area: area(edges) };
+  if (references.at(-1) !== circle) return "unsupported";
+  return cutout(id, circle, problem, xy, edges);
 }
 
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6;
@@ -89,16 +90,20 @@ function circleWall(k: SolidKernel, face: number, { center, radius }: Hole, dept
     && near(box.zmin, 0) && near(box.zmax, depth);
 }
 
-export function checkWalls(k: SolidKernel, solid: number, profile: Profile, depth: number) {
-  const faces = k.getSubShapes(solid, "face");
-  if (faces.length !== 2 + profile.edges.length + Number(!!profile.hole)) return false;
+function uniqueFaces(faces: number[]) {
   const used = new Set<number>();
-  function unique(matches: (face: number) => boolean) {
+  return (matches: (face: number) => boolean) => {
     const hits = faces.filter(matches);
     if (hits.length !== 1 || used.has(hits[0]!)) return false;
     used.add(hits[0]!);
     return true;
-  }
+  };
+}
+
+export function checkWalls(k: SolidKernel, solid: number, profile: Profile, depth: number) {
+  const faces = k.getSubShapes(solid, "face");
+  if (faces.length !== 2 + profile.edges.length + Number(!!profile.hole)) return false;
+  const unique = uniqueFaces(faces);
   for (const z of [0, depth]) {
     if (!unique(f => {
       const b = k.getBoundingBox(f);

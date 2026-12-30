@@ -1,7 +1,7 @@
 import { inRange } from "./guide";
 import { sketchFormat, solutionFormat } from "./planegcs";
 import { wire, type Profile } from "./profile-wire";
-import { fields, hash, identifier, parseRecipe, sha256, type Recipe, type Repair } from "./protocol";
+import { fields, hash, identifier, parseRecipe, sha256, type Recipe, type Repair, type Source } from "./protocol";
 import { decode, errorMm, type Problem } from "./sketch";
 import { measure } from "./sketch-checks";
 
@@ -20,12 +20,14 @@ export interface ProfileBinding {
   readonly clockwiseHole: string | null;
 }
 
+function role(s: Source, i: number) {
+  return s.space === "design" && s.id === roles[i] && s.representation === profileInputs[i];
+}
+
 export function profileAdmission({ inputs }: Recipe) {
   if (inputs.length !== roles.length) return "unsupported";
   if (inputs.some((s, i) => s.bytes > limits[i]!)) return "limit";
-  if (inputs.some((s, i) => s.space !== "design" || s.id !== roles[i] || s.representation !== profileInputs[i])) {
-    return "unsupported";
-  }
+  if (!inputs.every(role)) return "unsupported";
   const count = inputs[0]!.references.length;
   if (count < 3 || count > 17 || inputs.slice(1).some(s => s.references.length)) return "unsupported";
   return undefined;
@@ -76,7 +78,7 @@ function coordinates(problem: Problem, points: unknown) {
     if (!Array.isArray(entry) || entry.length !== 3) return;
     const [id, x, y] = entry;
     const index = remaining.get(id);
-    if (index === undefined || !inRange(x) || !inRange(y)) return;
+    if (index === undefined || ![x, y].every(inRange)) return;
     remaining.delete(id);
     xy.set([x, y], index);
   }
@@ -93,12 +95,15 @@ function radii(problem: Problem, rows: unknown, xy: Float64Array) {
   return true;
 }
 
+function stationary(value: unknown) {
+  return Array.isArray(value) && value.length === 2 && value.every(v => v === 0);
+}
+
 function solved(problem: Problem, value: unknown) {
   const keys = ["points", "freedom", "displacement", "maxResidualMm"];
   if (problem.rounds.size) keys.push("radii");
   if (!fields(value, keys) || !fixed(value["freedom"])) return;
-  const displacement = value["displacement"];
-  if (!Array.isArray(displacement) || displacement.length !== 2 || displacement.some(v => v !== 0)) return;
+  if (!stationary(value["displacement"])) return;
   const xy = coordinates(problem, value["points"]);
   if (!xy || (problem.rounds.size && !radii(problem, value["radii"], xy))) return;
   // Recompute every residual and the differential rank; do not trust a claimed fixed solve.
