@@ -1,0 +1,4 @@
+export { decodeMesh, type Mesh, type Point } from "./geometry.ts";
+export { inspectMesh, type Defect } from "./inspect.ts";
+export { sectionMesh, type Plane, type Segment } from "./section.ts";
+export { distanceToMesh, clearance, deviation } from "./distance.ts";
