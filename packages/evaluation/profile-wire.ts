@@ -100,16 +100,16 @@ function uniqueFaces(faces: number[]) {
   };
 }
 
+function cap(k: SolidKernel, face: number, z: number) {
+  const b = k.getBoundingBox(face);
+  return near(b.zmin, z) && near(b.zmax, z);
+}
+
 export function checkWalls(k: SolidKernel, solid: number, profile: Profile, depth: number) {
   const faces = k.getSubShapes(solid, "face");
   if (faces.length !== 2 + profile.edges.length + Number(!!profile.hole)) return false;
   const unique = uniqueFaces(faces);
-  for (const z of [0, depth]) {
-    if (!unique(f => {
-      const b = k.getBoundingBox(f);
-      return near(b.zmin, z) && near(b.zmax, z);
-    })) return false;
-  }
+  if (![0, depth].every(z => unique(f => cap(k, f, z)))) return false;
   // Enumerate once per face: each sub-shape is a worker-local kernel handle.
   const boundaries = new Map(faces.map(f => [f, k.getSubShapes(f, "edge")]));
   for (const { start, end } of profile.edges) {

@@ -99,11 +99,14 @@ function stationary(value: unknown) {
   return Array.isArray(value) && value.length === 2 && value.every(v => v === 0);
 }
 
-function solved(problem: Problem, value: unknown) {
+function fixedSolution(problem: Problem, value: unknown): value is Record<string, unknown> {
   const keys = ["points", "freedom", "displacement", "maxResidualMm"];
   if (problem.rounds.size) keys.push("radii");
-  if (!fields(value, keys) || !fixed(value["freedom"])) return;
-  if (!stationary(value["displacement"])) return;
+  return fields(value, keys) && fixed(value["freedom"]) && stationary(value["displacement"]);
+}
+
+function solved(problem: Problem, value: unknown) {
+  if (!fixedSolution(problem, value)) return;
   const xy = coordinates(problem, value["points"]);
   if (!xy || (problem.rounds.size && !radii(problem, value["radii"], xy))) return;
   // Recompute every residual and the differential rank; do not trust a claimed fixed solve.
