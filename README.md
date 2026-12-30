@@ -40,6 +40,10 @@ See [qualification evidence](docs/qualification.md) for the report and limits.
 browser dimensions and remaining freedom before and after anchoring a
 rectangle. This is a build check, not a public sketch solver or qualification.
 
+`bun run test:occt` compares an independently built ARM64 OpenCascade
+reference with a pinned browser release. The [STEP fixtures](engines/occt/README.md)
+check a bracket and open enclosure at two sizes, without triangulating them.
+
 ## Evaluate one operation
 
 Import `Evaluator` from `@prism3d/cad` in a TypeScript-aware bundler.
