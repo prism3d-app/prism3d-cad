@@ -72,7 +72,10 @@ async function bracketCases(k, call) {
   const refused = await call("bracket", initial, [], ["bracket"], "limit");
   const stopped = await call("bracket", initial, [], ["bracket"], "cancel");
   const bracket = async p => output(await call("bracket", p, [], ["bracket"]), "bracket");
-  const first = await bracket(initial);
+  const start = performance.now();
+  const retry = await call("bracket", initial, [], ["bracket"]);
+  const elapsedMs = performance.now() - start;
+  const first = output(retry, "bracket");
   const digest = await hash(first);
   const parts = [];
   for (const parameters of [initial, edited]) {
@@ -82,7 +85,12 @@ async function bracketCases(k, call) {
     const enclosure = output(await call("enclosure", { ...box, lengthMm: parameters.lengthMm, wallMm }));
     parts.push({ bracket: await inspect(k, shape), blind: await inspect(k, blind), enclosure: await inspect(k, enclosure) });
   }
-  return { parts, refused: refused.reason, stopped: stopped.reason, preserved: digest === await hash(first) };
+  return {
+    parts, refused: refused.reason, stopped: stopped.reason, preserved: digest === await hash(first),
+    retry: { elapsedMs, recipeSha256: retry.provenance.recipeSha256, parameters: retry.provenance.recipe.parameters,
+      inputBytes: retry.provenance.recipe.inputs.reduce((sum, source) => sum + source.bytes, 0),
+      digest, operation: retry.provenance.recipe.operation, version: retry.provenance.recipe.version },
+  };
 }
 
 // The same measured seat drives two edits, with no re-selection by array order.

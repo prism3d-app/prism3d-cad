@@ -119,6 +119,17 @@ The browser check reports the combined container peak after both runs.
 
 ## Reproduction and limits
 
+`bun run test:occt` emits an `occt-bracket` record for the **40 mm through
+bracket only**, using the [public evidence gate](../../docs/qualification.md).
+Require an empty gap list. The fixture digest covers every numeric parameter
+as UTF-8 `name=value` lines (ASCII name order, LF after each, JavaScript
+number formatting); the recipe digest also binds the selected builds and
+output identity. The 15 s limit measures the retry from caller dispatch through
+worker teardown and receipt. No geometry blobs are supplied for this operation.
+The no-swap peak includes the entire browser suite as a conservative upper
+bound, not just the bracket. Check the compiled native reference and binary
+readback first. Other features are conformance cases, not blanket approval.
+
 - `sh engines/occt/native.sh` downloads a locked source archive and builds
   static libraries with the pinned Linux ARM64 compiler image in a fresh
   offline container (4 CPUs, 7 GiB). Check the archive, notices, driver

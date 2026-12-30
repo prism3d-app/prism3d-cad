@@ -88,6 +88,10 @@ try {
   if (process.argv[2]) {
     const measurements = Object.fromEntries(Object.entries(results.features.bodies).map(([id, part]) => [id, part.measurement]));
     writeFileSync(`${process.argv[2]}/browser.json`, JSON.stringify(measurements));
+    const report = { pins, browser: browser.version(), platform: `${process.platform}-${process.arch}/wasm32`,
+      license: JSON.parse(readFileSync("package/package.json", "utf8")).license,
+      brackets: results.brackets };
+    writeFileSync(`${process.argv[2]}/bracket.json`, JSON.stringify(report));
   }
   assert.ok(elapsedMs <= 60000);
   console.log(JSON.stringify({ kind: "occt-adapter", pins, browser: browser.version(), elapsedMs, results }));
