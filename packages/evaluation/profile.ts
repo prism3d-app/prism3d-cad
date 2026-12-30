@@ -1,0 +1,142 @@
+import { inRange } from "./guide";
+import { sketchFormat, solutionFormat } from "./planegcs";
+import { wire, type Profile } from "./profile-wire";
+import { fields, hash, identifier, parseRecipe, sha256, type Recipe, type Repair } from "./protocol";
+import { decode, errorMm, type Problem } from "./sketch";
+import { measure } from "./sketch-checks";
+
+export const profileFormat = "sketch.profile.v1";
+export const profileInputs = [sketchFormat, solutionFormat, profileFormat];
+const roles = ["profile/source", "profile/solution", "profile/binding"];
+const limits = [32768, 8192, 131072];
+
+/** The caller checks the actual current solve receipt before dispatch and adoption. */
+export interface ProfileBinding {
+  readonly solveJson: string;
+  readonly recipeSha256: string;
+  readonly solutionSha256: string;
+  readonly sketchStep: string;
+  readonly solutionId: string;
+  readonly clockwiseHole: string | null;
+}
+
+export function profileAdmission({ inputs }: Recipe) {
+  if (inputs.length !== roles.length) return "unsupported";
+  if (inputs.some((s, i) => s.bytes > limits[i]!)) return "limit";
+  if (inputs.some((s, i) => s.space !== "design" || s.id !== roles[i] || s.representation !== profileInputs[i])) {
+    return "unsupported";
+  }
+  const count = inputs[0]!.references.length;
+  if (count < 3 || count > 17 || inputs.slice(1).some(s => s.references.length)) return "unsupported";
+  return undefined;
+}
+
+function json(bytes: ArrayBuffer, compact = false): unknown {
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    const value: unknown = JSON.parse(text);
+    return !compact || JSON.stringify(value) === text ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function binding(value: unknown): value is ProfileBinding {
+  if (!fields(value, ["solveJson", "recipeSha256", "solutionSha256", "sketchStep", "solutionId", "clockwiseHole"])) return false;
+  const { solveJson, recipeSha256, solutionSha256, sketchStep, solutionId, clockwiseHole } = value;
+  return typeof solveJson === "string" && hash(recipeSha256) && hash(solutionSha256)
+    && identifier(sketchStep) && identifier(solutionId) && (clockwiseHole === null || identifier(clockwiseHole));
+}
+
+function solveSignature(solve: Recipe) {
+  const [input] = solve.inputs, [output] = solve.outputs;
+  if (solve.operation !== "sketch.solve" || solve.version !== 1 || solve.toleranceMm < errorMm) return false;
+  if (solve.inputs.length !== 1 || solve.outputs.length !== 1 || input!.space !== "design") return false;
+  return input!.representation === sketchFormat && output!.representation === solutionFormat;
+}
+
+function compatible(solve: Recipe, binding: ProfileBinding, request: Recipe) {
+  if (!solveSignature(solve)) return false;
+  const [input] = solve.inputs, [output] = solve.outputs;
+  if (input!.id !== binding.sketchStep || output!.id !== binding.solutionId) return false;
+  return input!.sha256 === request.inputs[0]!.sha256 && input!.bytes === request.inputs[0]!.bytes
+    && binding.solutionSha256 === request.inputs[1]!.sha256 && Object.values(solve.parameters).every(inRange);
+}
+
+function fixed(value: unknown) {
+  if (!fields(value, ["across", "up", "internal"])) return false;
+  return value["across"] === false && value["up"] === false && value["internal"] === 0;
+}
+
+function coordinates(problem: Problem, points: unknown) {
+  if (!Array.isArray(points) || points.length !== problem.slots.size) return;
+  const xy = new Float64Array(problem.xy.length);
+  const remaining = new Map(problem.slots);
+  for (const entry of points) {
+    if (!Array.isArray(entry) || entry.length !== 3) return;
+    const [id, x, y] = entry;
+    const index = remaining.get(id);
+    if (index === undefined || !inRange(x) || !inRange(y)) return;
+    remaining.delete(id);
+    xy.set([x, y], index);
+  }
+  return xy;
+}
+
+function radii(problem: Problem, rows: unknown, xy: Float64Array) {
+  if (!Array.isArray(rows) || rows.length !== 1 || problem.rounds.size !== 1) return false;
+  const row = rows[0];
+  if (!Array.isArray(row) || row.length !== 2 || !inRange(row[1])) return false;
+  const round = problem.rounds.get(row[0]);
+  if (!round) return false;
+  xy[round.radius] = row[1];
+  return true;
+}
+
+function solved(problem: Problem, value: unknown) {
+  const keys = ["points", "freedom", "displacement", "maxResidualMm"];
+  if (problem.rounds.size) keys.push("radii");
+  if (!fields(value, keys) || !fixed(value["freedom"])) return;
+  const displacement = value["displacement"];
+  if (!Array.isArray(displacement) || displacement.length !== 2 || displacement.some(v => v !== 0)) return;
+  const xy = coordinates(problem, value["points"]);
+  if (!xy || (problem.rounds.size && !radii(problem, value["radii"], xy))) return;
+  // Recompute every residual and the differential rank; do not trust a claimed fixed solve.
+  const residual = measure(problem, xy, 0);
+  return residual !== undefined && residual === value["maxResidualMm"] ? xy : undefined;
+}
+
+type Checked = Profile | Repair | "unsupported" | "limit";
+
+async function readSolve(request: Recipe, bytes: ArrayBuffer) {
+  const info = json(bytes, true);
+  if (!binding(info)) return "unsupported";
+  const solve = parseRecipe(info.solveJson);
+  if (typeof solve === "string") return solve === "limit" ? "limit" : "unsupported";
+  if (!compatible(solve, info, request)) return "unsupported";
+  if (await sha256(new TextEncoder().encode(info.solveJson)) !== info.recipeSha256) return "unsupported";
+  return { solve, circle: info.clockwiseHole };
+}
+
+function resolve(request: Recipe, solve: Recipe, source: ArrayBuffer, solution: ArrayBuffer, circle: string | null): Checked {
+  const problem = decode(source, solve);
+  if (typeof problem === "string") return problem;
+  const selection = request.inputs[0]!;
+  if ("reason" in problem) {
+    if (!selection.references.includes(problem.reference)) return "unsupported";
+    return { ...problem, inputId: selection.id };
+  }
+  if (problem.sketch.translation || problem.sketch.guides) return "unsupported";
+  const xy = solved(problem, json(solution));
+  return xy ? wire(selection, problem, xy, circle) : "unsupported";
+}
+
+/** The evaluator has verified the complete source list and its exact byte digests. */
+export async function readProfile(request: Recipe, sources: readonly Blob[]): Promise<Checked> {
+  const refusal = profileAdmission(request);
+  if (refusal) return refusal;
+  if (sources.length !== 3 || sources.some((blob, i) => blob.size !== request.inputs[i]!.bytes)) return "unsupported";
+  const receipt = await readSolve(request, await sources[2]!.arrayBuffer());
+  if (typeof receipt === "string") return receipt;
+  return resolve(request, receipt.solve, await sources[0]!.arrayBuffer(), await sources[1]!.arrayBuffer(), receipt.circle);
+}

@@ -1,6 +1,7 @@
 import { bindAdapter, brepFormat, fitMount, occtAdapter, stepFormat } from "./occt.js";
 import { OcctKernel } from "./dist/index.js";
 import { bore, digest as hash, edited, initial, moved, pocket, precisionCaller } from "./precision.js";
+import { profileCases } from "./profile.mjs";
 
 const box = { lengthMm: 40, widthMm: 24, heightMm: 20 };
 
@@ -119,7 +120,7 @@ async function pairCases(k, call) {
   };
 }
 
-async function featureCases(k, call) {
+async function featureCases(k, call, sketchPins) {
   const bodies = {};
   async function record(name, data) {
     const bytes = new Uint8Array(await data.arrayBuffer());
@@ -153,16 +154,17 @@ async function featureCases(k, call) {
     const pattern = await call("pattern", { count, pitchMm: 6 }, [seed], names);
     for (const name of names) await record(`pattern-${count}-${name.slice(5)}`, output(pattern, name));
   }
-  return { bodies, flank, impossible, preserved: await hash(stock) === edge.sha256 };
+  const profile = await profileCases(k, sketchPins, call, input, record);
+  return { bodies, profile, flank, impossible, preserved: await hash(stock) === edge.sha256 };
 }
 
-export async function exercise(pins) {
+export async function exercise(pins, sketchPins) {
   const wasm = await (await fetch("/dist/occt-wasm.wasm")).arrayBuffer();
   using kernel = await OcctKernel.init({ wasm });
   const call = precisionCaller({ bindAdapter, brepFormat, factory: occtAdapter, pins });
   const brackets = await bracketCases(kernel, call);
   const edits = await editStock(kernel, call);
   const pair = await pairCases(kernel, call);
-  const features = await featureCases(kernel, call);
+  const features = await featureCases(kernel, call, sketchPins);
   return { brackets, edits, pair, features };
 }

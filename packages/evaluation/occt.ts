@@ -2,8 +2,10 @@ import type { Adapter } from "./adapter";
 import { sha256, type Pins, type Recipe, type Reply, type Signature } from "./protocol";
 import { buildSolid, type SolidKernel } from "./solid";
 import { bodyLimit, bore, solidSession, xyz, type SolidRequest } from "./solid-worker";
+import { profileAdmission, profileInputs } from "./profile";
 
 export type { SolidKernel, SolidRequest };
+export { profileFormat, type ProfileBinding } from "./profile";
 export const brepFormat = "solid.occt.binary.v4";
 export const stepFormat = "solid.step";
 
@@ -13,6 +15,7 @@ function operation(name: string, inputs: string[], parameters: string[], outputs
 
 const definitions = [
   operation("extrude", [], xyz),
+  operation("extrude-profile", profileInputs, ["distanceMm"]),
   operation("revolve", [], ["innerMm", "outerMm", "heightMm", "angleDeg"]),
   operation("sweep", [], ["sideMm", "heightMm"]),
   operation("loft", [], ["sideMm", "endMm", "heightMm"]),
@@ -72,7 +75,11 @@ export function occtAdapter(pins: Pins, createWorker: () => Worker): Adapter {
   return {
     description: { pins, operations },
     requirements(recipe) {
-      if (!validParameters(recipe) || !validRoles(recipe)) return null;
+      if (!validParameters(recipe)) return null;
+      if (recipe.operation === "solid.extrude-profile") {
+        const refusal = profileAdmission(recipe);
+        if (refusal) return refusal === "limit" ? "limit" : null;
+      } else if (!validRoles(recipe)) return null;
       if (recipe.inputs.some(input => input.bytes > bodyLimit)) return "limit";
       return { workingBytes: 1024 ** 3, outputBytes: bodyLimit * recipe.outputs.length, errorMm: 0.001 };
     },

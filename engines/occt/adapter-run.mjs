@@ -13,6 +13,12 @@ const pins = {
   adapter: hash(Buffer.concat([adapter, worker])),
   extension: hash(readFileSync("occt-wasm.tgz")), // isolated test package, not a host approval
 };
+const sketchWorker = readFileSync("sketch-worker.js");
+const solver = readFileSync("solver.wasm");
+const sketchPins = {
+  engine: hash(solver), adapter: hash(sketchWorker),
+  extension: hash(Buffer.concat([adapter, sketchWorker, solver])),
+};
 
 function check(shape, volume, bounds) {
   assert.ok(Math.abs(shape.volumeMm3 - volume) <= 0.001, `expected ${volume}, got ${shape.volumeMm3}`);
@@ -76,12 +82,14 @@ try {
     await page.route(`${origin}/dist/${name}`, route => route.fulfill({ path: `package/dist/${name}` }));
   }
   for (const [name, body] of [["occt.js", adapter], ["adapter-worker.mjs", worker], ["precision.js", readFileSync("precision.js")],
+    ["profile.mjs", readFileSync("test/profile.mjs")], ["sketch-worker.js", sketchWorker],
     ["exercise.mjs", readFileSync("test/exercise.mjs")]]) {
     await page.route(`${origin}/${name}`, route => route.fulfill({ contentType: "text/javascript", body }));
   }
+  await page.route(`${origin}/solver.wasm`, route => route.fulfill({ contentType: "application/wasm", body: solver }));
   await page.goto(`${origin}/`);
   const start = performance.now();
-  const results = await page.evaluate(async pins => (await import("/exercise.mjs")).exercise(pins), pins);
+  const results = await page.evaluate(async args => (await import("/exercise.mjs")).exercise(...args), [pins, sketchPins]);
   const elapsedMs = performance.now() - start;
   compare(results);
   compareFeatures(results.features);

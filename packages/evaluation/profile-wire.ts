@@ -1,0 +1,116 @@
+import type { Repair, Source } from "./protocol";
+import type { Problem } from "./sketch";
+import type { SolidKernel } from "./solid";
+
+type Point = { x: number; y: number; z: number };
+type Edge = { id: string; start: Point; end: Point };
+type Hole = { id: string; center: Point; radius: number };
+export type Profile = { edges: Edge[]; hole?: Hole; area: number };
+const clearance = 0.001;
+
+function leftDistance({ start: a, end: b }: Edge, p: Point) {
+  const x = b.x - a.x, y = b.y - a.y;
+  return (x * (p.y - a.y) - y * (p.x - a.x)) / Math.hypot(x, y);
+}
+
+// V1 admits only strictly convex CCW wires. Testing *all* other vertices
+// against every half-plane excludes crossed stars as well as local folds.
+function interior(edge: Edge, edges: Edge[]) {
+  if (Math.hypot(edge.end.x - edge.start.x, edge.end.y - edge.start.y) < clearance) return false;
+  return edges.every(({ start }) => start === edge.start || start === edge.end || leftDistance(edge, start) >= clearance);
+}
+
+function area(edges: Edge[]) {
+  const origin = edges[0]!.start;
+  return edges.reduce((sum, { start: a, end: b }) =>
+    sum + (a.x - origin.x) * (b.y - origin.y) - (a.y - origin.y) * (b.x - origin.x), 0) / 2;
+}
+
+function outline(points: Map<number, Point>, problem: Problem, ids: readonly string[]) {
+  const edges: Edge[] = [];
+  for (const id of ids) {
+    const slots = problem.lines.get(id);
+    if (!slots) return id;
+    edges.push({ id, start: points.get(slots[0])!, end: points.get(slots[1])! });
+  }
+  return edges;
+}
+
+function ring(source: Source, problem: Problem, points: Map<number, Point>, circle: string | null) {
+  const { id: inputId, references } = source;
+  const ids = circle ? references.slice(0, -1) : references;
+  const edges = outline(points, problem, ids);
+  if (typeof edges === "string") return { reason: "missing-reference", inputId, reference: edges } as const;
+  if (edges.length < 3 || edges.length !== problem.lines.size) return "unsupported";
+  if (new Set(edges.map(edge => edge.start)).size !== edges.length) return "unsupported";
+  for (const [i, edge] of edges.entries()) {
+    if (edge.end !== edges[(i + 1) % edges.length]!.start || !interior(edge, edges)) {
+      return { reason: "invalid-feature", inputId, reference: edge.id } as const;
+    }
+  }
+  return edges;
+}
+
+export function wire(source: Source, problem: Problem, xy: Float64Array, circle: string | null): Profile | Repair | "unsupported" {
+  const { id: inputId, references } = source;
+  const points = new Map<number, Point>();
+  for (const i of problem.slots.values()) points.set(i, { x: xy[i]!, y: xy[i + 1]!, z: 0 });
+  const edges = ring(source, problem, points, circle);
+  if (!Array.isArray(edges)) return edges;
+  const profile = { edges, area: area(edges) };
+  if (!circle) return problem.rounds.size ? "unsupported" : profile;
+  if (references.at(-1) !== circle) return "unsupported";
+  const round = problem.rounds.get(circle);
+  if (!round) return { reason: "missing-reference", inputId, reference: circle };
+  if (problem.rounds.size !== 1 || round.shape.length !== 3) return "unsupported";
+  const center = points.get(round.center)!, radius = xy[round.radius]!;
+  if (radius < clearance || edges.some(edge => leftDistance(edge, center) - radius < clearance)) {
+    return { reason: "invalid-feature", inputId, reference: circle };
+  }
+  return { edges, hole: { id: circle, center, radius }, area: profile.area - Math.PI * radius ** 2 };
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6;
+
+// Verify the unique wall from its two vertical boundaries. A bounding box
+// alone cannot distinguish opposite diagonals. Never expose face ordinals.
+function verticalAt(k: SolidKernel, edges: number[], p: Point, depth: number) {
+  return edges.some(e => {
+    const b = k.getBoundingBox(e);
+    return near(b.xmin, p.x) && near(b.xmax, p.x) && near(b.ymin, p.y) && near(b.ymax, p.y)
+      && near(b.zmin, 0) && near(b.zmax, depth);
+  });
+}
+
+function circleWall(k: SolidKernel, face: number, { center, radius }: Hole, depth: number) {
+  const box = k.getBoundingBox(face);
+  return near(box.xmin, center.x - radius) && near(box.xmax, center.x + radius)
+    && near(box.ymin, center.y - radius) && near(box.ymax, center.y + radius)
+    && near(box.zmin, 0) && near(box.zmax, depth);
+}
+
+export function checkWalls(k: SolidKernel, solid: number, profile: Profile, depth: number) {
+  const faces = k.getSubShapes(solid, "face");
+  if (faces.length !== 2 + profile.edges.length + Number(!!profile.hole)) return false;
+  const used = new Set<number>();
+  function unique(matches: (face: number) => boolean) {
+    const hits = faces.filter(matches);
+    if (hits.length !== 1 || used.has(hits[0]!)) return false;
+    used.add(hits[0]!);
+    return true;
+  }
+  for (const z of [0, depth]) {
+    if (!unique(f => {
+      const b = k.getBoundingBox(f);
+      return near(b.zmin, z) && near(b.zmax, z);
+    })) return false;
+  }
+  // Enumerate once per face: each sub-shape is a worker-local kernel handle.
+  const boundaries = new Map(faces.map(f => [f, k.getSubShapes(f, "edge")]));
+  for (const { start, end } of profile.edges) {
+    if (!unique(f => verticalAt(k, boundaries.get(f)!, start, depth)
+      && verticalAt(k, boundaries.get(f)!, end, depth))) return false;
+  }
+  const { hole } = profile;
+  return !hole || unique(f => circleWall(k, f, hole, depth));
+}

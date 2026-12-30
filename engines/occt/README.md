@@ -59,6 +59,7 @@ stated otherwise. No extra parameters or references are accepted.
 | Operation | Inputs and parameters |
 | --- | --- |
 | `solid.extrude` | No inputs. Extrude the origin-based XY rectangle `lengthMm` × `widthMm` by `heightMm` along +Z. |
+| `solid.extrude-profile` | Three [solved profile inputs](#extrude-a-solved-profile). Extrude the selected directed wire by `distanceMm` along +Z. |
 | `solid.enclosure` | No inputs. Same three dimensions plus `wallMm` for the floor and sides, open at +Z. |
 | `solid.bracket` | No inputs. Same three dimensions plus `thicknessMm` for both legs, `centerXMm`, `centerYMm`, `radiusMm`, `depthMm`. The upright begins at x=0. Cut down from the foot's upper face; full thickness means through. |
 | `solid.import` | One `solid.step` Part 21 input, no parameters. OCCT must read one valid solid, not an assembly. The STEP reader performs file-unit conversion; no caller transform. |
@@ -117,6 +118,78 @@ features. A size check after a binding serializes cannot bound the binding's
 private allocations; keep the external no-swap limit and worker termination.
 The browser check reports the combined container peak after both runs.
 
+## Extrude a solved profile
+
+`solid.extrude-profile/1` is an opt-in protocol-1 operation. Negotiate it
+separately from `solid.extrude/1`, which still takes no inputs. Request one
+caller-named `solid.occt.binary.v4` output, `parameters: {distanceMm: 5}`
+(0.01–1000 mm), and tolerance at least 0.001 mm. All three sources are
+design mm without transforms. Their exact bytes and SHA-256 digests are
+checked by the evaluator. Use these ordered **occurrence** IDs and formats:
+
+| ID | Representation | Maximum | References |
+| --- | --- | ---: | --- |
+| `profile/source` | `sketch.constraints.v1` | 32 KiB | Ordered CCW outer line IDs, then the optional hole ID |
+| `profile/solution` | `sketch.solution.v1` | 8 KiB | None |
+| `profile/binding` | `sketch.profile.v1` | 128 KiB | None |
+
+Use `profileFormat` and `ProfileBinding` from `@prism3d/cad/occt`. Serialize
+the binding as compact UTF-8 `JSON.stringify` output, with only these fields:
+
+```ts
+const binding: ProfileBinding = {
+  sketchStep: "panel", solutionId: "panel",
+  solveJson, // original string passed to the sketch evaluator, not a reserialization
+  recipeSha256: solved.provenance.recipeSha256,
+  solutionSha256: solution.sha256,
+  clockwiseHole: "hole", // or null when the sketch has no circle
+};
+```
+
+The two logical IDs can coincide. `sketchStep` must be the original
+`sketch.solve/1` input ID and `solutionId` its output ID. Keep the successful
+receipt, the exact solution Blob and the original source. The original
+solve recipe (≤65,536 UTF-8 bytes) binds the solver pins, all sketch IDs,
+source digest, tolerance and named dimensions. The extrusion recipe binds
+the separate OCCT pins and selected wire. Keep these with the same edit
+generation. Only the caller can verify that the solve is still current and
+authorized, including after asynchronous work. An internally consistent
+binding is not proof of either. See the [packed example](profile.mjs).
+
+The first version accepts one **strictly convex**, explicitly closed
+straight wire (3–16 lines) at z=0 and at most one through hole. The
+[PlaneGCS limits](../planegcs/README.md#solve-a-sketch) apply. No guide,
+drag, arc or remaining freedom. Resolve solution coordinates and radius by
+ID, not storage order. Recompute the constraint residual (≤1e-7 mm) and
+rank. Every line must participate once in its authored direction; consecutive
+endpoint IDs, including the final closing endpoint, must match. Require
+edges at least 0.001 mm long and every nonincident vertex at least 0.001 mm
+left of every directed edge. This excludes retracing, contact and crossing.
+`clockwiseHole` explicitly selects the one full circle as the inner wire;
+the equivalent cylindrical subtraction does not edit the source. Require
+radius and clearance to every wall at least 0.001 mm.
+
+Use `(sketchStep, item ID)` for logical wall origins, never a face number.
+Require one start, one end and one matching wall per selected item. The
+caller keeps the checked selection and binding, not a persistent face map.
+Missing or duplicate selected items and invalid boundaries can produce
+located repair refusals. Unsupported shapes or inconsistent solve metadata
+refuse as `unsupported`; byte mismatch at the evaluator is `source-mismatch`.
+An invalid or ambiguous kernel result fails without partial geometry.
+Retain the previous good body separately. Never reuse it as a current solve.
+
+The test builds or reuses the [locked PlaneGCS solver](../planegcs/artifacts.sha256)
+and verifies it before running the packed worker. Total profile inputs are
+at most 168 KiB; the normal 1 GiB OCCT reservation, 256 KiB output cap and
+15 s deadline still apply. The solver runs separately with 32 MiB working
+memory and a 10 s deadline. A 40 × 24 mm outline loses a 6 × 6 mm triangular
+corner and a radius-3 hole. Changing only `length` to 48 moves its axis
+from (28, 12) to (36, 12). At 5 mm depth expect 4568.628331 and
+5528.628331 mm³. Read back each B-rep, checking named wall centroids,
+hole dimensions, eight faces, volume and bounds. Reject a tangent hole,
+obsolete receipt and mismatched solve, then retry. These are conformance
+cases, not runtime admission or general profile qualification.
+
 ## Reproduction and limits
 
 `bun run test:occt` emits an `occt-bracket` record for the **40 mm through
@@ -145,7 +218,7 @@ readback first. Other features are conformance cases, not blanket approval.
   time and the entire no-swap container's peak at measurement, including
   extraction and Chromium startup (1 GiB ceiling). This does not measure
   the native kernel's working set or bound arbitrary user designs.
-- `bun run test:occt` also hands the fifteen browser-produced binary solids to
+- `bun run test:occt` also hands the seventeen browser-produced binary solids to
   a separate native reader. Verify that each is a valid solid, recompute
   bounds and volume natively and compare to both analytic controls and
   browser values (absolute tolerances 0.001 mm and 0.001 mm³). Thread
