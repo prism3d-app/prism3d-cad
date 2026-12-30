@@ -56,6 +56,8 @@ function kernel(): SolidKernel & Disposable {
   return {
     makeBox: () => 1, makeCylinder: () => 2, makeLineEdge: () => 3, makeWire: () => 4,
     makeFace: () => 5, extrude: () => 6, translate: () => 7, cut: () => 8, importStep: () => 9,
+    revolve: () => 20, pipe: () => 21, loft: () => 22, draftPrism: () => 23,
+    threadGroove: () => 24, fillet: () => 25, chamfer: () => 26, shell: () => 27,
     fromBREPBinary: bytes => bytes[0]!, toBREPBinary: id => new Uint8Array([id]),
     getSubShapes: (_shape, type) => type === "solid" ? [10] : [11, 12, 13, 14, 15, 16],
     isValid: () => true, isSolid: () => true, getVolume: () => 19200,
@@ -68,6 +70,69 @@ const blob = new Blob([wasm]);
 function run(plan: Recipe, k = kernel(), sources = plan.inputs.map(() => blob)) {
   return runOcct({ id: "test", recipeSha256: pins.engine, recipe: plan, sources }, wasm, async () => k);
 }
+
+test("profile operations reject collapsed geometry and excessive thread turns", async () => {
+  expect(await run({ ...recipe, operation: "solid.unknown" })).toMatchObject({ reason: "unsupported" });
+  const cases = [
+    ["revolve", { innerMm: 2, outerMm: 4, heightMm: 8, angleDeg: 180 }],
+    ["sweep", { sideMm: 4, heightMm: 8 }],
+    ["loft", { sideMm: 4, endMm: 2, heightMm: 8 }],
+    ["taper", { sideMm: 10, heightMm: 5, angleDeg: 5 }],
+    ["thread", { radiusMm: 4, pitchMm: 1, heightMm: 4 }],
+    ["outline", { strokeMm: 1, heightMm: 2 }],
+  ] as const;
+  for (const [name, parameters] of cases) {
+    const plan = { ...recipe, operation: `solid.${name}`, parameters };
+    expect(occtAdapter(pins, () => { throw new Error(); }).requirements(plan)).not.toBeNull();
+    expect((await run(plan)).ok).toBe(true);
+  }
+  for (const [name, parameters] of [
+    ["revolve", { ...cases[0][1], angleDeg: 361 }],
+    ["revolve", { ...cases[0][1], innerMm: 4 }],
+    ["thread", { ...cases[4][1], heightMm: 7 }],
+    ["taper", { ...cases[3][1], angleDeg: 50 }],
+  ] as const) {
+    expect(await run({ ...recipe, operation: `solid.${name}`, parameters })).toMatchObject({ reason: "unsupported" });
+  }
+});
+
+test("box datums require a unique match, and impossible dimensions retain the requested location", async () => {
+  const k = kernel();
+  const edge = "stock/top-front";
+  const fillet = { ...holes, operation: "solid.fillet", parameters: { radiusMm: 2 },
+    inputs: [{ ...stock, references: [edge] }] };
+  const shell = { ...holes, operation: "solid.shell", parameters: { wallMm: 2 } };
+  expect((await run(shell, k)).ok).toBe(true);
+  expect(await run({ ...shell, parameters: { wallMm: 13 } }, k)).toMatchObject({ reason: "invalid-feature" });
+  expect(await run({ ...fillet, inputs: [selected] }, k)).toMatchObject({ reason: "missing-reference" });
+  const { getSubShapes, getBoundingBox } = k;
+  let edges: number[] = [];
+  k.getSubShapes = (shape, type) => type === "edge" ? edges : getSubShapes(shape, type);
+  k.getBoundingBox = shape => shape === 40 ? { ...getBoundingBox(15), ymax: 0 } : getBoundingBox(shape);
+  expect(await run(fillet, k)).toMatchObject({ reason: "missing-reference" });
+  edges = [40, 40];
+  expect(await run(fillet, k)).toMatchObject({ reason: "ambiguous-reference", reference: edge });
+  edges = [40];
+  expect(await run({ ...fillet, parameters: { radiusMm: 21 } }, k)).toMatchObject({ reason: "invalid-feature", reference: edge });
+  expect((await run(fillet, k)).ok).toBe(true);
+  expect((await run({ ...fillet, operation: "solid.chamfer", parameters: { distanceMm: 2 } }, k)).ok).toBe(true);
+});
+
+test("pattern spacing is bound to member IDs rather than output order", async () => {
+  const outputs = ["stock/1", "stock/0"].map(id => ({ ...port, id }));
+  const plan = { ...recipe, operation: "solid.pattern", inputs: [stock], outputs, parameters: { count: 2, pitchMm: 30 } };
+  const adapter = occtAdapter(pins, () => { throw new Error(); });
+  expect(adapter.requirements(plan)).not.toBeNull();
+  expect(adapter.requirements({ ...plan, outputs: [port, outputs[0]!] })).toBeNull();
+  const k = kernel();
+  k.translate = (_shape, x) => x;
+  const result = await run(plan, k);
+  if (!result.ok) throw new Error(result.reason);
+  for (const output of result.outputs) {
+    const bytes = new Uint8Array(await output.data.arrayBuffer());
+    expect(bytes[0]).toBe(output.id === "stock/1" ? 30 : 0);
+  }
+});
 
 test("reject invalid solid outputs without leaking a kernel or exposing a partial result", async () => {
   const k = kernel();
