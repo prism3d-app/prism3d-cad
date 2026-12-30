@@ -1,0 +1,4 @@
+/.delta/
+/target/
+node_modules/
+*.tgz

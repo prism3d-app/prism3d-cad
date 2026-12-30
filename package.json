@@ -1,0 +1,22 @@
+{
+  "name": "@prism3d/cad",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "bun@1.4.4",
+  "files": ["packages/qualification/pocket.ts", "NOTICE.md"],
+  "exports": {
+    "./qualification": "./packages/qualification/pocket.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "check": "bun run typecheck && bun test",
+    "test:browser": "node browser/run.mjs"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "playwright": "1.66.1",
+    "typescript": "7.1.2"
+  }
+}

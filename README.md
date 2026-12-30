@@ -1,2 +1,53 @@
-# prism3d-cad
-Prism CAD: headless modeling SDK for composing independently editable organic and parametric bodies, with geometry engine adapters and qualification tests.
+# Prism CAD
+
+Headless modeling tools for browser applications. The goal is to join a
+sculpted figure to a dimensioned mount, or keep them as detachable parts,
+without replacing either source. The caller owns the editable design.
+
+**Current scope:** one analytical reference and an offline browser consumer.
+There is no geometry engine, editor, approved extension or published package
+here yet. The [`private` flag](package.json) prevents accidental publication
+of this public source project.
+
+## Build and test
+
+Use Bun 1.4.4 and Node 24.22.1. No sibling repository, account, model
+provider or printer is needed.
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+bun run check
+bunx playwright install chromium
+bun run test:browser
+```
+
+The [browser test](browser/run.mjs) packs the project, builds a stand-alone
+consumer against the tarball, and runs it in an offline Chromium worker.
+It checks a known opening, an invalid request and a subsequent valid one.
+
+## Qualification reference
+
+For a regular polygon inscribed in a 6.2 mm circle, the largest centred
+round insert is smaller than 6 mm at 12 sides. At 64 sides it is about
+6.193 mm. Use this analytical check independently of any tessellator:
+
+```ts
+import { centredOpeningMm } from "@prism3d/cad/qualification";
+
+const diameter = centredOpeningMm(6.2, 64);
+```
+
+The entry point is TypeScript source for a TypeScript-aware bundler.
+It does not measure arbitrary meshes or predict physical printer tolerances.
+
+## Boundaries
+
+See [ARCH-0003](https://github.com/prism3d-app/prism3d-architecture/blob/main/docs/adr/0003-hybrid-cad.md),
+the [CAD initiative](https://github.com/prism3d-app/prism3d-architecture/issues/18)
+and [the SDK epic](https://github.com/prism3d-app/prism3d-cad/issues/1).
+Prism CAD owns evaluation contracts, adapters and independent qualification.
+The application owns edits, agent turns and saving. The host grants access;
+Extensions verifies packages. The SDK does not select an unrequested engine,
+open a project or upload a model.
+
+See [Contributing](CONTRIBUTING.md), [Apache-2.0](LICENSE) and [notices](NOTICE.md).
