@@ -26,16 +26,14 @@ async function exercise({ solid, mesh }) {
   const { baseSolid, compose } = await import("/occt.js");
   const { data } = await baseSolid(solid);
   const wasm = await (await fetch("/dist/occt-wasm.wasm")).arrayBuffer();
-  const kernel = await OcctKernel.init({ wasm });
   let tessellation;
-  try {
+  {
+    using kernel = await OcctKernel.init({ wasm });
     const shape = kernel.fromBREPBinary(new Uint8Array(await data.arrayBuffer()));
     if (!kernel.isValid(shape) || !kernel.isSolid(shape) || Math.abs(kernel.getVolume(shape) - 2400) > 1e-6) {
       throw Error("Unexpected plinth B-rep");
     }
     tessellation = kernel.tessellate(shape, { linearDeflection: 0.001, relative: false });
-  } finally {
-    kernel[Symbol.dispose]();
   }
   return compose(mesh, data, tessellation);
 }
