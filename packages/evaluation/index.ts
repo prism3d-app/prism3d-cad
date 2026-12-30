@@ -1,11 +1,11 @@
 import {
-  failures, identifier, negotiate, sha256, type Description, type Evaluated, type Failure,
+  failures, identifier, negotiate, sha256, type ConstraintConflict, type Description, type Evaluated, type Failure,
   type Job, type Output, type Recipe, type Reply, type Result,
 } from "./protocol";
 import { Retained } from "./retained";
 
 export { placePointMm } from "./protocol";
-export type { Description, Evaluated, Invocation, Job, Output, Pins, Placement, Port, Recipe,
+export type { ConstraintConflict, Description, Evaluated, Invocation, Job, Output, Pins, Placement, Port, Recipe,
   Refusal, Repair, Reply, Result, Signature, Source } from "./protocol";
 
 export interface Limits {
@@ -46,9 +46,34 @@ async function verifySources(recipe: Recipe, sources: readonly Blob[], signal: A
   return true;
 }
 
+function conflictIds(references: unknown, requested: readonly string[]) {
+  if (!Array.isArray(references)) return;
+  const count = references.length;
+  if (!count || count > 64) return;
+  const checked = new Set<string>();
+  for (let i = 0; i < count; i++) {
+    const id = references[i];
+    if (!requested.includes(id) || checked.has(id)) return;
+    checked.add(id);
+  }
+  return [...checked];
+}
+
+function conflict(recipe: Recipe, reply: ConstraintConflict): Result {
+  const invalid = { ok: false, reason: "invalid-result" } as const;
+  if (recipe.operation !== "sketch.solve" || recipe.version !== 1) return invalid;
+  const { inputId } = reply;
+  const source = recipe.inputs.find(input => input.id === inputId);
+  const references = source && conflictIds(reply.references, source.references);
+  if (!references) return invalid;
+  return { ok: false, reason: "constraint-conflict", inputId, references };
+}
+
 function refusal(recipe: Recipe, reply: Extract<Reply, { ok: false }>): Result {
   const { reason } = reply;
   switch (reason) {
+    case "constraint-conflict":
+      return conflict(recipe, reply);
     case "missing-reference":
     case "ambiguous-reference":
     case "split-reference": {

@@ -75,11 +75,16 @@ export type Repair = {
   readonly inputId: string;
   readonly reference: string;
 };
+export type ConstraintConflict = {
+  readonly reason: "constraint-conflict";
+  readonly inputId: string;
+  readonly references: readonly string[];
+};
 
 export type Reply = Invocation & (
   | { ok: true; outputs: readonly Output[] }
   | { ok: false; reason: Failure }
-  | ({ ok: false } & Repair)
+  | ({ ok: false } & (Repair | ConstraintConflict))
 );
 
 export type Refusal = Failure | "invalid-request" | "missing-input" | "source-mismatch" | "cancelled" | "timeout" | "stale" | "invalid-result";
@@ -91,7 +96,7 @@ export type Evaluated = Output & {
 };
 export type Result =
   | { ok: false; reason: Refusal }
-  | ({ ok: false } & Repair)
+  | ({ ok: false } & (Repair | ConstraintConflict))
   | { ok: true; provenance: Invocation & { recipe: Recipe; reusedFrom?: string }; outputs: readonly Evaluated[] };
 
 const name = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
