@@ -39,9 +39,7 @@ function solid(mesh: Mesh) {
   }
 }
 
-function anchor(plan: InterfacePlan): Seat | undefined {
-  const { anchor, minClearanceMm, maxDeviationMm } = plan;
-  if (![minClearanceMm, maxDeviationMm].every(x => Number.isFinite(x) && x >= 0 && x <= 1e6)) return;
+function anchor({ anchor }: InterfacePlan): Seat | undefined {
   if (anchor.kind === "pocket" && validOpening(anchor)) {
     const axis = anchor.inward.findIndex(x => x !== 0);
     const floor = anchor.mouth[axis]! + anchor.inward[axis]! * anchor.depthMm;
@@ -86,6 +84,8 @@ function measure(mesh: Mesh, seat: Seat, plan: InterfacePlan) {
 
 function checkedPlan(plan: InterfacePlan) {
   try {
+    const limits = [plan.minClearanceMm, plan.maxDeviationMm];
+    if (!limits.every(x => Number.isFinite(x) && x >= 0 && x <= 1e6)) return;
     const seat = anchor(plan);
     return seat && solid(plan.gauge) ? seat : undefined;
   } catch (error) {

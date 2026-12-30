@@ -148,6 +148,8 @@ test("refuse unsupported plans, missing anchors, invalid geometry and ambiguous 
   }
   expect(checkInterface(seat, box, { ...box, errorMm: 0.01 })).toEqual({ ok: false, reason: "surface" });
   expect(checkInterface(seat, box, { ...box, indices: [0, 1] })).toEqual({ ok: false, reason: "surface" });
+  const pointContact = createPrimitive({ kind: "octahedron", sizeMm: [6, 6, 6] });
+  expect(checkInterface(seat, box, pointContact)).toEqual({ ok: false, reason: "anchor" });
   for (const bad of [translate(gauge, [0, 0, 1]), translate(gauge, [0, 0, -1])]) {
     expect(checkInterface({ ...seat, gauge: bad }, box, box)).toEqual({ ok: false, reason: "clearance" });
   }
