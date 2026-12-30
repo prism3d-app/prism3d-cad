@@ -76,8 +76,9 @@ test("discover a data-only panel and evaluate edited recipes without executing g
     id, recipeSha256, ok: true,
     outputs: [{ ...recipe.outputs[0]!, data: new Blob([String(recipe.parameters["widthMm"])]) }],
   }));
-  const result = await evaluator.evaluate(JSON.stringify(edit.recipes[0]), []);
-  expect(result.ok && await result.outputs[0]!.data.text()).toBe("52");
+  const base = edit.recipes.find(recipe => recipe.outputs.some(port => port.id === "base"));
+  const result = await evaluator.evaluate(JSON.stringify(base), []);
+  expect(result.ok && await result.outputs.find(port => port.id === "base")?.data.text()).toBe("52");
 });
 
 test("closed declarations reject code, malformed controls, bad defaults, duplicate IDs and unknown bindings", async () => {
@@ -140,7 +141,7 @@ test("bind external inputs by occurrence, not source array position, and reject 
   }
   expect(count).toBe(0);
   const result = success(await client.preview(text, values, JSON.stringify(sources.toReversed())));
-  expect(result.recipes[0]!.inputs).toEqual(sources);
+  expect(result.recipes.map(recipe => recipe.inputs)).toEqual([sources, sources]);
 });
 
 test("reordered output edits preserve IDs, reject renamed, missing and undeclared results without changing adoption", async () => {

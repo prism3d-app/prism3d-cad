@@ -51,7 +51,7 @@ try {
     });
     assert.deepEqual(replies.openings.map(v => typeof v === "number" ? v.toFixed(4) : v), ["5.9887", "invalid", "6.1925"]);
     assert.deepEqual(replies.generated, {
-      refused: { ok: false, reason: "invalid-combination", fields: ["width", "wall"] }, output: "shelf", spanMm: 48,
+      refused: { ok: false, reason: "invalid-combination", fields: ["width", "wall"] }, spanMm: 48,
     });
     assert.deepEqual(replies.evaluation, {
       capability: "fixture.place", refused: "unsupported", calls: 1, disposed: 1, withdrawn: "withdrawn", id: "mount",

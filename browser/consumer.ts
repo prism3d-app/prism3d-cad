@@ -88,8 +88,10 @@ async function generate() {
   const refused = await client.preview(json, { width: 4, wall: 2 });
   const edit = await client.preview(json, { width: 52, wall: 2 });
   if (!edit.ok) throw Error(edit.reason);
-  const recipe = edit.recipes[0]!;
-  return { refused, output: recipe.outputs[0]!.id, spanMm: recipe.parameters["spanMm"] };
+  const shelf = edit.recipes.find(recipe => recipe.outputs.some(port => port.id === "shelf"));
+  if (!shelf) throw Error("Missing shelf");
+  const { spanMm } = shelf.parameters;
+  return { refused, spanMm };
 }
 
 self.onmessage = async ({ data }: MessageEvent<number | "evaluate" | "generate">) => {

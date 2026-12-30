@@ -59,7 +59,7 @@ function available({ pin, pins }: Pick<Job, "pin" | "pins">, current: Selection)
     && pin.packageSha256 === current.pin.packageSha256 && pin.buildSha256 === current.pin.buildSha256;
 }
 
-function confirm(result: Preview, current: Current): Preview {
+function checkSelection(result: Preview, current: Current): Preview {
   if (!result.ok) return result;
   const latest = current();
   if (!latest || !available(result.provenance, latest)) return { ok: false, reason: "unavailable" };
@@ -133,7 +133,7 @@ export class Generator {
       const work = this.#run(json, values, sourcesJson, signal);
       const result = await Promise.race([work, stopped]);
       if (signal.aborted) return { ok: false, reason: signal.reason };
-      return confirm(result, this.#current);
+      return checkSelection(result, this.#current);
     } catch {
       return { ok: false, reason: signal.aborted ? signal.reason : "failed" };
     } finally {
