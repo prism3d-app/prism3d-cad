@@ -1,23 +1,24 @@
 # Solidcore native and browser reference
 
 This fixed [#52](https://github.com/prism3d-app/prism3d-cad/issues/52)
-comparison uses the kernel directly. It does not import OpenCascade, its
-measurements, app code, models or browser bindings. It is **not** an SDK
-adapter, a qualified engine or approval for distribution.
+comparison uses the kernel directly. A separate [packed adapter](#packed-adapter)
+exercises the same kernel. Neither uses OpenCascade, its measurements, app
+code, models or browser bindings. Neither authorizes distribution or use.
 
-From a clean checkout with Bun 1.4.4, `curl`, GNU tar with xz, and Linux
+From a clean checkout with Bun 1.4.4, Node 24.22.1, `curl`, GNU tar with xz, and Linux
 ARM64 Docker with cgroup v2:
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
 bun test engines/solidcore --coverage
+bun test packages/evaluation/__tests__/solidcore.test.ts
 bun run test:solidcore
 ```
 
 The unit tests exercise the comparator on a fixed native record, including
 a shifted bore with unchanged volume. Only the last command builds and
 executes real solids. It checks the native record byte-for-byte, then
-runs the WASM in a fresh offline Chromium worker.
+runs the WASM in a fresh offline Chromium worker and exercises the adapter.
 
 ## Geometry
 
@@ -51,6 +52,48 @@ cylinder radius, centre and trimmed height. Check the axis components to
 not persistent feature identities, proof of STEP interchange, or an
 accuracy promise for other inputs.
 
+## Packed adapter
+
+Use `bindAdapter(solidcoreAdapter(pins, createWorker), limits, grant.signal)`
+with `solidcoreAdapter` from `@prism3d/cad/solidcore`. The host supplies the
+verified worker and compiled bridge bytes. In that disposable worker,
+`runSolidcore(request, wasm, open)` checks the engine digest before calling
+the trusted host's `open`. The [test worker](adapter-worker.mjs) accepts a
+local file, refuses module imports and signals readiness for the cancellation
+test. It is not an extension loader or a selectable engine.
+
+Both [protocol 1](../../docs/evaluation.md) operations use caller IDs and
+design mm. The representation `solid.solidcore.binary.v1` is the pinned
+kernel's binary B-rep, **not** an OCCT file, a mesh or a durable feature
+map. The ABI is specific to this bridge. Use identical pins for readback.
+
+- `solid.bracket` v1: no inputs, one named output. Use the same `lengthMm`,
+  `widthMm`, `heightMm`, `thicknessMm`, `centerXMm`, `centerYMm`, `radiusMm`
+  and `depthMm` as [OpenCascade](../occt/README.md#packed-solid-adapter).
+  Full foot thickness cuts through; otherwise retain a blind floor.
+- `solid.holes` v1: one rectangular stock at the design origin, one output
+  retaining the stock ID. Specify the same centre, radius and depth, with
+  `count: 1`, `pitchMm: 0`. Select `stock/top` only. Missing or multiple top
+  planes produce located `missing-reference` or `ambiguous-reference`;
+  do not choose by traversal order. A crossing or tangent hole yields
+  `invalid-feature`. Other stock shapes, patterns and STEP are unsupported.
+
+Lengths are 0.01–1000 mm with 0.001 mm minimum clearance to sides, upright
+and blind floor. Admission requires 1 GiB working memory, at most 256 KiB
+per body and tolerance at least 0.001 mm. The packed test allows 15 s per
+call. A kernel error, unexpected topology, invalid binary or failed
+round-trip check refuses without partial output. Never reuse a trapped
+instance. The Rust reader refreshes derived caches from restored use links
+before checking integrity. Recheck the complete vertex set, shell count,
+volume and analytic cylinder after reading the actual bytes in a fresh kernel.
+
+`bridge.rs` also builds the native control. The [packed consumer](exercise.mjs)
+must reproduce those binary files byte-for-byte, including both blind
+pockets. It keeps the original bracket and stock across edits, refuses a
+channel splitting the upper surface, cancels a ready worker, refuses a
+small budget and retries. This is conformance for the fixtures, not a
+general accuracy claim or permission to enable the provider.
+
 ## Reproduction and limits
 
 `build.sh` uses a fresh directory under `target/`. The ARM64 Rust 1.100.1
@@ -61,10 +104,12 @@ build uses `--frozen` with no patches or shared build caches. Build just
 `solidcore-kernel` and dependencies, unoptimized and stripped, not the
 upstream test corpus. Allow 3 CPUs and 12 GiB without swap for at most
 15 minutes of compilation; serialize WASM code generation. Check both
-artifact hashes before running either. Limit native execution to 20 s.
+native executables and both WASM hashes before running any. Limit each
+native execution to 20 s.
 
 The browser test uses a pinned Playwright image with 2 CPUs and 1 GiB
-without swap, a 30 s worker deadline and a 60 s process deadline. The
+without swap, a 30 s probe worker deadline and process deadlines of 60 s
+for the probe and 90 s for the adapter. Each
 import-free WASM module has an 8 MiB stack and a 64 MiB linear memory
 ceiling. The worker returns a single bounded measurement record and is
 terminated, never reused. Report the browser version, elapsed time, linear

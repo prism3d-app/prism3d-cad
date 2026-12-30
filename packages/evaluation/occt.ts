@@ -1,14 +1,11 @@
 import type { Adapter } from "./adapter";
-import { sha256, type Job, type Pins, type Recipe, type Reply, type Signature } from "./protocol";
+import { sha256, type Pins, type Recipe, type Reply, type Signature } from "./protocol";
 import { buildSolid, type SolidKernel } from "./solid";
+import { bodyLimit, bore, solidSession, xyz, type SolidRequest } from "./solid-worker";
 
-export type { SolidKernel };
-export type SolidRequest = Omit<Job, "signal">;
+export type { SolidKernel, SolidRequest };
 export const brepFormat = "solid.occt.binary.v4";
 export const stepFormat = "solid.step";
-const bodyLimit = 256 * 1024;
-const xyz = ["lengthMm", "widthMm", "heightMm"];
-const bore = ["centerXMm", "centerYMm", "radiusMm", "depthMm"];
 
 function operation(name: string, inputs: string[], parameters: string[], outputs = [brepFormat]) {
   return { signature: { operation: `solid.${name}`, version: 1, inputs, outputs }, parameters };
@@ -59,19 +56,7 @@ export function occtAdapter(pins: Pins, createWorker: () => Worker): Adapter {
       if (recipe.inputs.some(input => input.bytes > bodyLimit)) return "limit";
       return { workingBytes: 1024 ** 3, outputBytes: bodyLimit * recipe.outputs.length, errorMm: 0.001 };
     },
-    open() {
-      const worker = createWorker();
-      return {
-        run({ id, recipeSha256, recipe, sources }) {
-          return new Promise<Reply>((resolve, reject) => {
-            worker.onmessage = event => resolve(event.data);
-            worker.onerror = worker.onmessageerror = () => reject(new Error("OCCT worker failed"));
-            worker.postMessage({ id, recipeSha256, recipe, sources } satisfies SolidRequest);
-          });
-        },
-        dispose() { worker.terminate(); },
-      };
-    },
+    open: () => solidSession(createWorker()),
   };
 }
 

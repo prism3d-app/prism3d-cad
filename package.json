@@ -32,6 +32,7 @@
     "./planegcs": "./packages/evaluation/planegcs.ts",
     "./manifold": "./packages/evaluation/manifold.ts",
     "./occt": "./packages/evaluation/occt.ts",
+    "./solidcore": "./packages/evaluation/solidcore.ts",
     "./polygon": "./packages/polygon/index.ts",
     "./protection": "./packages/protection/index.ts",
     "./sculpt": "./packages/sculpt/index.ts",
