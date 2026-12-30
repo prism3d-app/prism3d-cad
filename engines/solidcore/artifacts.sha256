@@ -1,1 +1,2 @@
-# Pending first ARM64 build; reject both binaries before execution.
+c6ca193e2a7eb8c07b1bee0c1d004bbe693f011a25f8a720599e0c64ca5ddc04  native
+c1638bfdb35a2ac25b95a822cff03ed2f822cee3b157eef09564064c3a4f7d3c  probe.wasm
