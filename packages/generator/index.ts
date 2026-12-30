@@ -2,7 +2,7 @@ import {
   hash, sameBuild, sha256, signature, supports, validPins, type Description, type Pins, type Recipe,
 } from "../evaluation/protocol";
 import { parse, type Declaration, type Values } from "./declaration";
-import { checkValues, complete, prepare, readReply, substitute, type InvalidFields } from "./expansion";
+import { checkValues, complete, prepare, readReply, resolveInputs, substitute, type InvalidFields } from "./expansion";
 
 export { discover } from "./declaration";
 export type { Declaration, Dependency, Discovery, Parameter, Step, Values } from "./declaration";
@@ -59,6 +59,32 @@ function available({ pin, pins }: Pick<Job, "pin" | "pins">, current: Selection)
     && pin.packageSha256 === current.pin.packageSha256 && pin.buildSha256 === current.pin.buildSha256;
 }
 
+function confirm(result: Preview, current: Current): Preview {
+  if (!result.ok) return result;
+  const latest = current();
+  if (!latest || !available(result.provenance, latest)) return { ok: false, reason: "unavailable" };
+  if (!result.recipes.every(r => supports(latest.provider.operations, signature(r)))) {
+    return { ok: false, reason: "unsupported" };
+  }
+  return result;
+}
+
+function validate(json: string, edits: Values, sources: string, maxSteps: number, current: Current) {
+  const command = parse(json);
+  if ("ok" in command) return command;
+  if (command.dependencies.length > maxSteps) return { ok: false, reason: "limit" } as const;
+  const checked = checkValues(command, edits);
+  if (!checked.ok) return checked;
+  const inputs = resolveInputs(command, sources);
+  if (typeof inputs === "string") return { ok: false, reason: inputs } as const;
+  const selected = current();
+  if (!selected) return { ok: false, reason: "unavailable" } as const;
+  if (selected.pin.command !== command.command || selected.pin.version !== command.version) {
+    return { ok: false, reason: "unsupported" } as const;
+  }
+  return { ok: true, command, inputs, values: checked.values, selected } as const;
+}
+
 async function identify(selected: Selection, json: string, values: Values, sources: string) {
   // Snapshot only public identity fields. A host binding may carry private state.
   const { command, version, declarationSha256, packageSha256, buildSha256 } = selected.pin;
@@ -107,14 +133,7 @@ export class Generator {
       const work = this.#run(json, values, sourcesJson, signal);
       const result = await Promise.race([work, stopped]);
       if (signal.aborted) return { ok: false, reason: signal.reason };
-      if (result.ok) {
-        const latest = this.#current();
-        if (!latest || !available(result.provenance, latest)) return { ok: false, reason: "unavailable" };
-        if (!result.recipes.every(r => supports(latest.provider.operations, signature(r)))) {
-          return { ok: false, reason: "unsupported" };
-        }
-      }
-      return result;
+      return confirm(result, this.#current);
     } catch {
       return { ok: false, reason: signal.aborted ? signal.reason : "failed" };
     } finally {
@@ -124,31 +143,25 @@ export class Generator {
   }
 
   async #run(json: string, edits: Values, sources: string, signal: AbortSignal): Promise<Preview> {
-    const command = parse(json);
-    if ("ok" in command) return command;
-    if (command.dependencies.length > this.#limits.maxSteps) return { ok: false, reason: "limit" };
-    const checked = checkValues(command, edits);
-    if (typeof checked === "string") return { ok: false, reason: checked };
+    const checked = validate(json, edits, sources, this.#limits.maxSteps, this.#current);
     if (!checked.ok) return checked;
-    const selected = this.#current();
-    if (!selected) return { ok: false, reason: "unavailable" };
-    if (selected.pin.command !== command.command || selected.pin.version !== command.version) {
-      return { ok: false, reason: "unsupported" };
-    }
-    if (sources.length > 65536) return { ok: false, reason: "limit" };
-    const provenance = await identify(selected, json, checked.values, sources);
+    const { command, inputs, values, selected } = checked;
+    const provenance = await identify(selected, json, values, sources);
     signal.throwIfAborted();
     const current = this.#current();
     if (!provenance || !current || !available(provenance, current)) return { ok: false, reason: "unavailable" };
-    const budget = this.#limits.maxOutputBytes;
-    const plan = prepare(command, sources, current.provider, budget);
+    const plan = prepare(command, inputs, current.provider, this.#limits.maxOutputBytes);
     if (typeof plan === "string") return { ok: false, reason: plan };
+    return this.#expand(command, plan, provenance, signal);
+  }
+
+  async #expand(command: Declaration, plan: Recipe[], provenance: Omit<Job, "signal">, signal: AbortSignal): Promise<Preview> {
     const result = command.expansion === "executor"
       ? await this.#dispatch(command, provenance, signal)
-      : substitute(command.expansion, checked.values);
+      : substitute(command.expansion, provenance.values);
     if (typeof result === "string") return { ok: false, reason: result };
     if ("ok" in result) return result;
-    const recipes = complete(plan, result, budget);
+    const recipes = complete(plan, result, this.#limits.maxOutputBytes);
     return recipes === "limit" ? { ok: false, reason: recipes } : { ok: true, provenance, recipes };
   }
 

@@ -1,5 +1,5 @@
 import {
-  fields, identifier, output, ports, positive, positiveInteger, sha256, type Port,
+  fields, identifier, output, ports, positive, positiveInteger, record, sha256, type Port,
 } from "../evaluation/protocol";
 
 /** Lengths in mm, angles in degrees. Count bounds are nonnegative safe integers. */
@@ -54,14 +54,17 @@ function numeric(kind: unknown, n: unknown): n is number {
     && (kind !== "count" || (Number.isSafeInteger(n) && n >= 0));
 }
 
-function parameter(value: unknown): boolean {
+function numericParameter({ kind, min, max, default: initial }: Record<string, unknown>): boolean {
+  return typeof kind === "string" && ["length", "angle", "count", "real"].includes(kind)
+    && numeric(kind, min) && numeric(kind, max) && numeric(kind, initial) && min <= initial && initial <= max;
+}
+
+function parameter(value: unknown): value is Parameter {
   if (fields(value, ["id", "kind", "default"])) {
     return identifier(value["id"]) && value["kind"] === "toggle" && typeof value["default"] === "boolean";
   }
   if (!fields(value, ["id", "kind", "min", "max", "default"])) return false;
-  const { id, kind, min, max, default: initial } = value;
-  return identifier(id) && (kind === "length" || kind === "angle" || kind === "count" || kind === "real")
-    && numeric(kind, min) && numeric(kind, max) && numeric(kind, initial) && min <= initial && initial <= max;
+  return identifier(value["id"]) && numericParameter(value);
 }
 
 export function validValue(field: Parameter, value: unknown): value is number | boolean {
@@ -75,20 +78,24 @@ function dependency(value: unknown): value is Dependency {
     && ports(value["inputs"], output, 0) && output(value["output"]);
 }
 
-function dependencies(value: unknown): value is Dependency[] {
-  if (!Array.isArray(value) || !value.length || value.length > 64 || !value.every(dependency)) return false;
+function consistentInputs(plan: Dependency[]): boolean {
   const inputs = new Map<string, string>();
-  for (const step of value) {
+  for (const step of plan) {
     for (const { id, representation } of step.inputs) {
       if (inputs.has(id) && inputs.get(id) !== representation) return false;
       inputs.set(id, representation);
     }
   }
-  return inputs.size <= 64 && new Set(value.map(step => step.output.id)).size === value.length;
+  return inputs.size <= 64;
+}
+
+function dependencies(value: unknown): value is Dependency[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= 64 && value.every(dependency)
+    && consistentInputs(value) && new Set(value.map(step => step.output.id)).size === value.length;
 }
 
 function validMap(value: unknown, controls?: readonly Parameter[]): boolean {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  if (!record(value)) return false;
   return Object.entries(value).every(([key, binding]) => identifier(key) && (
     Number.isFinite(binding) || (controls && fields(binding, ["parameter"])
       && controls.some(p => p.id === binding["parameter"]))
@@ -109,7 +116,7 @@ function declaration(value: unknown): value is Declaration {
   if (!fields(value, ["protocol", "command", "version", "parameters", "dependencies", "expansion"])) return false;
   const { command, version, parameters, dependencies: plan, expansion } = value;
   if (!identifier(command) || !positiveInteger(version) || !ports(parameters, parameter, 0) || !dependencies(plan)) return false;
-  return expansion === "executor" || steps(expansion, plan, parameters as Parameter[]);
+  return expansion === "executor" || steps(expansion, plan, parameters);
 }
 
 export function parse(json: string): Declaration | Extract<Discovery, { ok: false }> {
