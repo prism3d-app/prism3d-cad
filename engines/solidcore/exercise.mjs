@@ -10,6 +10,15 @@ async function digest(blob) {
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+async function evaluate(receiver, recipe, sources) {
+  const start = performance.now();
+  const result = await receiver.evaluate(JSON.stringify(recipe), sources);
+  if (!result.ok) return result;
+  const [body] = result.outputs;
+  if (body.id !== recipe.outputs[0].id || body.units !== "mm" || body.space !== "design") throw new Error("Lost body");
+  return { data: body.data, bytes: body.bytes, sha256: body.sha256, elapsedMs: performance.now() - start };
+}
+
 function caller(pins, engine) {
   const grant = new AbortController();
   let interrupt = false;
@@ -37,12 +46,7 @@ function caller(pins, engine) {
     };
     interrupt = mode === "cancel";
     const receiver = mode === "limit" ? small : client;
-    const start = performance.now();
-    const result = await receiver.evaluate(JSON.stringify(recipe), source ? [source] : []);
-    if (!result.ok) return result;
-    const [body] = result.outputs;
-    if (body.id !== output.id || body.units !== "mm" || body.space !== "design") throw new Error("Lost body");
-    return { data: body.data, bytes: body.bytes, sha256: body.sha256, elapsedMs: performance.now() - start };
+    return evaluate(receiver, recipe, source ? [source] : []);
   };
 }
 

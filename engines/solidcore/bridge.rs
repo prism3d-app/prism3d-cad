@@ -178,23 +178,21 @@ enum Refusal {
     Invalid = 4,
 }
 
-fn stock_cut(bytes: Vec<u8>, bore: [f64; 4]) -> Result<std::result::Result<Vec<u8>, Refusal>> {
-    let k = &mut Kernel::default();
-    let mut body = decode(k, bytes)?;
-    let volume = check_solid(k, &mut body)?;
-    let vertices = p1::vertices(&body, None)?;
+fn stock_bounds(body: &Brep) -> Result<[f64; 3]> {
     let mut size = [0.0_f64; 3];
-    for v in &vertices {
-        let p = vertex::point(&body, *v)?;
+    for v in p1::vertices(body, None)? {
+        let p = vertex::point(body, v)?;
         for (extent, component) in size.iter_mut().zip([p.x, p.y, p.z]) {
             *extent = extent.max(component);
         }
     }
-    let [length, width, top] = size;
-    let faces = p1::faces(&body, None)?;
+    Ok(size)
+}
+
+fn boundary_planes(body: &Brep, size: [f64; 3]) -> Result<[usize; 6]> {
     let mut sides = [0; 6];
-    for f in &faces {
-        let Some(SurfaceKind::Plane(plane)) = face::surface(&body, *f)?.map(|s| s.kind()) else {
+    for f in p1::faces(body, None)? {
+        let Some(SurfaceKind::Plane(plane)) = face::surface(body, f)?.map(|s| s.kind()) else {
             continue;
         };
         let p = plane.position().origin();
@@ -206,6 +204,23 @@ fn stock_cut(bytes: Vec<u8>, bore: [f64; 4]) -> Result<std::result::Result<Vec<u
             }
         }
     }
+    Ok(sides)
+}
+
+fn fits(size: [f64; 3], bore: [f64; 4]) -> bool {
+    let [length, width, top] = size;
+    let [x, y, radius, depth] = bore;
+    x.min(length - x).min(y).min(width - y) - radius >= 0.001
+        && (depth == top || top - depth >= 0.001)
+}
+
+fn stock_cut(bytes: Vec<u8>, bore: [f64; 4]) -> Result<std::result::Result<Vec<u8>, Refusal>> {
+    let k = &mut Kernel::default();
+    let mut body = decode(k, bytes)?;
+    let volume = check_solid(k, &mut body)?;
+    let size = stock_bounds(&body)?;
+    let [length, width, top] = size;
+    let sides = boundary_planes(&body, size)?;
     match sides[5] {
         0 => return Ok(Err(Refusal::Missing)),
         1 => (),
@@ -213,17 +228,14 @@ fn stock_cut(bytes: Vec<u8>, bore: [f64; 4]) -> Result<std::result::Result<Vec<u
     }
     let expected = length * width * top;
     if sides != [1; 6]
-        || faces.len() != 6
-        || vertices.len() != 8
+        || p1::faces(&body, None)?.len() != 6
+        || p1::vertices(&body, None)?.len() != 8
         || !size.iter().all(|s| (0.01..=1000.).contains(s))
         || !((volume - expected).abs() <= expected * 1e-10)
     {
         return Ok(Err(Refusal::Unsupported));
     }
-    let [x, y, radius, depth] = bore;
-    if x.min(length - x).min(y).min(width - y) - radius < 0.001
-        || (depth != top && top - depth < 0.001)
-    {
+    if !fits(size, bore) {
         return Ok(Err(Refusal::Invalid));
     }
     drill(k, body, Cut { size, top, bore }).map(Ok)
