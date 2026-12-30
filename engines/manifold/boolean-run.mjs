@@ -53,6 +53,7 @@ async function consumer(browser) {
 async function evaluate(page, test) {
   const example = {
     operation: test.operation,
+    stockId: test.stockId,
     part: new Uint8Array(test.part),
     tool: new Uint8Array(test.local?.bytes ?? test.tool),
     placement: test.local?.placement ?? { space: "design", units: "mm" },
@@ -66,13 +67,35 @@ async function evaluate(page, test) {
   return result;
 }
 
-function inspect(bytes, test) {
+function closedBody(bytes) {
   const { points, indices } = readMesh(bytes, 262144);
   assert.equal(checkTopology(points.length, indices), 2);
   let volumeMm3 = 0;
   for (let i = 0; i < indices.length; i += 3) {
     volumeMm3 += signedVolume(points[indices[i]], points[indices[i + 1]], points[indices[i + 2]]);
   }
+  return { points, volumeMm3 };
+}
+
+// A separate consumer check, not a change to the locked native reference.
+async function recess(page) {
+  await page.route("https://boolean.invalid/organizer.js", route => route.fulfill({
+    contentType: "text/javascript", body: asset("organizer.js"),
+  }));
+  const { stocks, tool } = await page.evaluate(async () => (await import("/organizer.js")).organize());
+  assert.equal(stocks.length, 2);
+  for (const stock of stocks) {
+    assert.equal(stock.id, "bin");
+    const result = await evaluate(page, { operation: "difference", stockId: stock.id, part: stock.bytes, tool });
+    const { volumeMm3 } = closedBody(Buffer.from(result.bytes));
+    // Regular octagon of circumradius 5 mm cut 1.5 mm into the floor.
+    const removed = stock.volumeMm3 - volumeMm3;
+    assert.ok(Math.abs(removed - 75 * Math.SQRT2) < 0.001, `Recess volume: ${removed}`);
+  }
+}
+
+function inspect(bytes, test) {
+  const { points, volumeMm3 } = closedBody(bytes);
   const axes = [0, 1, 2].map(axis => points.map(p => p[axis]));
   const bounds = [...axes.map(a => Math.min(...a)), ...axes.map(a => Math.max(...a))];
   const boundsErrorMm = Math.max(...bounds.map((value, i) => Math.abs(value - test.bounds[i])));
@@ -127,6 +150,7 @@ try {
     console.log(control.operation, refusal.reason);
   }
   result = await evaluate(page, test);
+  if (test.operation === "difference") await recess(page);
 } finally {
   await browser.close();
 }

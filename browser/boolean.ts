@@ -15,6 +15,7 @@ async function source(id: string, blob: Blob, placement: Placement): Promise<Sou
 
 interface Example {
   operation: string;
+  stockId?: string;
   part: Uint8Array<ArrayBuffer>;
   tool: Uint8Array<ArrayBuffer>;
   placement: Placement;
@@ -38,10 +39,10 @@ function recovery(refused: Result, interrupted: Result, retry: Result) {
   };
 }
 
-export async function exercise(pins: Pins, { operation, part, tool, placement }: Example) {
+export async function exercise(pins: Pins, { operation, part, tool, placement, stockId = "stock" }: Example) {
   const stock = new Blob([part]);
   const cutter = new Blob([tool]);
-  const stockInput = await source("stock", stock, { space: "design", units: "mm" });
+  const stockInput = await source(stockId, stock, { space: "design", units: "mm" });
   const cutterInput = await source("tool", cutter, placement);
   const recipe: Recipe = {
     protocol: 1, version: 1, pins, operation: `mesh.${operation}`, parameters: {}, toleranceMm: 0.001,
@@ -57,7 +58,7 @@ export async function exercise(pins: Pins, { operation, part, tool, placement }:
   const json = JSON.stringify(recipe);
   const evaluate = () => client.evaluate(json, [stock, cutter]);
   const tooLarge = new Blob([new Uint8Array(65537)]);
-  const oversized = await source("stock", tooLarge, { space: "design", units: "mm" });
+  const oversized = await source(stockId, tooLarge, { space: "design", units: "mm" });
   const oversizedRecipe = JSON.stringify({ ...recipe, inputs: [oversized, cutterInput] });
   const refused = await client.evaluate(oversizedRecipe, [tooLarge, cutter]);
   cancelOnLoad = true;
