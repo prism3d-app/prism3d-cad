@@ -28,7 +28,8 @@ jobs:
         run: |
           # Missing base history requires the full comparison.
           if ! git diff --quiet "$BASE" HEAD -- engines/solidcore .github/workflows/solidcore.yml bun.lock \
-            packages/evaluation/solidcore.ts packages/evaluation/solid-worker.ts browser/solidcore.ts; then
+            packages/evaluation/solidcore.ts packages/evaluation/solid-worker.ts browser/solidcore.ts \
+            browser/precision.mjs packages/qualification/evidence.ts; then
             echo 'rebuild=true' >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

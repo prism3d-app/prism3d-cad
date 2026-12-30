@@ -6,13 +6,14 @@ mkdir -p target
 work=$(mktemp -d "$PWD/target/occt-browser.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/features"
-node --input-type=module -e 'import { packConsumer } from "./browser/pack.mjs"; packConsumer(["occt.ts"], process.argv[1])' "$work"
+node --input-type=module -e 'import { packConsumer } from "./browser/pack.mjs"; packConsumer(["occt.ts", "precision.mjs"], process.argv[1])' "$work"
 curl -fsSL --retry 3 --proto '=https' https://registry.npmjs.org/occt-wasm/-/occt-wasm-5.29.0.tgz \
     -o "$work/occt-wasm.tgz"
 docker run --rm --init --platform linux/arm64 --network none --memory=1g --memory-swap=1g --shm-size=256m \
     --mount "type=bind,src=$PWD/node_modules,dst=/suite/node_modules,readonly" \
     --mount "type=bind,src=$PWD/engines/occt,dst=/suite/test,readonly" \
     --mount "type=bind,src=$work/occt.js,dst=/suite/occt.js,readonly" \
+    --mount "type=bind,src=$work/precision.js,dst=/suite/precision.js,readonly" \
     --mount "type=bind,src=$work/occt-wasm.tgz,dst=/suite/occt-wasm.tgz,readonly" \
     --mount "type=bind,src=$work/features,dst=/features" \
     -w /suite "$image" sh -ec '

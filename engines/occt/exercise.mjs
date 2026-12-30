@@ -1,45 +1,13 @@
 import { bindAdapter, brepFormat, fitMount, occtAdapter, stepFormat } from "./occt.js";
 import { OcctKernel } from "./dist/index.js";
+import { bore, digest as hash, edited, initial, moved, pocket, precisionCaller } from "./precision.js";
 
-const limits = { maxInputBytes: 524288, maxOutputBytes: 3 * 262144, maxWorkingBytes: 1024 ** 3, timeoutMs: 15000 };
 const box = { lengthMm: 40, widthMm: 24, heightMm: 20 };
-const bore = { centerXMm: 28, centerYMm: 12, radiusMm: 3, depthMm: 4 };
-
-async function hash(blob) {
-  const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
-  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
-}
 
 async function input(id, data, references = [], representation = brepFormat) {
   return {
     id, representation, references, bytes: data.size, sha256: await hash(data),
     space: "design", units: "mm", data,
-  };
-}
-
-function caller(pins) {
-  const grant = new AbortController();
-  let interrupt = false;
-  const adapter = occtAdapter(pins, () => {
-    const worker = new Worker("/adapter-worker.mjs", { type: "module" });
-    worker.addEventListener("message", event => {
-      if (event.data !== "ready") return;
-      event.stopImmediatePropagation();
-      if (interrupt) client.cancel();
-    });
-    return worker;
-  });
-  const client = bindAdapter(adapter, limits, grant.signal);
-  const small = bindAdapter(adapter, { ...limits, maxWorkingBytes: 1024 }, grant.signal);
-  return async (operation, parameters, sources = [], names = ["stock"], mode = "run") => {
-    const recipe = {
-      protocol: 1, version: 1, operation: `solid.${operation}`, pins, parameters, toleranceMm: 0.001,
-      inputs: sources.map(({ data, ...source }) => source),
-      outputs: names.map(id => ({ id, representation: brepFormat })),
-    };
-    interrupt = mode === "cancel";
-    const receiver = mode === "limit" ? small : client;
-    return receiver.evaluate(JSON.stringify(recipe), sources.map(s => s.data));
   };
 }
 
@@ -67,8 +35,6 @@ async function inspect(k, blob) {
 }
 
 async function bracketCases(k, call) {
-  const initial = { ...box, ...bore, thicknessMm: 4 };
-  const edited = { ...initial, lengthMm: 48, centerXMm: 36, radiusMm: 4 };
   const refused = await call("bracket", initial, [], ["bracket"], "limit");
   const stopped = await call("bracket", initial, [], ["bracket"], "cancel");
   const bracket = async p => output(await call("bracket", p, [], ["bracket"]), "bracket");
@@ -127,8 +93,12 @@ async function editStock(k, call) {
   const invalid = await call("holes", { ...pattern, depthMm: 21 }, [target]);
   const missing = await call("holes", pattern, [{ ...target, references: ["lost/edge"] }]);
   const drilled = output(await call("holes", pattern, [target]));
+  const pockets = [];
+  for (const params of [pocket, moved]) {
+    pockets.push(await inspect(k, output(await call("holes", params, [target]))));
+  }
   return {
-    mounts: await replaceMount(k, call, target),
+    pockets, mounts: await replaceMount(k, call, target),
     invalid, missing, drilled: await inspect(k, drilled), imported: await inspect(k, stock),
     preserved: await hash(stock) === target.sha256 && await hash(step) === source.sha256,
   };
@@ -189,7 +159,7 @@ async function featureCases(k, call) {
 export async function exercise(pins) {
   const wasm = await (await fetch("/dist/occt-wasm.wasm")).arrayBuffer();
   using kernel = await OcctKernel.init({ wasm });
-  const call = caller(pins);
+  const call = precisionCaller({ bindAdapter, brepFormat, factory: occtAdapter, pins });
   const brackets = await bracketCases(kernel, call);
   const edits = await editStock(kernel, call);
   const pair = await pairCases(kernel, call);

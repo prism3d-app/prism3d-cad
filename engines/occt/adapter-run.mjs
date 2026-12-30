@@ -43,6 +43,13 @@ function compare({ brackets, edits, pair }) {
   check(edits.imported, 19200, bounds);
   check(edits.drilled, 19200 - 3 * Math.PI * 9 * 4, bounds);
   assert.deepEqual(edits.drilled.bores, [10, 20, 30].map(x => ({ x, y: 12, radius: 3, depth: 4 })));
+  assert.equal(edits.pockets.length, 2);
+  for (const [i, shape] of edits.pockets.entries()) {
+    const hole = { x: 28 - 4 * i, y: 12, radius: 3 + i, depth: 4 - 2 * i };
+    check(shape, 19200 - Math.PI * hole.radius ** 2 * hole.depth, bounds);
+    assert.equal(shape.faces, 8);
+    assert.deepEqual(shape.bores, [hole]);
+  }
   assert.equal(edits.mounts.length, 2);
   for (const [i, mount] of edits.mounts.entries()) {
     check(mount, 19200 - 2 * Math.PI * 4 * 4, bounds);
@@ -68,7 +75,7 @@ try {
     "occt-wasm.js", "occt-wasm.wasm"]) {
     await page.route(`${origin}/dist/${name}`, route => route.fulfill({ path: `package/dist/${name}` }));
   }
-  for (const [name, body] of [["occt.js", adapter], ["adapter-worker.mjs", worker],
+  for (const [name, body] of [["occt.js", adapter], ["adapter-worker.mjs", worker], ["precision.js", readFileSync("precision.js")],
     ["exercise.mjs", readFileSync("test/exercise.mjs")]]) {
     await page.route(`${origin}/${name}`, route => route.fulfill({ contentType: "text/javascript", body }));
   }
