@@ -36,7 +36,9 @@ async function manufacturing() {
   };
   const refused = await validateManufacturing({ ...plan, surfaceToleranceMm: 0.001 }, [result]);
   const report = await validateManufacturing(plan, [result]);
-  return { refused: !refused.ok && refused.reason, volume: report.ok && report.parts[0]!.volumeMm3 };
+  if (!report.ok) throw new Error(report.reason);
+  const mount = report.parts.find(part => part.id === port.id);
+  return { refused: !refused.ok && refused.reason, volume: mount?.volumeMm3 };
 }
 
 function editTip() {
