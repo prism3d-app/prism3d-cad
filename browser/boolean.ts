@@ -39,14 +39,13 @@ function recovery(refused: Result, interrupted: Result, retry: Result) {
 }
 
 export async function exercise(pins: Pins, { operation, part, tool, placement }: Example) {
-  const sources = [new Blob([part]), new Blob([tool])] as const;
-  const inputs = [
-    await source("stock", sources[0], { space: "design", units: "mm" }),
-    await source("tool", sources[1], placement),
-  ];
+  const stock = new Blob([part]);
+  const cutter = new Blob([tool]);
+  const stockInput = await source("stock", stock, { space: "design", units: "mm" });
+  const cutterInput = await source("tool", cutter, placement);
   const recipe: Recipe = {
     protocol: 1, version: 1, pins, operation: `mesh.${operation}`, parameters: {}, toleranceMm: 0.001,
-    inputs, outputs: [{ id: "part", representation: meshFormat }],
+    inputs: [stockInput, cutterInput], outputs: [{ id: "part", representation: meshFormat }],
   };
   const limits = { maxInputBytes: 131072, maxOutputBytes: 262144, maxWorkingBytes: 33554432, timeoutMs: 10000 };
   const grant = new AbortController();
@@ -55,17 +54,19 @@ export async function exercise(pins: Pins, { operation, part, tool, placement }:
     if (cancelOnLoad) client.cancel();
   }));
   const client = bindAdapter(adapter, limits, grant.signal);
-  const evaluate = () => client.evaluate(JSON.stringify(recipe), sources);
+  const json = JSON.stringify(recipe);
+  const evaluate = () => client.evaluate(json, [stock, cutter]);
   const tooLarge = new Blob([new Uint8Array(65537)]);
   const oversized = await source("stock", tooLarge, { space: "design", units: "mm" });
-  const refused = await client.evaluate(JSON.stringify({ ...recipe, inputs: [oversized, inputs[1]] }), [tooLarge, sources[1]]);
+  const oversizedRecipe = JSON.stringify({ ...recipe, inputs: [oversized, cutterInput] });
+  const refused = await client.evaluate(oversizedRecipe, [tooLarge, cutter]);
   cancelOnLoad = true;
   const interrupted = await evaluate();
   cancelOnLoad = false;
   const start = performance.now();
   const result = await evaluate();
   const elapsedMs = performance.now() - start;
-  const unchanged = (await Promise.all(sources.map(digest))).every((value, i) => value === inputs[i]!.sha256);
+  const unchanged = await digest(stock) === stockInput.sha256 && await digest(cutter) === cutterInput.sha256;
   if (!result.ok) return { reason: result.reason, unchanged };
   const output = result.outputs.find(port => port.id === "part");
   if (!output || output.units !== "mm" || output.space !== "design") throw new Error("Wrong Boolean output");
