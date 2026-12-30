@@ -1,4 +1,5 @@
 import { clearance, inspectMesh, type Mesh } from "../analysis/index.ts";
+import type { Triangle } from "../analysis/geometry.ts";
 import { measureOpening } from "../manufacturing/opening.ts";
 import { validFrame, validOpening } from "../manufacturing/plan.ts";
 import type { Opening, OpeningCheck } from "../manufacturing/contract.ts";
@@ -42,6 +43,9 @@ function anchor(plan: InterfacePlan): Seat | undefined {
   const { anchor, minClearanceMm, maxDeviationMm } = plan;
   if (![minClearanceMm, maxDeviationMm].every(x => Number.isFinite(x) && x >= 0 && x <= 1e6)) return;
   if (anchor.kind === "pocket" && validOpening(anchor)) {
+    const axis = anchor.inward.findIndex(x => x !== 0);
+    const floor = anchor.mouth[axis]! + anchor.inward[axis]! * anchor.depthMm;
+    if (Math.abs(floor) > 1e6) return;
     return { name: anchor.name, origin: anchor.mouth, inward: anchor.inward };
   }
   if (anchor.kind === "seat" && validFrame(anchor.name, anchor.origin, anchor.inward)) return anchor;
@@ -59,38 +63,46 @@ function gaugeClearance(mesh: Mesh, seat: Seat, plan: InterfacePlan) {
   return;
 }
 
-function measure(mesh: Mesh, seat: Seat, plan: InterfacePlan) {
-  if (!solid(mesh)) return "surface";
-  const opening = plan.anchor.kind === "pocket" ? plan.anchor : null;
-  const faces = resolve(mesh, seat, opening?.depthMm ?? null);
-  if (!faces) return "anchor";
-  const bore = opening && measureOpening(mesh, opening);
-  if (opening && !bore) return "opening";
-  const gap = gaugeClearance(mesh, seat, plan);
-  if (!gap) return "clearance";
+function evidence(mesh: Mesh, faces: Triangle[], bore: OpeningCheck | null, gap: Evidence["clearance"]): Evidence {
   const mask = mesh.points.map<number>(() => 0);
   for (const face of faces) for (const id of face.ids) mask[id] = 1;
-  const evidence: Evidence = {
+  return {
     opening: bore && { ...bore, mouth: [...bore.mouth], inward: [...bore.inward] },
     clearance: gap, faces: faces.map(f => f.face), mask,
   };
-  return { evidence, region: patch(mesh, faces) };
+}
+
+function measure(mesh: Mesh, seat: Seat, plan: InterfacePlan) {
+  if (!solid(mesh)) return "surface";
+  const pocket = plan.anchor.kind === "pocket";
+  const faces = resolve(mesh, seat, pocket ? plan.anchor.depthMm : null);
+  if (!faces) return "anchor";
+  const bore = pocket ? measureOpening(mesh, plan.anchor) : null;
+  if (pocket && !bore) return "opening";
+  const gap = gaugeClearance(mesh, seat, plan);
+  if (!gap) return "clearance";
+  return { evidence: evidence(mesh, faces, bore, gap), region: patch(mesh, faces) };
+}
+
+function checkedPlan(plan: InterfacePlan) {
+  try {
+    const seat = anchor(plan);
+    return seat && solid(plan.gauge) ? seat : undefined;
+  } catch (error) {
+    if (error instanceof RangeError || error instanceof TypeError) return;
+    throw error;
+  }
 }
 
 /** Check the trusted original and the complete proposed result, never a mask or edit log. */
 export function checkInterface(plan: InterfacePlan, reference: Mesh, candidate: Mesh): InterfaceResult {
-  try {
-    const seat = anchor(plan);
-    if (!seat || !solid(plan.gauge)) return { ok: false, reason: "plan" };
-    const before = measure(reference, seat, plan);
-    if (typeof before === "string") return { ok: false, reason: before };
-    const after = measure(candidate, seat, plan);
-    if (typeof after === "string") return { ok: false, reason: after };
-    const deviation = displacement(before.region, after.region);
-    if (deviation.upperMm > plan.maxDeviationMm) return { ok: false, reason: "deviation" };
-    return { ok: true, name: seat.name, reference: before.evidence, candidate: after.evidence, deviation };
-  } catch (error) {
-    if (error instanceof RangeError || error instanceof TypeError) return { ok: false, reason: "plan" };
-    throw error;
-  }
+  const seat = checkedPlan(plan);
+  if (!seat) return { ok: false, reason: "plan" };
+  const before = measure(reference, seat, plan);
+  if (typeof before === "string") return { ok: false, reason: before };
+  const after = measure(candidate, seat, plan);
+  if (typeof after === "string") return { ok: false, reason: after };
+  const deviation = displacement(before.region, after.region);
+  if (deviation.upperMm > plan.maxDeviationMm) return { ok: false, reason: "deviation" };
+  return { ok: true, name: seat.name, reference: before.evidence, candidate: after.evidence, deviation };
 }

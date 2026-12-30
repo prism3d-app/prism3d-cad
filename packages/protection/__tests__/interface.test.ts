@@ -103,9 +103,8 @@ function lookalikes(): Mesh {
   const ids = new Map<string, number>();
   const cell = createPrimitive({ kind: "box", sizeMm: [2, 2, 1] });
   const tiles = new Map<string, number[]>();
-  for (let x = -2; x <= 2; x++) for (let y = -1; y <= 1; y++) for (let z = 0; z <= 1; z++) {
-    if (Math.abs(x) === 1 && y === 0 && z === 0) continue;
-    const vertices = translate(cell, [x * 2, y * 2, z]).points.map(p => {
+  function addCell(offset: Point) {
+    const vertices = translate(cell, offset).points.map(p => {
       if (!ids.has(String(p))) ids.set(String(p), points.push(p) - 1);
       return ids.get(String(p))!;
     });
@@ -113,6 +112,12 @@ function lookalikes(): Mesh {
       const quad = cell.indices.slice(i, i + 6).map(j => vertices[j]!);
       const key = [...new Set(quad)].sort().join();
       if (!tiles.delete(key)) tiles.set(key, quad);
+    }
+  }
+  for (const x of [-4, -2, 0, 2, 4]) {
+    for (const y of [-2, 0, 2]) {
+      addCell([x, y, 1]);
+      if (Math.abs(x) !== 2 || y !== 0) addCell([x, y, 0]);
     }
   }
   const used = [...new Set([...tiles.values()].flat())];
@@ -135,6 +140,7 @@ test("refuse unsupported plans, missing anchors, invalid geometry and ambiguous 
   for (const patch of [
     { maxDeviationMm: NaN }, { minClearanceMm: -1 }, { gauge: { ...gauge, errorMm: 1 } },
     { anchor: { ...seat.anchor, inward: [1, 1, 0] } }, { anchor: { ...seat.anchor, origin: [1, 0] } },
+    { anchor: { kind: "pocket", ...opening(1), mouth: [0, 0, 1e6] } },
   ]) expect(checkInterface({ ...seat, ...patch } as InterfacePlan, box, box)).toEqual({ ok: false, reason: "plan" });
   for (const origin of [[3, 3, 0], [0, 4, 0], [0, 0, 0.1]] as const) {
     const plan = { ...seat, anchor: { ...seat.anchor, origin } };

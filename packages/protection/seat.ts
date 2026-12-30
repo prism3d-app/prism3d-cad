@@ -38,7 +38,7 @@ function pocketFaces(mesh: Mesh, rest: Triangle[], seat: Seat, depthMm: number) 
   return shallow[0]!.map(id => rest[id]!);
 }
 
-export function resolve(mesh: Mesh, seat: Seat, depthMm: number | null) {
+function partition(mesh: Mesh, seat: Seat) {
   const { depth } = frame(seat);
   const depths = mesh.points.map(depth);
   if (Math.min(...depths) !== 0) return;
@@ -47,7 +47,14 @@ export function resolve(mesh: Mesh, seat: Seat, depthMm: number | null) {
     if (face.ids.every(i => !depths[i])) plane.push(face);
     else rest.push(face);
   }
-  if (!plane.length) return;
+  if (plane.length) return { plane, rest };
+  return;
+}
+
+export function resolve(mesh: Mesh, seat: Seat, depthMm: number | null) {
+  const parts = partition(mesh, seat);
+  if (!parts) return;
+  const { plane, rest } = parts;
   const flat = patch(mesh, plane);
   if (!uniqueSeat(flat, depthMm !== null)) return;
   if (depthMm === null) return interior(flat, seat.origin) ? plane : undefined;
