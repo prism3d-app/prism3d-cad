@@ -29,8 +29,8 @@ The [browser test](browser/run.mjs) packs the project, builds a stand-alone
 consumer against the tarball, and runs it in an offline Chromium worker.
 It checks a known opening, discovers an operation, refuses a version mismatch
 and evaluates a placed point through a host-supplied fixture. A second worker
-checks open geometry, a section, clearance, unsigned deviation and a
-seated polygon fixture with budget refusal and retry.
+checks open geometry, a section, clearance, unsigned deviation, a seated
+polygon fixture and manufacturing validation, including refusal and retry.
 
 For the additional native and WASM build check, use `bun run test:manifold`
 with Linux ARM64 Docker, cgroup v2 and `curl`. This rebuilds the fixed bore
@@ -73,6 +73,13 @@ including which checks need additional assumptions.
 
 Use `@prism3d/cad/comparison` to [compare an isolated candidate](docs/comparison.md)
 with an adopted mesh operation. Only the caller can change the design.
+
+## Check printable outputs
+
+`@prism3d/cad/manufacturing` checks [one joined or two detachable parts](docs/manufacturing.md)
+against an independent manufacturing plan. Reuse requires current evaluation
+receipts, exact placed bytes, surface evidence and, for detachable parts,
+two measured magnet recesses. It neither rewrites sources nor slices.
 
 ## Edit a polygon surface
 
