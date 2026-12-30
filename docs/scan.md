@@ -130,3 +130,6 @@ Run `bun test packages/scan/__tests__/fit.test.ts` and `bun run test:browser`.
 The original example fits two holes 12 mm apart, confirms 14 mm spacing,
 and verifies that order, grip geometry and measured observation provenance
 remain independent of that change.
+`bun run test:occt` also exercises the packed proposal against STEP stock:
+the fixed hole stays at x=10 mm while the other moves from x=22 to x=24.
+Both are measured in the returned B-reps, not just in the proposal.

@@ -35,12 +35,15 @@ function validPoint(point: Point) {
   return Array.isArray(point) && point.length === 3 && Array.from(point).every(n => Number.isFinite(n) && Math.abs(n) <= 1e6);
 }
 
+function validWitness({ observation, index, point }: Witness) {
+  return identifier(observation) && Number.isSafeInteger(index) && index >= 0 && validPoint(point);
+}
+
 function checkGroup(samples: readonly Witness[], seen: Set<string>, region: string) {
   if (!Array.isArray(samples) || samples.length > 512) throw new Refusal("invalid-input", region);
-  for (const { observation, index, point } of samples) {
-    if (!identifier(observation) || !Number.isSafeInteger(index) || index < 0) throw new Refusal("invalid-input", region);
-    if (!validPoint(point)) throw new Refusal("invalid-input", region);
-    const key = `${observation}#${index}`;
+  for (const sample of samples) {
+    if (!validWitness(sample)) throw new Refusal("invalid-input", region);
+    const key = `${sample.observation}#${sample.index}`;
     if (seen.has(key)) throw new Refusal("ambiguous", region);
     seen.add(key);
   }

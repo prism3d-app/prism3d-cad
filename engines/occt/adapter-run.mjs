@@ -43,6 +43,11 @@ function compare({ brackets, edits, pair }) {
   check(edits.imported, 19200, bounds);
   check(edits.drilled, 19200 - 3 * Math.PI * 9 * 4, bounds);
   assert.deepEqual(edits.drilled.bores, [10, 20, 30].map(x => ({ x, y: 12, radius: 3, depth: 4 })));
+  assert.equal(edits.mounts.length, 2);
+  for (const [i, mount] of edits.mounts.entries()) {
+    check(mount, 19200 - 2 * Math.PI * 4 * 4, bounds);
+    assert.deepEqual(mount.bores, [10, 22 + 2 * i].map(x => ({ x, y: 12, radius: 2, depth: 4 })));
+  }
   check(pair.a, 19200, bounds);
   check(pair.b, 19200, [0, 0, 0, 24, 40, 20]);
   check(pair.cut, 16 * 24 * 20, [24, 0, 0, 40, 24, 20]);
