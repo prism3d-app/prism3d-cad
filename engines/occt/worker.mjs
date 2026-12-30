@@ -36,22 +36,18 @@ function exercise(kernel, length, radius, wall) {
 
 async function run() {
   const wasm = await (await fetch("/dist/occt-wasm.wasm")).arrayBuffer();
-  const kernel = await OcctKernel.init({ wasm });
+  using kernel = await OcctKernel.init({ wasm });
+  const before = exercise(kernel, 40, 3, 2);
+  kernel.releaseAll();
+  let rejected = false;
   try {
-    const before = exercise(kernel, 40, 3, 2);
-    kernel.releaseAll();
-    let rejected = false;
-    try {
-      kernel.makeBox(40, 0, 20);
-    } catch {
-      rejected = true;
-    }
-    const after = exercise(kernel, 48, 4, 3);
-    kernel.releaseAll();
-    return { measurements: [before, after], rejected, remaining: kernel.shapeCount };
-  } finally {
-    kernel[Symbol.dispose]();
+    kernel.makeBox(40, 0, 20);
+  } catch {
+    rejected = true;
   }
+  const after = exercise(kernel, 48, 4, 3);
+  kernel.releaseAll();
+  return { measurements: [before, after], rejected, remaining: kernel.shapeCount };
 }
 
 run().then(result => self.postMessage(result), error => self.postMessage({ error: String(error) }));
