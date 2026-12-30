@@ -50,23 +50,30 @@ class Boundaries {
   bool single() const { return components == 1; }
 };
 
-int validate(const MeshGL& mesh) {
-  std::map<std::pair<uint32_t, uint32_t>, uint32_t> edges;
-  Boundaries boundaries(mesh.NumTri());
+using Edges = std::map<std::pair<uint32_t, uint32_t>, uint32_t>;
+
+bool indexFaces(const MeshGL& mesh, Edges& edges) {
   for (size_t i = 0; i < mesh.triVerts.size(); i += 3) {
     const auto* face = mesh.triVerts.data() + i;
     for (int j = 0; j < 3; ++j) {
-      if (face[j] >= mesh.NumVert()) return Invalid;
+      if (face[j] >= mesh.NumVert()) return false;
       const auto edge = std::make_pair(face[j], face[(j + 1) % 3]);
-      if (!edges.emplace(edge, i / 3).second) return Invalid;
+      if (!edges.emplace(edge, i / 3).second) return false;
     }
     const auto point = [&](int j) {
       const float* p = mesh.vertProperties.data() + 3 * face[j];
       return manifold::vec3(p[0], p[1], p[2]);
     };
     const auto n = la::cross(point(1) - point(0), point(2) - point(0));
-    if (la::dot(n, n) == 0) return Invalid;
+    if (la::dot(n, n) == 0) return false;
   }
+  return true;
+}
+
+int validate(const MeshGL& mesh) {
+  Edges edges;
+  if (!indexFaces(mesh, edges)) return Invalid;
+  Boundaries boundaries(mesh.NumTri());
   for (const auto& [edge, face] : edges) {
     const auto reverse = edges.find({edge.second, edge.first});
     if (reverse == edges.end()) return Invalid;

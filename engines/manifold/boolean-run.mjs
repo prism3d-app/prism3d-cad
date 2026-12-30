@@ -76,14 +76,20 @@ function inspect(bytes, test) {
   const axes = [0, 1, 2].map(axis => points.map(p => p[axis]));
   const bounds = [...axes.map(a => Math.min(...a)), ...axes.map(a => Math.max(...a))];
   const boundsErrorMm = Math.max(...bounds.map((value, i) => Math.abs(value - test.bounds[i])));
+  checkCorners(points, test);
+  return { volumeMm3, boundsErrorMm };
+}
+
+function checkCorners(points, test) {
   // The far clipped corner is outside the tool. Intersection retains the
   // two corners of the tool's inner edge instead.
   const retained = test.euler !== undefined ? [[0, 0], [4, 4]]
     : test.operation === "intersection" ? [[1, 1], [1, 2]] : [[4, 2], [3, 3]];
   for (const [x, y] of retained) {
-    for (const z of [0, test.euler !== undefined ? 4 : 2]) assert.ok(points.some(p => p[0] === x && p[1] === y && p[2] === z));
+    for (const z of [0, test.euler !== undefined ? 4 : 2]) {
+      assert.ok(points.some(p => p[0] === x && p[1] === y && p[2] === z));
+    }
   }
-  return { volumeMm3, boundsErrorMm };
 }
 
 async function report(test, native, result, browser) {
