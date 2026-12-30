@@ -6,6 +6,7 @@ without replacing either source. The caller owns the editable design.
 
 **Current scope:** a [versioned evaluation client](docs/evaluation.md),
 an analytical reference, [mesh measurements](docs/analysis.md),
+[polygon editing](docs/polygon.md),
 an offline browser consumer and a bounded
 [Manifold Boolean adapter](engines/manifold/README.md#two-operand-adapter).
 No engine ships with the SDK. The [`private` flag](package.json) prevents
@@ -27,7 +28,8 @@ The [browser test](browser/run.mjs) packs the project, builds a stand-alone
 consumer against the tarball, and runs it in an offline Chromium worker.
 It checks a known opening, discovers an operation, refuses a version mismatch
 and evaluates a placed point through a host-supplied fixture. A second worker
-checks open geometry, a section, clearance and unsigned deviation.
+checks open geometry, a section, clearance, unsigned deviation and a
+seated polygon fixture with budget refusal and retry.
 
 For the additional native and WASM build check, use `bun run test:manifold`
 with Linux ARM64 Docker, cgroup v2 and `curl`. This rebuilds the fixed bore
@@ -61,6 +63,12 @@ they do not get a volume.
 
 Use `@prism3d/cad/comparison` to [compare an isolated candidate](docs/comparison.md)
 with an adopted mesh operation. Only the caller can change the design.
+
+## Edit a polygon surface
+
+Use `@prism3d/cad/polygon` to [create a primitive, select a region and
+edit a new mesh](docs/polygon.md) in the same design frame. Check the
+reference maps before accepting an edit. History stays with the caller.
 
 ## Qualification reference
 

@@ -8,6 +8,7 @@
   "files": [
     "packages/analysis/*.ts",
     "packages/evaluation/*.ts",
+    "packages/polygon/*.ts",
     "packages/qualification/index.ts",
     "packages/qualification/bore.ts",
     "packages/qualification/evidence.ts",
@@ -21,6 +22,7 @@
     "./comparison": "./packages/evaluation/comparison.ts",
     "./adapter": "./packages/evaluation/adapter.ts",
     "./manifold": "./packages/evaluation/manifold.ts",
+    "./polygon": "./packages/polygon/index.ts",
     "./qualification": "./packages/qualification/index.ts"
   },
   "scripts": {
