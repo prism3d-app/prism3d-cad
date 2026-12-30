@@ -10,7 +10,7 @@ const description: Description = {
 };
 
 async function exercise() {
-  const limits = { maxInputBytes: 128, maxOutputBytes: 128, maxWorkingBytes: 1024, timeoutMs: 1000 };
+  const limits = { maxInputBytes: 128, maxOutputBytes: 128, maxWorkingBytes: 1024, maxRetainedBytes: 128, timeoutMs: 1000 };
   const grant = new AbortController();
   let calls = 0;
   let disposed = 0;
@@ -42,14 +42,19 @@ async function exercise() {
     outputs: [{ id: "mount", representation: point }],
   };
   const refused = await client.evaluate(JSON.stringify({ ...recipe, version: 2 }), [input]);
-  const result = await client.evaluate(JSON.stringify(recipe), [input]);
+  const text = JSON.stringify(recipe);
+  const result = await client.rebuild("step-1", text, [input]);
   if (!result.ok) throw new Error(result.reason);
   const output = result.outputs.find(port => port.id === "mount");
   if (!output) throw new Error("Missing mount");
+  const second = await client.rebuild("step-1", text, [input]);
+  const reused = second.ok && second.provenance.reusedFrom === result.provenance.id;
+  const retained = client.retainedBytes;
   grant.abort();
-  const withdrawn = await client.evaluate(JSON.stringify(recipe), [input]);
+  const withdrawn = await client.rebuild("step-1", text, [input]);
   return {
     capability: operations[0]!.operation, refused: !refused.ok && refused.reason, calls, disposed,
+    reused, retained, afterWithdrawal: client.retainedBytes,
     withdrawn: !withdrawn.ok && withdrawn.reason,
     id: output.id, xyz: await output.data.text(), digest: output.sha256, original: await input.text(),
   };

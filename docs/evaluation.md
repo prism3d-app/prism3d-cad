@@ -102,7 +102,7 @@ An executor must echo `id` and `recipeSha256` on every reply:
   `split-reference` also return the requested `inputId` and `reference`.
   Refuse rather than silently remapping. No refusal returns partial bodies.
 - The client also reports `invalid-request`, `source-mismatch`, `stale`,
-  `invalid-result`, `cancelled` or `timeout`. A host exception yields `failed`.
+  `missing-input`, `invalid-result`, `cancelled` or `timeout`. A host exception yields `failed`.
   Retry with a new invocation, never another provider behind the user's back.
 
 `maxInputBytes` and `maxOutputBytes` are positive aggregate binary limits.
@@ -121,3 +121,47 @@ terminate it on abort or withdrawal and discard late messages. Use a separate
 evaluator to compare a candidate; only an explicit edit can adopt it.
 See [caller tests](../packages/evaluation/__tests__/caller.test.ts) for
 replacement, repair, separate outputs and independent comparison.
+
+## Incremental rebuilds
+
+Set `maxRetainedBytes` on the evaluator or `bindAdapter` limits to opt in.
+Keep one evaluator per design, provider and grant. Call `rebuild` in dependency
+order, using the current resolved input descriptors and Blobs for each step:
+
+```ts
+const result = await client.rebuild("mount", exactRecipeJson, [stock, cutter]);
+if (result.ok) {
+  const part = result.outputs.find(port => port.id === "mounted");
+  // Supply part.data, bytes, sha256, representation and design-mm placement
+  // to the next operation. Its input occurrence has its own stable ID.
+  console.log(result.provenance.reusedFrom, part?.sha256, client.retainedBytes);
+}
+client.release("removed-step");
+// At teardown:
+client.release();
+```
+
+The caller owns the graph and resolves all parameters, references and source
+identities. Never submit the previous geometry in place of a failed dependency.
+Supply `undefined` for an unresolved input slot to get `missing-input`; if
+dependencies are unknown, stop that branch rather than guessing an order.
+Rebuild only known independent work. A changed upstream output digest changes
+its dependent recipe. Identical resolved data can be reused even if another
+branch changed. See the [cold versus incremental example](../packages/evaluation/__tests__/rebuild.test.ts).
+
+Each step retains at most one successful result. A hit requires matching
+**exact** recipe bytes by digest, fresh capability and admission checks, and
+verification of every input. A hit receives a new invocation ID and
+`provenance.reusedFrom` identifying the original evaluation, not a claim that
+the engine ran again. `evaluate` always runs cold and never reads or replaces
+retained results. Compare alternatives on a separate evaluator.
+
+The default byte budget is zero. `retainedBytes` counts only retained binary
+payloads, not metadata, transient readbacks, caller references or process
+memory. Budget for an independent copy during a cacheable rebuild. Retention
+is capped at 256 steps and evicts least recently used steps whole. Oversized
+successes still return to the caller but displace the prior step without
+being retained. Cancelled, stale and failed work cannot replace a success.
+Releasing a matching step cancels its pending rebuild; revoking the grant
+clears every retained entry. Neither releases caller-owned results. No
+adapter sessions, engine handles, source history or project files are cached.

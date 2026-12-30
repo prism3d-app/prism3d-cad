@@ -74,7 +74,7 @@ export function bindAdapter(adapter: Adapter, limits: AdapterLimits, grant: Abor
   const budget = Object.freeze({ maxInputBytes, maxOutputBytes, maxWorkingBytes, timeoutMs });
   const open = adapter.open.bind(adapter);
   const requirements = adapter.requirements.bind(adapter);
-  return new Evaluator(adapter.description, budget, job => runSession(open(budget), job), {
+  return new Evaluator(adapter.description, limits, job => runSession(open(budget), job), {
     grant,
     check: recipe => check(recipe.toleranceMm, requirements(recipe), budget),
   });
