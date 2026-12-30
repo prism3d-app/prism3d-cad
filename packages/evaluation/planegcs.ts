@@ -63,6 +63,13 @@ async function bridge(approved: Blob, expected: string) {
   return engine;
 }
 
+function geometry(problem: Problem, xy: Float64Array): Pick<SolvedSketch, "points" | "radii"> {
+  const points = problem.sketch.points.map(([id], i) => [id, xy[i * 2]!, xy[i * 2 + 1]!] as const);
+  if (!problem.rounds.size) return { points };
+  const radii = Array.from(problem.rounds, ([id, { radius }]) => [id, xy[radius]!] as const);
+  return { points, radii };
+}
+
 function solution(problem: Problem, xy: Float64Array, dof: number): SolvedSketch | { conflict: string[] } | undefined {
   const initial = measure(problem, xy, dof);
   if (initial === undefined) return;
@@ -73,11 +80,7 @@ function solution(problem: Problem, xy: Float64Array, dof: number): SolvedSketch
   if (!xy.every(inRange)) return;
   const maxResidualMm = problem.sketch.translation ? measure(problem, xy, dof) : initial;
   if (maxResidualMm === undefined) return;
-  return {
-    ...motion, maxResidualMm,
-    points: problem.sketch.points.map(([id], i) => [id, xy[i * 2]!, xy[i * 2 + 1]!]),
-    ...(problem.rounds.size ? { radii: Array.from(problem.rounds, ([id, { radius }]) => [id, xy[radius]!] as const) } : {}),
-  };
+  return { ...motion, maxResidualMm, ...geometry(problem, xy) };
 }
 
 function solve(engine: Bridge, problem: Problem) {

@@ -1,4 +1,4 @@
-# PlaneGCS line sketches and rectangle build probe
+# PlaneGCS sketches and rectangle build probe
 
 From the repository root with [Bun and Node](../../README.md#build-and-test),
 `curl` and Docker supporting Linux ARM64:
@@ -46,7 +46,8 @@ Request `sketch.solve` version 1 with **one** `sketch.constraints.v1`
 source (UTF-8 JSON in design mm, no placement), and one named
 `sketch.solution.v1` output. Use protocol names, unique JSON fields and
 only the documented tuples. Supply the exact byte count and SHA-256, all
-point, line, constraint and optional motion IDs exactly once in `references`
+point, line, round, guide, constraint and optional motion IDs exactly once
+in `references` (`sketchReferences(sketch)` collects these)
 (`a,b,axis,width,move` above), and the named values in `parameters` (e.g.
 `{w: 48}`). Change `w` to resize without replacing the source. Parameter
 names are not geometry IDs. No implicit defaults or unused parameters.
@@ -65,18 +66,23 @@ Do not bind the same name to both lengths and angles.
   to the signed parameter, and `"dy"` sets `b.y − a.y`. Endpoints must be
   distinct IDs. `[id, "fixX", point, name]` or `"fixY"` pins one coordinate
   to a named value. Use two to anchor a point. Point pairs alone do not
-  assert nonzero length. See [line relations](#line-relations) below.
+  assert nonzero length. See [line relations](#line-relations) and
+  [fixed guides and rounds](#fixed-guides-and-rounds) below.
 - Optional `translation: [id, mode, across, up]` moves the **whole solved
   set** without resizing it. A fixed coordinate anywhere blocks translation
   on that axis. `"exact"` refuses a blocked nonzero component and identifies
-  the motion and a blocking anchor; `"project"` keeps only free components
-  and refuses a nonzero gesture that would produce no motion.
+  the motion and a blocking constraint; `"project"` projects the request
+  onto the available path and refuses a blocked gesture that would produce
+  no motion. Fixed guides never move.
   This is not a drag of one endpoint or motion within internal freedoms.
 - Success returns UTF-8 `SolvedSketch` JSON (≤8 KiB) with `points` in
   input order, achieved `displacement` from the solve before translation,
   `freedom: {across, up, internal}` and `maxResidualMm`. The two booleans
-  describe whole-set translation. Add the true flags to `internal` to
-  recover total DOF, including any independent component motion. The
+  describe whole-set translation. For an oblique straight or circular
+  path, both flags are false and `freedom.path` is `"linear"` or
+  `"circular"` respectively. Count a path as one coupled freedom, not
+  two independent axes. Add that and the true flags to `internal` to
+  recover total DOF, including independent component or size changes. The
   adapter independently checks the rank of the differential equations
   at the returned coordinates and measures the maximum geometric residual
   within 0.0000001 mm. Tighter tolerances are refused. DOF is local to
@@ -121,6 +127,53 @@ Reject rank disagreement (relative independence threshold 1e-9), a
 degenerate segment or excessive residual, not just solver failure.
 Inputs close to singular configurations can therefore be refused.
 
+## Fixed guides and rounds
+
+`rounds` optionally supplies 1–8 moving circles or arcs. A circle is
+`[id, centerPointId, radiusMm]`. Append `startDeg, sweepDeg` for an arc.
+The start is measured counterclockwise from +X, the signed sweep may
+cross zero, and its magnitude must be strictly between 0° and 360°.
+Start and sweep are authored constants, **not** additional solver
+variables. Require radius above 0.000001 mm and at most 10,000 mm.
+Success includes `radii` as `[id, radiusMm]` pairs in input order; join
+these with the solved centers and original sweeps by ID.
+
+Optional `guides` are 1–16 immutable, same-plane references supplied by
+the caller. A guide never enters the solver's unknowns or output geometry.
+Resolve the referenced earlier item again on rebuild; never infer it from
+draw order. Use `[id, "point", x, y]`, `[id, "line", x1, y1, x2, y2]`,
+`[id, "circle", x, y, radiusMm]`, or
+`[id, "arc", x, y, radiusMm, startDeg, sweepDeg]`. The same bounds apply.
+All IDs share a namespace; the caller owns edits and parameter formulas.
+
+| Constraint | Meaning |
+| --- | --- |
+| `[id, "radius", round, name]` or `"diameter"` | Named size in mm. The input radius is a seed, not an implicit driving dimension. |
+| `[id, "touching", point, guidePoint]` | Coincide with the fixed point. |
+| `[id, "midpoint", point, guideLine]` | Follow the midpoint of the guide segment. |
+| `[id, "symmetric", point, guidePoint, guideLine]` | Reflect the guide point in the fixed construction axis. |
+| `[id, "concentric", round, guideRound]` | Match centers without matching sizes. |
+| `[id, "equalRadius", round, guideRound]` | Match sizes without matching centers. |
+| `[id, "tangent", moving, guide, side]` | Exactly one line and one round. The round center must be on the specified `"left"` or `"right"` of the directed line. |
+| `[id, "external", round, guideRound]` | External contact only; require unambiguous distinct seed centers. |
+
+For example, a radius-2 circle centered at (3, 2) on the left of the
+guide (0, 0)–(10, 0) can slide along X. A projected (2, 5) drag achieves
+(2, 0); (8, 0) would leave the segment and fails. For two external
+rounds, project the moving center radially onto the contact circle.
+Refuse an ambiguous goal at its center. Intersecting distinct paths
+do not permit continuous rigid translation. These are pose checks,
+not a search for another branch or a continuous collision test.
+
+[Contact checks](../../packages/evaluation/contact.ts) verify the solved
+pose and proposed translation separately. Require the perpendicular foot
+on the finite segment, the declared side, and the contact direction inside
+each actual arc sweep. Measure sweep overrun along the circumference in
+mm; the same residual limit applies. A solution on just the supporting
+line or circle fails without geometry. A failed drag never replaces a
+previous pose. This subset does not infer internal tangency, solve free
+arc endpoints or move earlier sketches.
+
 ## Adapter conformance
 
 The [matrix](cases.mjs) specifies native constraints independently
@@ -131,6 +184,9 @@ The [line cases](lines.mjs) add a right-angle edit with equal nonparallel
 lengths, reversed adjacent picks, a nonadjacent 120° turn, overlapping gaps
 and transitive equalities with an oblique connector, redundant constraints,
 and incompatible dimensions and axes.
+The [guide cases](guides.mjs) exercise point targets, independent and
+linked sizes, external and directed tangencies, finite-contact refusals,
+ambiguous projection, rejected drag and successful retry.
 Compare DOF and tagged conflicts exactly, coordinates to native and
 analytic positions within 0.0000001 mm, and repeat the browser solve in
 fresh workers. Test exact refusal vs projected displacement and successful

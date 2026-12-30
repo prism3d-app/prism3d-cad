@@ -66,6 +66,11 @@ function trajectory(problem: Problem, xy: Float64Array) {
   return { path, rules };
 }
 
+function misses(dx: number, dy: number, offset: Offset | undefined) {
+  if (!offset) return true;
+  return Math.hypot(dx - offset[0], dy - offset[1]) > Number.EPSILON * 16 * Math.hypot(dx, dy);
+}
+
 export function position(problem: Problem, xy: Float64Array, dof: number) {
   const { path, rules } = trajectory(problem, xy);
   const available = freedom(path, dof);
@@ -75,12 +80,8 @@ export function position(problem: Problem, xy: Float64Array, dof: number) {
   const [id, mode, dx, dy] = move;
   const displacement = project(path, dx, dy);
   if (!displacement) return;
-  const missed = Math.hypot(dx - displacement[0], dy - displacement[1]) > 1e-12;
-  if (missed && (mode === "exact" || Math.hypot(...displacement) <= 1e-12)) {
-    const ids = rules.filter(rule => {
-      const allowed = project(rule.path, dx, dy);
-      return !allowed || Math.hypot(dx - allowed[0], dy - allowed[1]) > 1e-12;
-    }).map(rule => rule.id);
+  if (misses(dx, dy, displacement) && (mode === "exact" || Math.hypot(...displacement) <= 1e-12)) {
+    const ids = rules.filter(rule => misses(dx, dy, project(rule.path, dx, dy))).map(rule => rule.id);
     if (!ids.length) return;
     return { conflict: [id, ...ids] };
   }
