@@ -54,6 +54,11 @@ function externalError(problem: Problem, xy: Float64Array, index: number) {
 
 export function guideError(problem: Problem, xy: Float64Array, index: number) {
   const [kind, a, b, x, y, value] = problem.rows[index]!;
+  if (kind === Kind.ArcEndpoint) {
+    const dx = xy[x]! - xy[a]! - xy[b]! * Math.cos(value);
+    const dy = xy[x + 1]! - xy[a + 1]! - xy[b]! * Math.sin(value);
+    return Math.hypot(dx, dy);
+  }
   if (kind === Kind.Target) return Math.hypot(xy[a]! - x, xy[a + 1]! - y);
   if (kind === Kind.Radius) {
     const scale = problem.sketch.constraints[index]![1] === "diameter" ? 2 : 1;
@@ -74,6 +79,13 @@ export function guideGradients(xy: Float64Array, row: Row) {
   const size = xy.length;
   if (kind === Kind.Target) return [unit(size, a), unit(size, a + 1)];
   if (kind === Kind.Radius) return [unit(size, b)];
+  if (kind === Kind.ArcEndpoint) {
+    const dx = unit(size, x), dy = unit(size, x + 1);
+    dx[a] = dy[a + 1] = -1;
+    dx[b] = -Math.cos(value);
+    dy[b] = -Math.sin(value);
+    return [dx, dy];
+  }
   const gradient = Array<number>(size).fill(0);
   if (kind === Kind.External) {
     const distance = Math.hypot(xy[a]! - x, xy[a + 1]! - y);

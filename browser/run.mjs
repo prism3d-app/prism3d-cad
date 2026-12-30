@@ -8,7 +8,7 @@ import { exerciseSculpt, reportPeak } from "./sculpt.mjs";
 
 const directory = mkdtempSync(join(tmpdir(), "cad-consumer-"));
 try {
-  packConsumer(["consumer.ts", "analysis.ts", "comparison.ts", "sculpt-worker.ts"], directory);
+  packConsumer(["consumer.ts", "analysis.ts", "comparison.ts", "organizer.ts", "sculpt-worker.ts"], directory);
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ offline: true });
@@ -18,6 +18,7 @@ try {
     await page.route(`${origin}/worker.js`, route => route.fulfill({ path: join(directory, "consumer.js") }));
     await page.route(`${origin}/analysis.js`, route => route.fulfill({ path: join(directory, "analysis.js") }));
     await page.route(`${origin}/comparison.js`, route => route.fulfill({ path: join(directory, "comparison.js") }));
+    await page.route(`${origin}/organizer.js`, route => route.fulfill({ path: join(directory, "organizer.js") }));
     await page.goto(`${origin}/`);
     const replies = await page.evaluate(async () => {
       const worker = new Worker("/worker.js", { type: "module" });
@@ -62,6 +63,7 @@ try {
     const { source, protection, ...polygon } = analysis.polygon;
     assert.deepEqual(protection, { refused: "anchor", name: "miniature/seat", gap: 0.5, deviation: 0 });
     assert.deepEqual({ ...analysis, polygon }, {
+      scan: { refused: "hole", faces: 24 },
       wallMm: 0.25, unavailable: ["build-volume", "overhang", "small-gap"],
       detail: { counts: [3, 1, 3], lost: null, bound: 0, restored: [0, 1, 2] },
       manufacturing: { refused: "surface", volume: 4 },
@@ -73,6 +75,14 @@ try {
     assert.equal(split[0], 136192);
     assert.ok(Math.abs(split[1] - (104000 - 8.4 * 4.4 * 6.2)) < 0.0001);
     assert.deepEqual(replies.comparison, { compatible: false, changed: ["tip"] });
+    const organizer = await page.evaluate(async () => {
+      const { organize } = await import("/organizer.js");
+      return (await organize()).report;
+    });
+    assert.deepEqual(organizer, {
+      invalid: "invalid-combination", version: "unsupported", failed: "unsupported", recovered: true,
+      original: [125.5, 83.5, 28], edited: [83.5, 83.5, 35], output: "bin", changed: true,
+    });
     await exerciseSculpt(page, origin, directory, source);
     console.log(`Packed CAD reference, evaluation, analysis, manufacturing, comparison and sculpt passed in Chromium ${browser.version()}`);
   } finally {

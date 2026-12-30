@@ -39,10 +39,36 @@ const rectangles = [
   { constraints: [...anchored, ["end", "fixX", "b", "h"]], parameters,
     rows: [...pinned, [2, -1, 28]], conflict: ["width", "anchor-x", "end"] },
 ].map(example => ({
-  points, ...example, rows: example.rows.map(([to, from, value]) => [0, to, from, 0, 0, value]),
+  points, ...example, rows: example.rows.map(([to, from, value], i) => [0, to, from, Number(i < 4), 0, value]),
 }));
 
-export const cases = [...rectangles, ...lineCases, ...guideCases];
+const unequal = {
+  ...rectangles[2], lines: [["base", "a", "b"], ["side", "b", "c"]],
+  constraints: [...anchored, ["match", "equal", "base", "side"]],
+  rows: [...rectangles[2].rows, [5, 0, 2, 2, 4, 48]], conflict: ["bottom", "top", "width", "height", "match"],
+};
+
+// Fix the arc start, then change only its radius. The outgoing authored
+// line shares the end point; neither the start nor the signed sweep changes.
+export const chains = [2, 4].map(radius => ({
+  points: [["start", 6, 3], ["center", 4, 3], ["end", 4, 1], ["tip", 9, 1]],
+  rounds: [["bend", "center", 2, 0, -90]], lines: [["tail", "end", "tip"]],
+  guides: [["prior", "point", 6, 3]], parameters: { radius, length: 5 },
+  constraints: [
+    ["seat", "touching", "start", "prior"], ["size", "radius", "bend", "radius"],
+    ["from", "arcStart", "start", "bend"], ["to", "arcEnd", "end", "bend"],
+    ["level", "horizontal", "end", "tip"], ["span", "dx", "end", "tip", "length"],
+  ],
+  rows: [
+    [8, 0, 0, 6, 3, 0], [9, 2, 8, 0, 0, radius],
+    [13, 2, 8, 0, 0, 0], [13, 2, 8, 4, 0, -Math.PI / 2],
+    [0, 7, 5, 1, 0, 0], [0, 6, 4, 0, 0, 5],
+  ],
+  expected: [6, 3, 6 - radius, 3, 6 - radius, 3 - radius, 11 - radius, 3 - radius, radius],
+  freedom: fixed,
+}));
+
+export const cases = [...rectangles, unequal, ...lineCases, ...guideCases, ...chains];
 
 export function nativeRequests() {
   return Buffer.concat(cases.flatMap(({ rows, points, rounds = [] }) => {

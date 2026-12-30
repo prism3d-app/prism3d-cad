@@ -2,7 +2,7 @@
 // a point, except for scalar rows, which address individual coordinates.
 export enum Kind {
   Scalar, Length, Direction, Parallel, Perpendicular, Equal, Angle, Gap,
-  Target, Radius, RoundOnLine, External, LineOnRound,
+  Target, Radius, RoundOnLine, External, LineOnRound, ArcEndpoint,
 }
 export type Row = readonly [kind: Kind, a: number, b: number, c: number, d: number, value: number, s?: number, t?: number];
 export type Segment = readonly [start: number, end: number];

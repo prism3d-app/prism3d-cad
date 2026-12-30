@@ -13,17 +13,37 @@ function operation(name: string, inputs: string[], parameters: string[], outputs
 
 const definitions = [
   operation("extrude", [], xyz),
+  operation("revolve", [], ["innerMm", "outerMm", "heightMm", "angleDeg"]),
+  operation("sweep", [], ["sideMm", "heightMm"]),
+  operation("loft", [], ["sideMm", "endMm", "heightMm"]),
+  operation("taper", [], ["sideMm", "heightMm", "angleDeg"]),
+  operation("thread", [], ["radiusMm", "pitchMm", "heightMm"]),
+  operation("outline", [], ["strokeMm", "heightMm"]),
   operation("bracket", [], [...xyz, "thicknessMm", ...bore]),
   operation("enclosure", [], [...xyz, "wallMm"]),
   operation("import", [stepFormat], []),
   operation("holes", [brepFormat], [...bore, "count", "pitchMm"]),
+  operation("fillet", [brepFormat], ["radiusMm"]),
+  operation("chamfer", [brepFormat], ["distanceMm"]),
+  operation("shell", [brepFormat], ["wallMm"]),
+  ...Array.from({ length: 8 }, (_, i) =>
+    operation("pattern", [brepFormat], ["count", "pitchMm"], Array(i + 1).fill(brepFormat))),
   operation("difference", [brepFormat, brepFormat], []),
   operation("pair", [brepFormat, brepFormat], [], [brepFormat, brepFormat]),
 ];
 
-function validRoles({ operation, inputs, outputs }: Recipe) {
+function validPattern({ inputs, outputs, parameters }: Recipe) {
+  const source = inputs[0]!;
+  const ids = new Set(outputs.map(output => output.id));
+  return !source.references.length && outputs.length === parameters["count"]
+    && outputs.every((_, i) => ids.has(`${source.id}/${i}`));
+}
+
+function validRoles(recipe: Recipe) {
+  const { operation, inputs, outputs } = recipe;
   if (inputs.some(input => input.space !== "design")) return false;
-  if (operation === "solid.holes") {
+  if (operation === "solid.pattern") return validPattern(recipe);
+  if (inputs.length === 1 && inputs[0]!.representation === brepFormat) {
     return inputs[0]!.references.length === 1 && outputs[0]!.id === inputs[0]!.id;
   }
   if (inputs.some(input => input.references.length !== 0)) return false;

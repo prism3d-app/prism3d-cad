@@ -7,7 +7,7 @@
 // offsets. Line endpoints always start at an even offset.
 namespace {
 enum Kind { Scalar, Length, Direction, Parallel, Perpendicular, Equal, Angle, Gap,
-            Target, Radius, RoundOnLine, External, LineOnRound };
+            Target, Radius, RoundOnLine, External, LineOnRound, ArcEndpoint };
 struct Rule { double kind, a, b, c, d, value, s, t; };
 static_assert(sizeof(Rule) == 8 * sizeof(double));
 double xy[40], conflicts[64];
@@ -146,10 +146,20 @@ bool guided(GCS::System& system, GCS::VEC_pD& unknowns, Rule& rule, int tag, int
     return roundRule(system, unknowns, rule, tag, point, xy + static_cast<int>(rule.b));
 }
 
+bool endpoint(GCS::System& system, Rule& rule, int tag, int count, int radii) {
+    GCS::Line spoke;
+    if (!line(spoke, rule.a, rule.c, count) || !validIndex(rule.b - count, radii)) return false;
+    double* radius = xy + static_cast<int>(rule.b);
+    system.addConstraintP2PDistance(spoke.p1, spoke.p2, radius, tag);
+    system.addConstraintP2PAngle(spoke.p1, spoke.p2, &rule.value, tag);
+    return true;
+}
+
 bool add(GCS::System& system, GCS::VEC_pD& unknowns, int index, int count, int radii) {
     Rule& rule = rows[index];
     const int tag = index + 1;
-    if (!validIndex(rule.kind, LineOnRound + 1) || !std::isfinite(rule.value)) return false;
+    if (!validIndex(rule.kind, ArcEndpoint + 1) || !std::isfinite(rule.value)) return false;
+    if (rule.kind == ArcEndpoint) return endpoint(system, rule, tag, count, radii);
     if (rule.kind == Scalar) return scalar(system, rule, tag, count);
     if (rule.kind >= Target) return guided(system, unknowns, rule, tag, count, radii);
     return lines(system, unknowns, rule, tag, count);
@@ -161,6 +171,9 @@ bool axisConflict(const Rule& bearing, const Rule& other) {
     const double a = other.a - axis, b = other.b - axis;
     if (std::min(a, b) != std::min(bearing.a, bearing.b)) return false;
     if (std::max(a, b) != std::max(bearing.a, bearing.b)) return false;
+    // An explicitly accepted axis and a named bearing cannot both own the
+    // same direction, even if they agree now. A zero span is not an axis.
+    if (other.c == 1) return true;
     return std::abs(axis ? std::sin(bearing.value) : std::cos(bearing.value)) > 1e-9;
 }
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { cases } from "./cases.mjs";
+import { cases, chains } from "./cases.mjs";
 import { drags, invalidContacts } from "./guides.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -105,6 +105,39 @@ async function finiteContacts(solve) {
   }
 }
 
+// Caller-side candidate evaluation. An edit to the first sketch rebuilds
+// two later ones by named guide; never replace only a prefix of the chain.
+async function rebuild(solve, dx) {
+  const first = await solve({
+    points: [["base", 6, 3], ["end", 7, 3]], constraints: [["axis", "horizontal", "base", "end"]], parameters: {},
+  }, ["move", "exact", dx, 0]);
+  assert.equal(first.ok, true);
+  const [, x, y] = first.solution.points.find(([id]) => id === "base");
+  const second = await solve({ ...chains[0], guides: [["prior", "point", x, y]] });
+  assert.equal(second.ok, true);
+  const coords = name => second.solution.points.find(([id]) => id === name).slice(1);
+  const last = await solve({
+    points: [["center", 8, 2]], rounds: [["contact", "center", 1]],
+    guides: [["tail", "line", ...coords("end"), ...coords("tip")]],
+    constraints: [["size", "radius", "contact", "r"], ["x", "fixX", "center", "x"],
+      ["slide", "tangent", "contact", "tail", "left"]],
+    parameters: { r: 1, x: 8 },
+  });
+  if (!last.ok) return { step: "follower", reason: last.reason };
+  return { base: x, tip: coords("tip")[0], center: last.solution.points[0] };
+}
+
+async function dependents(solve) {
+  const original = await rebuild(solve, 0);
+  assert.deepEqual(original, { base: 6, tip: 9, center: ["center", 8, 2] });
+  // At -2 the base and arc still solve, but the segment ends at X=7.
+  assert.deepEqual(await rebuild(solve, -2), { step: "follower", reason: "failed" });
+  assert.deepEqual(await rebuild(solve, 0), original);
+  const retry = await rebuild(solve, 2);
+  assert.ok(Math.abs(retry.tip - 11) <= toleranceMm);
+  assert.deepEqual(retry.center, original.center);
+}
+
 export async function checkAdapter(browser, wasm, bytes) {
   const native = nativeResults(bytes);
   const solve = await packedConsumer(browser, wasm);
@@ -117,6 +150,7 @@ export async function checkAdapter(browser, wasm, bytes) {
   assert.deepEqual(await solve(unsupported), { ok: false, reason: "unsupported" });
   await motion(solve);
   await finiteContacts(solve);
+  await dependents(solve);
   checkCase(cases[0], native[0], await solve(cases[0]));
   console.log(JSON.stringify({ kind: "sketch-conformance", nativeCases: cases.length, toleranceMm, browser: browser.version() }));
 }
