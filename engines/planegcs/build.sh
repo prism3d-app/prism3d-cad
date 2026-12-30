@@ -6,7 +6,9 @@ mkdir -p target
 work=$(mktemp -d "$PWD/target/planegcs.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/input" "$work/out"
-cp engines/planegcs/compile.sh engines/planegcs/probe.cpp engines/planegcs/*.sha256 "$work/input/"
+cp engines/planegcs/compile.sh engines/planegcs/*.cpp engines/planegcs/*.sha256 "$work/input/"
+node --input-type=module -e 'import { nativeRequests } from "./engines/planegcs/cases.mjs"; process.stdout.write(nativeRequests())' \
+    > "$work/input/requests.bin"
 fetch() {
     curl -fsSL --retry 3 --proto '=https' "$1" -o "$work/input/$2"
 }
@@ -18,7 +20,8 @@ docker run --rm --network none --platform linux/arm64 --cpus 2 \
     --mount "type=bind,src=$work/input,dst=/input,readonly" \
     --mount "type=bind,src=$work/out,dst=/out" "$image" sh -ec '
         cd /input
-        sha256sum source.tar.gz eigen.tar.bz2 boost.deb compile.sh probe.cpp | diff -u inputs.sha256 -
+        sha256sum source.tar.gz eigen.tar.bz2 boost.deb compile.sh probe.cpp standalone.cpp axial.cpp requests.bin \
+            | diff -u inputs.sha256 -
         cd /src
         mkdir upstream eigen
         tar -xzf /input/source.tar.gz --strip-components=1 -C upstream
@@ -26,11 +29,13 @@ docker run --rm --network none --platform linux/arm64 --cpus 2 \
         dpkg-deb -x /input/boost.deb deps
         sha256sum -c /input/notices.sha256
         sh /input/compile.sh
-        sed -n "1,2p" /input/artifacts.sha256 > binaries.sha256
-        sha256sum reference probe.wasm | diff -u binaries.sha256 -
+        sed -n "1,4p" /input/artifacts.sha256 > binaries.sha256
+        sha256sum reference probe.wasm axial axial.wasm | diff -u binaries.sha256 -
         ./reference > native.bin
-        sha256sum reference probe.wasm native.bin | diff -u /input/artifacts.sha256 -
-        cp native.bin probe.wasm /out/
+        ./axial < /input/requests.bin > axial.bin
+        sha256sum reference probe.wasm axial axial.wasm native.bin axial.bin | diff -u /input/artifacts.sha256 -
+        cp native.bin probe.wasm axial.bin axial.wasm /out/
     '
 mkdir -p target/planegcs
 mv "$work/out/"* target/planegcs/
+node --input-type=module -e 'import { packConsumer } from "./browser/pack.mjs"; packConsumer(["sketch.ts", "sketch-worker.ts"], "target/planegcs")'
