@@ -97,7 +97,7 @@ test("refuse unsupported patches and ambiguous boundary changes", () => {
     ...box, points: [[0, 0, 0], [4, 0, 0], [3, 4, 0], [0, 4, 0]], indices: [0, 1, 2, 0, 2, 3],
   };
   const patch = (mesh: Mesh) => selectRegion(mesh, { kind: "faces", ids: [0], grow: "connected" });
-  expect(() => editRegion(open, patch(open), inset, 10)).toThrow(/rectangle/);
+  expect(() => editRegion(open, patch(open), { kind: "inset", distanceMm: 1 }, 10)).toThrow(/rectangle/);
   const across = selectRegion(open, { kind: "edges", ids: [[0, 2]] });
   expect(() => editRegion(open, across, { kind: "weld", keep: 0, toleranceMm: 5 }, 10)).toThrow(/boundary/);
   const concave: Mesh = { ...open, points: [[0, 0, 0], [4, 0, 0], [1, 1, 0], [0, 4, 0]] };

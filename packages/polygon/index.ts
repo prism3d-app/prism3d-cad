@@ -49,7 +49,7 @@ function transform(mesh: Mesh, region: Region, matrix: Matrix) {
   return result(mesh, surface(points, mesh.indices));
 }
 
-function weld(mesh: Mesh, region: Region, { keep, toleranceMm }: Weld) {
+function weldEndpoints(mesh: Mesh, region: Region, { keep, toleranceMm }: Weld) {
   const pair = region.edges[0];
   if (region.edges.length !== 1 || !pair?.includes(keep)) throw new RangeError("Select one edge and endpoint");
   const drop = pair[0] === keep ? pair[1] : pair[0];
@@ -64,6 +64,11 @@ function weld(mesh: Mesh, region: Region, { keep, toleranceMm }: Weld) {
       }
     }
   }
+  return { keep, drop, pair };
+}
+
+function weld(mesh: Mesh, region: Region, edit: Weld) {
+  const { keep, drop, pair } = weldEndpoints(mesh, region, edit);
   const compact = (i: number) => i > drop ? i - 1 : i;
   const vertices = identity(mesh.points.length).map((_, i) => pair.includes(i) ? null : compact(i));
   const indices: number[] = [];
