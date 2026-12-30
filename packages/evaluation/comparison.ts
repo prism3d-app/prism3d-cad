@@ -3,7 +3,8 @@ import { maxMeshBytes } from "../analysis/geometry.ts";
 import { bindAdapter, type Adapter, type AdapterLimits } from "./adapter";
 import { meshFormat } from "./manifold";
 import {
-  identifier, negotiate, sha256, signature, supports, type Evaluated, type Pins, type Recipe, type Result, type Signature,
+  identifier, negotiate, sha256, signature, supports, type Evaluated, type Pins, type Recipe,
+  type Result, type Signature, type Source,
 } from "./protocol";
 
 type Success = Extract<Result, { ok: true }>;
@@ -22,28 +23,38 @@ export interface Comparison {
   readonly maxVolumeChangeMm3: number;
 }
 
+function mapInput(source: Source, resolve: Comparison["resolve"], signal: AbortSignal) {
+  const references = new Set<string>();
+  for (const reference of source.references) {
+    signal.throwIfAborted();
+    const matches = resolve(source.id, reference);
+    const target = matches[0];
+    if (matches.length !== 1 || !identifier(target) || references.has(target)) {
+      const reason = matches.length ? "ambiguous-reference" : "missing-reference";
+      return { ok: false, reason, inputId: source.id, reference } as const;
+    }
+    references.add(target);
+  }
+  return { ok: true, input: { ...source, references: [...references] } } as const;
+}
+
 function mappedRecipe(recipe: Recipe, pins: Pins, resolve: Comparison["resolve"], signal: AbortSignal) {
   const inputs = [];
   for (const source of recipe.inputs) {
-    const references = new Set<string>();
-    for (const reference of source.references) {
-      signal.throwIfAborted();
-      const matches = resolve(source.id, reference);
-      const target = matches[0];
-      if (matches.length !== 1 || !identifier(target) || references.has(target)) {
-        const reason = matches.length ? "ambiguous-reference" : "missing-reference";
-        return { ok: false, reason, inputId: source.id, reference } as const;
-      }
-      references.add(target);
-    }
-    inputs.push({ ...source, references: [...references] });
+    const mapped = mapInput(source, resolve, signal);
+    if (!mapped.ok) return mapped;
+    inputs.push(mapped.input);
   }
   return { ok: true, json: JSON.stringify({ ...recipe, inputs, pins }) } as const;
 }
 
+function placedMesh(output: Evaluated) {
+  return output.representation === meshFormat && output.space === "design" && output.units === "mm"
+    && !("transform" in output);
+}
+
 async function checkOutput(output: Evaluated | undefined) {
-  if (!output || output.representation !== meshFormat || output.space !== "design" || output.units !== "mm"
-    || "transform" in output || output.bytes !== output.data.size) return "invalid-result";
+  if (!output || !placedMesh(output) || output.bytes !== output.data.size) return "invalid-result";
   if (output.bytes > maxMeshBytes) return "limit";
   if (await sha256(await output.data.arrayBuffer()) !== output.sha256) return "stale";
   return undefined;
