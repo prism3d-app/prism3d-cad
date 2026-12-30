@@ -28,8 +28,10 @@ docker run --rm --init --platform linux/arm64 --network none --memory=1g --memor
         test "$(cat /sys/fs/cgroup/memory.max)" = 1073741824
         peak=$(cat /sys/fs/cgroup/memory.peak)
         test "$peak" -gt 0 && test "$peak" -le 1073741824 || exit 1
+        echo "$peak" > /features/peak
         echo "OCCT reference + adapter no-swap cgroup peak: $peak bytes"
     '
 if [ "${1:-}" = --native ]; then
     sh engines/occt/native.sh "$work/features"
+    node engines/occt/qualify.mjs "$work/features"
 fi
