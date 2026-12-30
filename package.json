@@ -36,6 +36,7 @@
     "./manifold": "./packages/evaluation/manifold.ts",
     "./clipper2": "./packages/evaluation/clipper2.ts",
     "./occt": "./packages/evaluation/occt.ts",
+    "./solidcore": "./packages/evaluation/solidcore.ts",
     "./polygon": "./packages/polygon/index.ts",
     "./protection": "./packages/protection/index.ts",
     "./scan": "./packages/scan/index.ts",

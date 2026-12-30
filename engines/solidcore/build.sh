@@ -8,15 +8,16 @@ root=$PWD
 mkdir -p target
 work=$(mktemp -d "$PWD/target/solidcore.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
+node --input-type=module -e 'import { packConsumer } from "./browser/pack.mjs"; packConsumer(["solidcore.ts"], process.argv[1])' "$work"
 cd "$work"
 mkdir cargo out src std
-cp "$root/engines/solidcore/compile.sh" "$root/engines/solidcore/probe.rs" .
+cp "$root/engines/solidcore/compile.sh" "$root/engines/solidcore/probe.rs" "$root/engines/solidcore/bridge.rs" .
 fetch() {
     curl -fsSL --proto '=https' --retry 2 --max-time 120 --max-filesize 120000000 "$1" -o "$2"
 }
 fetch "https://codeload.github.com/tangency-labs/solidcore/tar.gz/$commit" source.tar.gz
 fetch https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-wasm32-unknown-unknown.tar.xz std.tar.xz
-sha256sum source.tar.gz std.tar.xz compile.sh probe.rs | diff -u "$root/engines/solidcore/inputs.sha256" -
+sha256sum source.tar.gz std.tar.xz compile.sh probe.rs bridge.rs | diff -u "$root/engines/solidcore/inputs.sha256" -
 tar xzf source.tar.gz -C src --strip-components=1
 tar xJf std.tar.xz -C std --strip-components=4 \
     rust-std-1.100.1-wasm32-unknown-unknown/rust-std-wasm32-unknown-unknown/lib/rustlib/wasm32-unknown-unknown
@@ -36,17 +37,20 @@ sha256sum src/Cargo.lock src/LICENSE src/NOTICE src/ATTRIBUTION.md \
 compiler --network none --memory=12g --memory-swap=12g -i \
     -v "$work/cargo:/cache:ro" -e CARGO_HOME=/tmp/cargo \
     -v "$work/std:/std:ro" -v "$work/compile.sh:/compile.sh:ro" -v "$work/probe.rs:/probe.rs:ro" \
-    -v "$work/out:/out" -v "$root/engines/solidcore/artifacts.sha256:/artifacts.sha256:ro" \
+    -v "$work/bridge.rs:/bridge.rs:ro" -v "$work/out:/out" \
+    -v "$root/engines/solidcore/artifacts.sha256:/artifacts.sha256:ro" \
     -e CARGO_TARGET_DIR=/tmp/build "$rust" sh -e <<'BUILD'
 cp -r /cache /tmp/cargo
 cp -r /std/wasm32-unknown-unknown "$(rustc --print sysroot)/lib/rustlib/"
-timeout 900 sh /compile.sh /probe.rs /out
+timeout 900 sh /compile.sh / /out
 cd /out
 echo "build peak bytes: $(cat /sys/fs/cgroup/memory.peak)"
-sha256sum native probe.wasm | diff -u /artifacts.sha256 -
+sha256sum native probe.wasm bridge bridge.wasm | diff -u /artifacts.sha256 -
 RAYON_NUM_THREADS=1 timeout 20 ./native > native.json
+RAYON_NUM_THREADS=1 timeout 20 ./bridge
 BUILD
 cmp "$root/engines/solidcore/reference.json" out/native.json
+mv solidcore.js out/
 docker run --rm --init --platform linux/arm64 --network none --cpus 2 \
     --memory=1g --memory-swap=1g --shm-size=1g \
     -v "$work/out:/suite/out:ro" -v "$root/node_modules:/suite/node_modules:ro" \
@@ -54,6 +58,7 @@ docker run --rm --init --platform linux/arm64 --network none --cpus 2 \
 test "$(cat /sys/fs/cgroup/memory.max)" = 1073741824
 test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0
 timeout 60 node test/run.mjs
+timeout 90 node test/adapter-run.mjs
 peak=$(cat /sys/fs/cgroup/memory.peak)
 test "$peak" -gt 0
 test "$peak" -le 1073741824

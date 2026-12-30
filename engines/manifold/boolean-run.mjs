@@ -120,7 +120,7 @@ async function report(test, native, result, browser) {
 const batch = nativeResults().filter(({ test }) => test.operation === process.argv[2]);
 const positive = batch.filter(entry => entry.native && entry.test.local);
 assert.equal(positive.length, 1);
-const [{ test, native }] = positive;
+const [primary] = positive;
 const browser = await chromium.launch();
 let result;
 try {
@@ -137,9 +137,9 @@ try {
     const refusal = await evaluate(page, control, pins, "manifold");
     console.log(control.operation, refusal.reason);
   }
-  result = await evaluate(page, test, pins, "manifold");
-  if (test.operation === "difference") await recess(page);
+  result = await evaluate(page, primary.test, pins, "manifold");
+  if (primary.test.operation === "difference") await recess(page);
 } finally {
   await browser.close();
 }
-await report(test, native, result, `Chromium ${browser.version()}`);
+await report(primary.test, primary.native, result, `Chromium ${browser.version()}`);

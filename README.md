@@ -46,8 +46,8 @@ a bounded subset, not arbitrary solids or permission to ship an engine.
 
 `bun run test:solidcore` rebuilds an independent [Solidcore reference](engines/solidcore/README.md)
 on Linux ARM64 Docker. Check both bracket sizes, blind pockets and enclosures
-on native and browser WASM against analytical controls. This is a fixed
-comparison, not a selectable provider.
+on native and browser WASM against analytical controls. The [packed adapter](engines/solidcore/README.md#packed-adapter)
+also checks exact binary solids and a named stock cut in disposable workers.
 
 `bun run test:planegcs` uses Linux ARM64 Docker and `curl` to rebuild a
 [fixed sketch probe and separate solver bridge](engines/planegcs/README.md).
