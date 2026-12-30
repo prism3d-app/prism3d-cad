@@ -97,3 +97,51 @@ original analytical fixtures, including thin wedges, known offsets, crossing
 and open patches, a bridge with zero vertex residuals, refusal and retry.
 No provider, service or sibling checkout is required. This does not qualify
 an engine or authorize distribution or enablement.
+
+## Non-blocking print advice
+
+`printability` from `@prism3d/cad/analysis` takes a caller revision, a
+placed mesh and optional FDM assumptions. No printer, profile lookup or
+slicing policy is involved.
+
+```ts
+const report = printability("miniature/7", mesh, {
+  nozzleMm: 0.4, minimumGapMm: 0.3,
+  up: "+Z", maxOverhangDeg: 45, envelopeMm: [180, 180, 200],
+});
+for (const item of report.findings) {
+  console.log(item.kind, item.faces, item.value, item.unit, item.suggestion);
+}
+for (const check of report.unavailable) {
+  console.log(check.kind, check.reason, check.needs);
+}
+```
+
+Each finding names the required assumption keys (`requires`), severity,
+basis, measurement and threshold. The report includes a copy of the
+assumptions and the original topology diagnostics. `unavailable` lists
+checks skipped for missing context or unusable surface orientation.
+An empty findings list is **not** manufacturing approval. Keep face IDs,
+advice and dismissals scoped to this revision and assumptions. Recompute
+after edits, scaling, reorientation or process changes.
+
+| Check | Meaning |
+| --- | --- |
+| Disconnected | Measured edge-connected groups, one notice per group. Separate parts may be intentional. |
+| Build volume | Measured span exceeds a supplied available span along design X, Y or Z. Account for the intended orientation in the supplied spans. Not a bed placement or packing test. |
+| Overhang | Estimate from face normals, in degrees from vertical wall towards downward horizontal. Supply a signed design axis (`+X` through `-Z`) as up. Ignore faces on the lowest plane. No support, bridge or layer simulation. |
+| Thin wall | Estimated inward depth at a face centroid is below one supplied nozzle diameter. |
+| Fragile | Estimated depth is below both two nozzle diameters and one sixth of the longest face edge. This triangulation-dependent warning is not a strength calculation. |
+| Small gap | First opposing surface along an outward normal is closer than the supplied minimum gap. |
+
+Thickness and gap sample both rays through each triangle centroid. Exact
+grid predicates determine crossings; comparisons include the numerical
+allowance above. Probes can miss narrow features and tangencies, and nested
+shells are not interpreted as solid interiors. Estimates require individually
+outward closed components free of detected intersections. The measurements
+describe this mesh only, not a surface displaced by `sourceErrorMm`.
+All input dimensions must be positive and at most 1,000,000 mm; angles must
+be in [0,90]. Use a worker for the quadratic checks. Run `bun test
+packages/analysis/__tests__/printability.test.ts` to exercise the miniature
+at two scales, changed nozzle, orientation, disconnection, invalid geometry,
+incomplete context and a corrected revision.

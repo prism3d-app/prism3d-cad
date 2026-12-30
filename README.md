@@ -9,7 +9,7 @@ an analytical reference, [mesh measurements](docs/analysis.md),
 [polygon editing](docs/polygon.md),
 an offline browser consumer, a bounded
 [Manifold Boolean adapter](engines/manifold/README.md#two-operand-adapter)
-and a [PlaneGCS axial sketch adapter](engines/planegcs/README.md#solve-an-axial-sketch).
+and a [PlaneGCS sketch adapter](engines/planegcs/README.md#solve-a-sketch).
 No engine ships with the SDK. The [`private` flag](package.json) prevents
 accidental publication of this public source project.
 
@@ -52,6 +52,8 @@ build and conformance checks, not qualification.
 `bun run test:occt` compares an independently built ARM64 OpenCascade
 reference with a pinned browser release. The [STEP fixtures](engines/occt/README.md)
 check a bracket and open enclosure at two sizes, without triangulating them.
+The [packed solid adapter](engines/occt/README.md#packed-solid-adapter)
+exercises design-mm B-reps, drilling, ordered subtraction and named bodies.
 
 ## Evaluate one operation
 
@@ -71,6 +73,8 @@ Use `@prism3d/cad/analysis` for [located mesh diagnostics, sections and
 bounded comparisons](docs/analysis.md) in design millimetres. It works on
 placed triangles, not a provider handle. Open patches can still be compared;
 they do not get a volume.
+The same API offers [non-blocking print advice](docs/analysis.md#non-blocking-print-advice),
+including which checks need additional assumptions.
 
 Use `@prism3d/cad/comparison` to [compare an isolated candidate](docs/comparison.md)
 with an adopted mesh operation. Only the caller can change the design.
@@ -80,6 +84,10 @@ with an adopted mesh operation. Only the caller can change the design.
 Use `@prism3d/cad/polygon` to [create a primitive, select a region and
 edit a new mesh](docs/polygon.md) in the same design frame. Check the
 reference maps before accepting an edit. History stays with the caller.
+
+Use `@prism3d/cad/sculpt` to [preview a masked brush stroke or stamp](docs/sculpt.md)
+on a selected region. The packed browser check cancels a preview, refuses
+an over-budget refinement and retries on an unchanged miniature.
 
 ## Qualification reference
 

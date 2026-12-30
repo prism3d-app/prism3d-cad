@@ -1,3 +1,5 @@
+import { lineCases } from "./lines.mjs";
+
 // The native stream is specified independently of the SDK's ID-to-slot mapping.
 const points = [["a", 0, 0], ["b", 48, 0], ["c", 48, 28], ["d", 0, 28]];
 const axes = [
@@ -21,7 +23,7 @@ const edges = [[3, 1, 0], [4, 2, 0], [7, 5, 0], [0, 6, 0]];
 const spans = [...edges, [2, 0, 48], [7, 1, 28]];
 const pinnedX = [...spans, [0, -1, 0]];
 const pinned = [...pinnedX, [1, -1, 0]];
-export const cases = [
+const rectangles = [
   { constraints: rectangle, parameters: dimensions, rows: spans, freedom: free },
   { constraints: [...rectangle, across], parameters: oneAnchor, rows: pinnedX, freedom: vertical },
   { constraints: anchored, parameters, rows: pinned, freedom: fixed },
@@ -35,11 +37,15 @@ export const cases = [
     rows: [...pinned, [2, 0, 28]], conflict: ["width", "other"] },
   { constraints: [...anchored, ["end", "fixX", "b", "h"]], parameters,
     rows: [...pinned, [2, -1, 28]], conflict: ["width", "anchor-x", "end"] },
-].map(example => ({ points, ...example }));
+].map(example => ({
+  points, ...example, rows: example.rows.map(([to, from, value]) => [0, to, from, 0, 0, value]),
+}));
+
+export const cases = [...rectangles, ...lineCases];
 
 export function nativeRequests() {
-  return Buffer.concat(cases.flatMap(({ rows }) => [
-    Buffer.from([8, rows.length]),
-    Buffer.from(new Float64Array([0, 0, 48, 0, 48, 28, 0, 28, ...rows.flat()]).buffer),
+  return Buffer.concat(cases.flatMap(({ rows, points }) => [
+    Buffer.from([points.length * 2, rows.length]),
+    Buffer.from(new Float64Array([...points.flatMap(([, x, y]) => [x, y]), ...rows.flat()]).buffer),
   ]));
 }
