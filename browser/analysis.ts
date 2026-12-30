@@ -5,6 +5,22 @@ import { validateManufacturing, type ManufacturingPlan } from "@prism3d/cad/manu
 import { meshFormat } from "@prism3d/cad/manifold";
 import { checkInterface, type InterfacePlan } from "@prism3d/cad/protection";
 import { splitKeyed } from "@prism3d/cad/attachments";
+import { reconstructHandle, type HandlePlan, type Observation } from "@prism3d/cad/scan";
+
+function scan() {
+  const plan: HandlePlan = {
+    lengthMm: 8, calibrationMm: 4, rings: 3, sectors: 4, toleranceMm: 0.1, minimumRadiusMm: 1,
+    maxSamples: 12, maxFaces: 24, fill: [], capEnds: true,
+  };
+  const data = [0, 4, 8].flatMap(z => [[2, 0, z], [0, 2, z], [-2, 0, z], [0, -2, z]] as const);
+  const observation: Observation = {
+    id: "scan", units: "mm", scale: 1, anchors: [[0, 0, 0], [0, 0, 8], [4, 0, 0]],
+    data: data.slice(1),
+  };
+  const refused = reconstructHandle(plan, [observation]);
+  const complete = reconstructHandle(plan, [{ ...observation, data }]);
+  return { refused: !refused.ok && refused.reason, faces: complete.ok && complete.mesh.indices.length / 3 };
+}
 
 const patch: Mesh = {
   space: "design", units: "mm", errorMm: 0,
@@ -119,6 +135,7 @@ self.onmessage = async () => {
   const advice = printability("miniature", fin, { nozzleMm: 0.4 });
   const cut = sectionMesh(patch, { origin: [1, 0, 0], normal: [1, 0, 0] });
   self.postMessage({
+    scan: scan(),
     wallMm: advice.findings.find(f => f.kind === "thin-wall")?.value,
     unavailable: advice.unavailable.map(check => check.kind).sort(),
     detail: refinePatch(),
