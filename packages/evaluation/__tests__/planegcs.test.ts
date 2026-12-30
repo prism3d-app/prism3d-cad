@@ -25,7 +25,7 @@ test("admit only bounded design-mm sketches before reading a source or opening a
     { inputs: [local] }, { operation: "other" }, { version: 2 }, { toleranceMm: 1e-8 },
     { parameters: { w: -10001 } }, { outputs: [{ id: "solution", representation: sketchFormat }] },
   ]) expect(await client.evaluate(JSON.stringify({ ...recipe, ...change }), [])).toEqual({ ok: false, reason: "unsupported" });
-  for (const change of [{ bytes: 32769 }, { references: Array.from({ length: 98 }, (_, i) => `id-${i}`) }]) {
+  for (const change of [{ bytes: 32769 }, { references: Array.from({ length: 122 }, (_, i) => `id-${i}`) }]) {
     const request = { ...recipe, inputs: [{ ...input, ...change }] };
     expect(await client.evaluate(JSON.stringify(request), [])).toEqual({ ok: false, reason: "limit" });
   }

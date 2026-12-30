@@ -3,13 +3,14 @@
 #include <cmath>
 #include <cstdio>
 
-// Private bridge: 16 XY points, 64 constraints. Indices are coordinate
+// Private bridge: 16 XY points, 8 radii, 64 constraints. Indices are coordinate
 // offsets. Line endpoints always start at an even offset.
 namespace {
-enum Kind { Scalar, Length, Direction, Parallel, Perpendicular, Equal, Angle, Gap };
-struct Rule { double kind, a, b, c, d, value; };
-static_assert(sizeof(Rule) == 6 * sizeof(double));
-double xy[32], conflicts[64];
+enum Kind { Scalar, Length, Direction, Parallel, Perpendicular, Equal, Angle, Gap,
+            Target, Radius, RoundOnLine, External, LineOnRound };
+struct Rule { double kind, a, b, c, d, value, s, t; };
+static_assert(sizeof(Rule) == 8 * sizeof(double));
+double xy[40], conflicts[64];
 Rule rows[64];
 constexpr int failure = -65;
 
@@ -17,8 +18,8 @@ bool inRange(double value) {
     return std::abs(value) <= 10000;
 }
 
-bool validCounts(int count, int size) {
-    return count >= 2 && count <= 32 && count % 2 == 0 && size >= 1 && size <= 64;
+bool validCounts(int count, int radii, int size) {
+    return count >= 2 && count <= 32 && count % 2 == 0 && radii >= 0 && radii <= 8 && size >= 1 && size <= 64;
 }
 
 bool validIndex(double index, int count) {
@@ -71,11 +72,7 @@ bool pair(GCS::System& system, GCS::VEC_pD& unknowns, GCS::Line& first,
     return true;
 }
 
-bool add(GCS::System& system, GCS::VEC_pD& unknowns, int index, int count) {
-    Rule& rule = rows[index];
-    const int tag = index + 1;
-    if (!validIndex(rule.kind, Gap + 1) || !std::isfinite(rule.value)) return false;
-    if (rule.kind == Scalar) return scalar(system, rule, tag, count);
+bool lines(GCS::System& system, GCS::VEC_pD& unknowns, Rule& rule, int tag, int count) {
     GCS::Line first, second;
     if (!line(first, rule.a, rule.b, count)) return false;
     if (rule.kind == Length) system.addConstraintP2PDistance(first.p1, first.p2, &rule.value, tag);
@@ -85,6 +82,57 @@ bool add(GCS::System& system, GCS::VEC_pD& unknowns, int index, int count) {
         return pair(system, unknowns, first, second, rule, tag);
     }
     return true;
+}
+
+bool roundRule(GCS::System& system, Rule& rule, int tag, GCS::Point& point, double* radius) {
+    GCS::Point fixed(&rule.c, &rule.d);
+    switch (static_cast<int>(rule.kind)) {
+    case Radius:
+        system.addConstraintEqual(radius, &rule.value, tag);
+        break;
+    case External:
+        system.addConstraintTangentCircumf(point, fixed, radius, &rule.value, false, tag);
+        break;
+    case RoundOnLine: {
+        GCS::Line axis;
+        axis.p1 = fixed;
+        axis.p2 = GCS::Point(&rule.s, &rule.t);
+        system.addConstraintP2LDistance(point, axis, radius, tag);
+        break;
+    }
+    default: return false;
+    }
+    return true;
+}
+
+// Guide coordinates live in the invocation's rule buffer, never in the
+// unknown vector. Solver tags therefore remain one-to-one with caller rules.
+bool guided(GCS::System& system, Rule& rule, int tag, int count, int radii) {
+    GCS::Point fixed(&rule.c, &rule.d);
+    if (rule.kind == LineOnRound) {
+        GCS::Line moving;
+        if (!line(moving, rule.a, rule.b, count)) return false;
+        system.addConstraintP2LDistance(fixed, moving, &rule.value, tag);
+        return true;
+    }
+    if (!validIndex(rule.a, count) || static_cast<int>(rule.a) % 2) return false;
+    double* x = xy + static_cast<int>(rule.a);
+    GCS::Point point(x, x + 1);
+    if (rule.kind == Target) {
+        system.addConstraintP2PCoincident(point, fixed, tag);
+        return true;
+    }
+    if (!validIndex(rule.b - count, radii)) return false;
+    return roundRule(system, rule, tag, point, xy + static_cast<int>(rule.b));
+}
+
+bool add(GCS::System& system, GCS::VEC_pD& unknowns, int index, int count, int radii) {
+    Rule& rule = rows[index];
+    const int tag = index + 1;
+    if (!validIndex(rule.kind, LineOnRound + 1) || !std::isfinite(rule.value)) return false;
+    if (rule.kind == Scalar) return scalar(system, rule, tag, count);
+    if (rule.kind >= Target) return guided(system, rule, tag, count, radii);
+    return lines(system, unknowns, rule, tag, count);
 }
 
 bool axisConflict(const Rule& bearing, const Rule& other) {
@@ -138,15 +186,15 @@ extern "C" Rule* constraints() { return rows; }
 extern "C" double* tags() { return conflicts; }
 
 // Nonnegative: remaining DOF. Negative: negated conflict count, or -65 on failure.
-extern "C" int solve(int count, int size) {
-    if (!validCounts(count, size) || !std::all_of(xy, xy + count, inRange)) return failure;
+extern "C" int solveSketch(int count, int radii, int size) {
+    if (!validCounts(count, radii, size) || !std::all_of(xy, xy + count + radii, inRange)) return failure;
     GCS::VEC_pD unknowns;
-    for (int i = 0; i < count; ++i) unknowns.push_back(xy + i);
+    for (int i = 0; i < count + radii; ++i) unknowns.push_back(xy + i);
     GCS::System system;
-    for (int i = 0; i < size; ++i) if (!add(system, unknowns, i, count)) return failure;
+    for (int i = 0; i < size; ++i) if (!add(system, unknowns, i, count, radii)) return failure;
     if (conflictingDirections(size)) return -2;
     system.declareUnknowns(unknowns);
-    return evaluate(system, count);
+    return evaluate(system, count + radii);
 }
 
 #ifndef __EMSCRIPTEN__
@@ -160,11 +208,12 @@ static bool writeResult(int result, int count) {
 int main() {
     int count;
     while ((count = std::fgetc(stdin)) != EOF) {
-        const int size = std::fgetc(stdin);
-        if (!validCounts(count, size)) return 1;
-        if (std::fread(xy, sizeof(double), count, stdin) != static_cast<size_t>(count)) return 1;
+        const int radii = std::fgetc(stdin), size = std::fgetc(stdin);
+        if (!validCounts(count, radii, size)) return 1;
+        const size_t values = count + radii;
+        if (std::fread(xy, sizeof(double), values, stdin) != values) return 1;
         if (std::fread(rows, sizeof(rows[0]), size, stdin) != static_cast<size_t>(size)) return 1;
-        if (!writeResult(solve(count, size), count)) return 1;
+        if (!writeResult(solveSketch(count, radii, size), values)) return 1;
     }
     return std::ferror(stdin) ? 1 : 0;
 }

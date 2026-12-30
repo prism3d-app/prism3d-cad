@@ -1,9 +1,11 @@
 import { identifier, type Recipe, type Repair } from "./protocol";
-import { indexLines, Kind, lineRow, type Line, type Relation, type Row, type Segment } from "./line";
+import { indexLines, Kind, lineRow, type Line, type Relation, type Row } from "./line";
+import { guideRow, inRange, validGuide, validRound, type Geometry, type Guide, type Guided, type Round } from "./guide";
 
 type Point = readonly [id: string, x: number, y: number];
 type Constraint =
   | Relation
+  | Guided
   | readonly [id: string, kind: "horizontal" | "vertical", from: string, to: string]
   | readonly [id: string, kind: "dx" | "dy", from: string, to: string, parameter: string]
   | readonly [id: string, kind: "fixX" | "fixY", point: string, parameter: string];
@@ -11,19 +13,23 @@ type Constraint =
 export interface Sketch {
   readonly points: readonly Point[];
   readonly lines?: readonly Line[];
+  readonly rounds?: readonly Round[];
+  readonly guides?: readonly Guide[];
   readonly constraints: readonly Constraint[];
   readonly translation?: readonly [id: string, mode: "exact" | "project", across: number, up: number];
 }
 
 export interface SolvedSketch {
   readonly points: readonly Point[];
-  readonly freedom: { readonly across: boolean; readonly up: boolean; readonly internal: number };
+  readonly radii?: readonly (readonly [id: string, radius: number])[];
+  readonly freedom: {
+    readonly across: boolean; readonly up: boolean; readonly internal: number; readonly path?: "linear" | "circular";
+  };
   readonly displacement: readonly [across: number, up: number];
   readonly maxResidualMm: number;
 }
 
 export const errorMm = 1e-7;
-export const inRange = (x: unknown): x is number => typeof x === "number" && Math.abs(x) <= 10000;
 
 function point(value: unknown): value is Point {
   return Array.isArray(value) && value.length === 3 && identifier(value[0]) && inRange(value[1]) && inRange(value[2]);
@@ -32,6 +38,7 @@ function point(value: unknown): value is Point {
 const arity: Record<Constraint[1], number> = {
   horizontal: 4, vertical: 4, fixX: 4, fixY: 4, dx: 5, dy: 5,
   length: 4, direction: 4, parallel: 4, perpendicular: 4, equal: 4, angle: 5, gap: 5,
+  radius: 4, diameter: 4, touching: 4, midpoint: 4, symmetric: 5, concentric: 4, equalRadius: 4, external: 4, tangent: 5,
 };
 
 function constraint(value: unknown): value is Constraint {
@@ -55,9 +62,11 @@ function boundedList(value: unknown, limit: number, valid: (entry: unknown) => b
 }
 
 function optionalFields(data: Record<string, unknown>) {
-  if (Object.hasOwn(data, "lines") && !boundedList(data["lines"], 16, line)) return false;
+  const list = (key: string, limit: number, valid: (entry: unknown) => boolean) =>
+    !Object.hasOwn(data, key) || boundedList(data[key], limit, valid);
+  if (!list("lines", 16, line) || !list("rounds", 8, validRound) || !list("guides", 16, validGuide)) return false;
   if (Object.hasOwn(data, "translation") && !translation(data["translation"])) return false;
-  return Object.keys(data).every(key => ["points", "lines", "constraints", "translation"].includes(key));
+  return Object.keys(data).every(key => ["points", "lines", "rounds", "guides", "constraints", "translation"].includes(key));
 }
 
 function validSketch(value: unknown): value is Sketch {
@@ -82,20 +91,19 @@ function scalar(rule: Constraint, slots: Map<string, number>, value: number): Ro
 }
 
 function parameter(rule: Constraint) {
-  return ["fixX", "fixY", "length", "direction"].includes(rule[1]) ? rule[3] : rule[4];
-}
-
-interface Geometry {
-  slots: Map<string, number>;
-  lines: Map<string, Segment>;
-  xy: number[];
+  if (["fixX", "fixY", "length", "direction", "radius", "diameter"].includes(rule[1])) return rule[3];
+  if (["dx", "dy", "gap", "angle"].includes(rule[1])) return rule[4];
+  return;
 }
 
 function row(rule: Constraint, geometry: Geometry, value: number) {
   if (["horizontal", "vertical", "fixX", "fixY", "dx", "dy"].includes(rule[1])) {
     return scalar(rule, geometry.slots, value);
   }
-  return lineRow(rule as Relation, geometry.lines, geometry.xy, value);
+  if (["length", "direction", "parallel", "perpendicular", "equal", "angle", "gap"].includes(rule[1])) {
+    return lineRow(rule as Relation, geometry.lines, geometry.xy, value);
+  }
+  return guideRow(rule as Guided, geometry, value);
 }
 
 function bindParameter(rule: Constraint, recipe: Recipe, used: Map<string, string>) {
@@ -122,12 +130,18 @@ function resolve(sketch: Sketch, recipe: Recipe, geometry: Geometry): Row[] | un
   return rows;
 }
 
+export function sketchReferences(sketch: Sketch) {
+  const ids = [
+    ...sketch.points, ...sketch.lines ?? [], ...sketch.rounds ?? [], ...sketch.guides ?? [], ...sketch.constraints,
+  ].map(([id]) => id);
+  if (sketch.translation) ids.push(sketch.translation[0]);
+  return ids;
+}
+
 function references(sketch: Sketch, recipe: Recipe): Repair | "unsupported" | undefined {
   const { id: inputId, references } = recipe.inputs[0]!;
-  const ids = [...sketch.points, ...sketch.lines ?? [], ...sketch.constraints].map(([id]) => id);
-  if (sketch.translation) ids.push(sketch.translation[0]);
   const seen = new Set<string>();
-  for (const reference of ids) {
+  for (const reference of sketchReferences(sketch)) {
     if (!references.includes(reference)) return "unsupported";
     if (seen.has(reference)) return { reason: "ambiguous-reference", inputId, reference };
     seen.add(reference);
@@ -136,7 +150,22 @@ function references(sketch: Sketch, recipe: Recipe): Repair | "unsupported" | un
   return reference ? { reason: "missing-reference", inputId, reference } : undefined;
 }
 
-export interface Problem { sketch: Sketch; rows: Row[]; xy: number[]; lines: Map<string, Segment> }
+export interface Problem extends Geometry { sketch: Sketch; rows: Row[] }
+
+function indexGeometry(sketch: Sketch): Geometry | undefined {
+  const slots = new Map(sketch.points.map(([id], i) => [id, i * 2]));
+  const xy = sketch.points.flatMap(([, x, y]) => [x, y]);
+  const lines = indexLines(sketch.lines ?? [], slots, xy);
+  if (!lines) return;
+  const rounds: Geometry["rounds"] = new Map();
+  for (const shape of sketch.rounds ?? []) {
+    const center = slots.get(shape[1]);
+    if (center === undefined) return;
+    rounds.set(shape[0], { center, radius: xy.length, shape });
+    xy.push(shape[2]);
+  }
+  return { slots, lines, xy, rounds, guides: new Map(sketch.guides?.map(guide => [guide[0], guide])) };
+}
 
 export function decode(bytes: ArrayBuffer, recipe: Recipe): Problem | Repair | "unsupported" {
   let sketch: unknown;
@@ -148,10 +177,8 @@ export function decode(bytes: ArrayBuffer, recipe: Recipe): Problem | Repair | "
   if (!validSketch(sketch)) return "unsupported";
   const error = references(sketch, recipe);
   if (error) return error;
-  const slots = new Map(sketch.points.map(([id], i) => [id, i * 2]));
-  const xy = sketch.points.flatMap(([, x, y]) => [x, y]);
-  const lines = indexLines(sketch.lines ?? [], slots, xy);
-  if (!lines) return "unsupported";
-  const rows = resolve(sketch, recipe, { slots, lines, xy });
-  return rows ? { sketch, rows, xy, lines } : "unsupported";
+  const geometry = indexGeometry(sketch);
+  if (!geometry) return "unsupported";
+  const rows = resolve(sketch, recipe, geometry);
+  return rows ? { sketch, rows, ...geometry } : "unsupported";
 }

@@ -2,8 +2,9 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { bindAdapter } from "@prism3d/cad/adapter";
-import { planeGcsAdapter, runPlaneGcs, sketchFormat, solutionFormat } from "@prism3d/cad/planegcs";
+import { planeGcsAdapter, runPlaneGcs, sketchFormat, sketchReferences, solutionFormat } from "@prism3d/cad/planegcs";
 import { cases, nativeRequests } from "./cases.mjs";
+import { drags, guideCases, invalidContacts } from "./guides.mjs";
 
 const hash = bytes => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 const wasm = readFileSync("target/planegcs/solver.wasm");
@@ -18,10 +19,10 @@ test("native comparison and browser matrix use the reviewed request stream", () 
   expect(inputs).toContain(`${hash(nativeRequests())}  requests.bin`);
 });
 
-function evaluate(client, { points, lines, constraints, parameters }, translation) {
-  const source = JSON.stringify({ points, lines, constraints, translation });
-  const references = [...points, ...lines ?? [], ...constraints].map(([id]) => id);
-  if (translation) references.push(translation[0]);
+function evaluate(client, { points, lines, rounds, guides, constraints, parameters }, translation) {
+  const sketch = { points, lines, rounds, guides, constraints, translation };
+  const source = JSON.stringify(sketch);
+  const references = sketchReferences(sketch);
   const recipe = {
     protocol: 1, operation: "sketch.solve", version: 1, pins, parameters, toleranceMm: 1e-7,
     inputs: [{
@@ -132,4 +133,32 @@ test("the gap and parallel equations remain independent across segment scales an
       });
     }
   }
+});
+
+test("infinite support is not contact; an ambiguous or out-of-domain drag admits no geometry", async () => {
+  const client = createClient(new AbortController(), () => {});
+  for (const example of invalidContacts) {
+    expect(await evaluate(client, example)).toEqual({ ok: false, reason: "failed" });
+  }
+  for (const { example, denied, desired, expected } of drags) {
+    const rejected = await evaluate(client, example, ["move", "project", ...denied]);
+    expect(rejected).toEqual({ ok: false, reason: "failed" });
+    const exact = await evaluate(client, example, ["move", "exact", ...desired]);
+    expect(exact).toEqual({ ok: false, reason: "constraint-conflict", inputId: "profile", references: ["move", "contact"] });
+    const retry = await evaluate(client, example, ["move", "project", ...desired]);
+    const { displacement } = JSON.parse(await retry.outputs[0].data.text());
+    expected.forEach((distance, i) => expect(displacement[i]).toBeCloseTo(distance, 7));
+  }
+});
+
+test("a circular drag checks both directed sweeps and keeps the solved radius", async () => {
+  const client = createClient(new AbortController(), () => {});
+  const orbit = {
+    ...guideCases[7], guides: [["pin", "arc", 0, 0, 3, 350, 110]], rounds: [["rim", "p", 2, 270, -100]],
+  };
+  expect(await evaluate(client, orbit, ["move", "project", -5, -5])).toEqual({ ok: false, reason: "failed" });
+  const result = await evaluate(client, orbit, ["move", "exact", -5, 5]);
+  expect(JSON.parse(await result.outputs[0].data.text())).toMatchObject({
+    points: [["p", 0, 5]], radii: [["rim", 2]], displacement: [-5, 5],
+  });
 });

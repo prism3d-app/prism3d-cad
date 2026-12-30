@@ -1,6 +1,6 @@
 import { bindAdapter } from "@prism3d/cad/adapter";
 import type { Pins, Recipe } from "@prism3d/cad";
-import { planeGcsAdapter, sketchFormat, solutionFormat, type Sketch, type SolvedSketch } from "@prism3d/cad/planegcs";
+import { planeGcsAdapter, sketchFormat, sketchReferences, solutionFormat, type Sketch, type SolvedSketch } from "@prism3d/cad/planegcs";
 
 async function digest(source: Blob) {
   const hash = await crypto.subtle.digest("SHA-256", await source.arrayBuffer());
@@ -15,8 +15,7 @@ export function consumer(pins: Pins) {
   }, grant.signal);
   return async (sketch: Sketch, parameters: Recipe["parameters"]) => {
     const source = new Blob([JSON.stringify(sketch)]);
-    const references = [...sketch.points, ...sketch.lines ?? [], ...sketch.constraints].map(([id]) => id);
-    if (sketch.translation) references.push(sketch.translation[0]);
+    const references = sketchReferences(sketch);
     const sha256 = await digest(source);
     const recipe: Recipe = {
       protocol: 1, operation: "sketch.solve", version: 1, pins, parameters, toleranceMm: 1e-7,
