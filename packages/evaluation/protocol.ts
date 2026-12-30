@@ -111,17 +111,20 @@ export function identifier(value: unknown): value is string {
   return typeof value === "string" && name.test(value);
 }
 
-function hash(value: unknown): boolean {
+export function hash(value: unknown): boolean {
   return typeof value === "string" && digest.test(value);
 }
 
 // Decode only JSON values. No class instances, getters or inherited fields on the wire.
-function fields(value: unknown, keys: string[]): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+export function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function validPins(value: unknown): boolean {
+export function fields(value: unknown, keys: string[]): value is Record<string, unknown> {
+  return record(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+}
+
+export function validPins(value: unknown): boolean {
   return fields(value, ["engine", "adapter", "extension"]) && Object.values(value).every(hash);
 }
 
@@ -157,7 +160,7 @@ function references(refs: unknown): boolean {
   return Array.isArray(refs) && refs.every(identifier) && new Set(refs).size === refs.length;
 }
 
-function source(value: unknown): boolean {
+export function source(value: unknown): value is Source {
   const keys = ["id", "representation", "sha256", "bytes", "references", "space", "units"];
   if (!fields(value, keys) && !fields(value, [...keys, "transform"])) return false;
   return identifier(value["id"]) && identifier(value["representation"]) && hash(value["sha256"])
@@ -165,25 +168,26 @@ function source(value: unknown): boolean {
     && references(value["references"]) && placement(value);
 }
 
-function output(value: unknown): boolean {
+export function output(value: unknown): value is Port {
   return fields(value, ["id", "representation"]) && identifier(value["id"]) && identifier(value["representation"]);
 }
 
-function ports(value: unknown, valid: (entry: unknown) => boolean, minimum: number): boolean {
+export function ports<T extends { id: string }>(
+  value: unknown, valid: (entry: unknown) => entry is T, minimum: number,
+): value is T[] {
   return Array.isArray(value) && value.length >= minimum && value.length <= 64 && value.every(valid)
     && new Set(value.map(entry => entry.id)).size === value.length;
 }
 
 function parameters(value: unknown): boolean {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    && Object.entries(value).every(([key, n]) => identifier(key) && Number.isFinite(n));
+  return record(value) && Object.entries(value).every(([key, n]) => identifier(key) && Number.isFinite(n));
 }
 
-function positive(value: unknown): value is number {
+export function positive(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
-function positiveInteger(value: unknown): boolean {
+export function positiveInteger(value: unknown): boolean {
   return positive(value) && Number.isSafeInteger(value);
 }
 
@@ -210,7 +214,7 @@ export function supports(operations: readonly Signature[], required: Signature):
     && matches(required.inputs, op.inputs) && matches(required.outputs, op.outputs));
 }
 
-function sameBuild(a: Pins, b: Pins): boolean {
+export function sameBuild(a: Pins, b: Pins): boolean {
   return a.engine === b.engine && a.adapter === b.adapter && a.extension === b.extension;
 }
 

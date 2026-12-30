@@ -1,6 +1,7 @@
 // Bundled in a temporary consumer directory with only the packed public entry points.
 import { placePointMm, type Description, type Recipe } from "@prism3d/cad";
 import { bindAdapter, type Adapter } from "@prism3d/cad/adapter";
+import { discover, Generator, type Declaration } from "@prism3d/cad/generator";
 import { centredOpeningMm } from "@prism3d/cad/qualification";
 
 const point = "fixture.xyz-json";
@@ -60,8 +61,42 @@ async function exercise() {
   };
 }
 
-self.onmessage = async ({ data }: MessageEvent<number | "evaluate">) => {
+async function generate() {
+  const command = "fixture.shelf";
+  const version = 1;
+  const operation = "fixture.board";
+  const json = JSON.stringify({
+    protocol: 1, command, version,
+    parameters: [
+      { id: "width", kind: "length", min: 1, max: 100, default: 40 },
+      { id: "wall", kind: "length", min: 1, max: 10, default: 2 },
+    ],
+    dependencies: [{ operation, version, inputs: [], output: { id: "shelf", representation: "board" }, toleranceMm: 0.01 }],
+    expansion: "executor",
+  } satisfies Declaration);
+  const found = await discover(json);
+  if (!found.ok) throw Error(found.reason);
+  const pin = { command, version, declarationSha256: found.declarationSha256,
+    packageSha256: "d".repeat(64), buildSha256: "e".repeat(64) };
+  const provider = { pins: description.pins, operations: [{ operation, version, inputs: [], outputs: ["board"] }] };
+  const limits = { maxSteps: 1, maxOutputBytes: 1024, timeoutMs: 1000 };
+  const client = new Generator(() => ({ pin, provider }), limits, async ({ id, requestSha256, values }) => {
+    const spanMm = Number(values["width"]) - 2 * Number(values["wall"]);
+    const result = spanMm > 0 ? [{ outputId: "shelf", parameters: { spanMm } }] : { invalidCombination: ["width", "wall"] };
+    return { id, requestSha256, json: JSON.stringify(result) };
+  });
+  const refused = await client.preview(json, { width: 4, wall: 2 });
+  const edit = await client.preview(json, { width: 52, wall: 2 });
+  if (!edit.ok) throw Error(edit.reason);
+  const shelf = edit.recipes.find(recipe => recipe.outputs.some(port => port.id === "shelf"));
+  if (!shelf) throw Error("Missing shelf");
+  const { spanMm } = shelf.parameters;
+  return { refused, spanMm };
+}
+
+self.onmessage = async ({ data }: MessageEvent<number | "evaluate" | "generate">) => {
   try {
+    if (data === "generate") return self.postMessage(await generate());
     self.postMessage(data === "evaluate" ? await exercise() : centredOpeningMm(6.2, data));
   } catch (error) {
     self.postMessage(error instanceof RangeError ? "invalid" : { error: String(error) });
