@@ -48,6 +48,13 @@ function subtract(a: number[], b: number[], scale = 1) {
   return a.map((n, i) => n - b[i]! * scale);
 }
 
+function gapGradient(xy: Float64Array, a: number, b: number, c: number) {
+  const u = segment(xy, a, b)!;
+  const projection = (xy[c]! - xy[a]!) * u.x + (xy[c + 1]! - xy[a + 1]!) * u.y;
+  const turn = difference(xy.length, b, a, -u.y / u.length, u.x / u.length);
+  return subtract(difference(xy.length, c, a, -u.y, u.x), turn, projection);
+}
+
 function gradients(xy: Float64Array, [kind, a, b, c, d]: Row) {
   const size = xy.length;
   if (kind === Kind.Scalar) return [difference(size, a, b, 1)];
@@ -61,8 +68,10 @@ function gradients(xy: Float64Array, [kind, a, b, c, d]: Row) {
   // Parallel, perpendicular and included angles all fix relative rotation.
   const relative = subtract(turn, difference(size, d, c, -v.y / v.length, v.x / v.length));
   if (kind !== Kind.Gap) return [relative];
-  const projection = (xy[c]! - xy[a]!) * u.x + (xy[c + 1]! - xy[a + 1]!) * u.y;
-  return [relative, subtract(difference(size, c, a, -u.y, u.x), turn, projection)];
+  // Either line defines the same separation once parallel. Use the longer
+  // baseline so a tiny segment's rotation cannot swamp independent translation.
+  const gap = u.length >= v.length ? gapGradient(xy, a, b, c) : gapGradient(xy, c, d, a);
+  return [relative, gap];
 }
 
 function degrees(xy: Float64Array, rows: Row[]) {

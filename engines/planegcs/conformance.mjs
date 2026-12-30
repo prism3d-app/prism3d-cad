@@ -116,3 +116,20 @@ test("a collapsed authored line is not a solution even when all its scalar equat
   expect(await evaluate(client, sketch)).toEqual({ ok: false, reason: "failed" });
   expect((await evaluate(client, { ...sketch, parameters: { w: 5 } })).ok).toBe(true);
 });
+
+test("the gap and parallel equations remain independent across segment scales and pair orders", async () => {
+  const client = createClient(new AbortController(), () => {});
+  for (const length of [0.000002, 1]) {
+    for (const pair of [["short", "long"], ["long", "short"]]) {
+      const points = [["a", 0, 0], ["b", length, 0], ["c", 10000, 1], ["d", -10000, 1]];
+      const result = await evaluate(client, {
+        points, lines: [["short", "a", "b"], ["long", "c", "d"]],
+        constraints: [["spacing", "gap", ...pair, "offset"]], parameters: { offset: 1 },
+      });
+      expect(result.ok).toBe(true);
+      expect(JSON.parse(await result.outputs[0].data.text())).toEqual({
+        points, freedom: { across: true, up: true, internal: 4 }, maxResidualMm: 0, displacement: [0, 0],
+      });
+    }
+  }
+});
