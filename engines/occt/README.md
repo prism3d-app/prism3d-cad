@@ -65,6 +65,33 @@ stated otherwise. No extra parameters or references are accepted.
 | `solid.holes` | One rectangular B-rep blank at the origin. Require `stock/top` and retain the blank ID. Specify the same four bore parameters plus `count` and +X `pitchMm` (zero for one hole). |
 | `solid.difference` | Two B-reps in target, cutter order, no parameters. Keep the target ID. Empty or split cuts refuse; never pick the largest fragment. |
 | `solid.pair` | Two B-reps, no parameters. Return both by input ID, in requested order, with no combining or implicit placement. |
+| `solid.revolve` | Revolve a rectangular radial section from `innerMm` to `outerMm` of height `heightMm` around +Z by `angleDeg` (through 360°). |
+| `solid.sweep` | Sweep a square `sideMm` along a straight +Z wire of length `heightMm`. |
+| `solid.loft` | Ruled solid between two squares of sides `sideMm` and `endMm`, aligned on their minimum XY corner and separated by `heightMm`. |
+| `solid.taper` | Draft a square prism (`sideMm`, `heightMm`) inward by `angleDeg` from vertical. Refuse collapsed tops. |
+| `solid.fillet`, `solid.chamfer` | One rectangular blank. Round by `radiusMm` or bevel by `distanceMm` at the named `stock/top-front` edge. |
+| `solid.shell` | One rectangular blank. Remove `stock/top` and offset remaining faces inward by `wallMm`. |
+| `solid.thread` | Cut a right-handed helical groove in a shaft of `radiusMm` and `heightMm` at `pitchMm`. 1–6 turns, pitch at least 0.25 mm and smaller than the shaft radius. |
+| `solid.outline` | Extrude an original block-letter F with `strokeMm` and `heightMm`. No file or font interpreter. |
+| `solid.pattern` | One B-rep, no references. Request `count` copies (1–8) along +X at `pitchMm`, zero for one member. Output IDs are `<source>/0` through `<source>/<count-1>` in any order. |
+
+The last nine operations are deliberately narrow fixtures for the
+[sketch-to-solid](https://github.com/prism3d-app/prism3d/issues/1215),
+[path](https://github.com/prism3d-app/prism3d/issues/1216),
+[finishing](https://github.com/prism3d-app/prism3d/issues/1217),
+[thread](https://github.com/prism3d-app/prism3d/issues/1218),
+[pattern](https://github.com/prism3d-app/prism3d/issues/1219),
+[multiple body](https://github.com/prism3d-app/prism3d/issues/1220) and
+[outline](https://github.com/prism3d-app/prism3d/issues/1221) requirements.
+They do not implement arbitrary sketches, guided sweeps, thread standards,
+font layout, arbitrary fillet chains or general topological naming. Finishing
+uses the unique plane at maximum Z or its edge at Y=0 on an origin-based
+box. Missing and ambiguous selections refuse instead of choosing an ordinal.
+The stock ID stays fixed after a dimension edit; pattern members keep their
+index even when the caller requests reversed output order. The thread is
+physical geometry, with groove depth 0.5 pitch, cover and root half-widths
+0.35 and 0.1 pitch, respectively. Classify points on opposite flanks at
+half-pitch intervals; a reduced-radius plain cylinder must not pass.
 
 Lengths are 0.01–1000 mm except the single-hole pitch; count is an integer
 from 1 to 16. Require 0.001 mm clearance at side walls, between holes and
@@ -107,8 +134,15 @@ The browser check reports the combined container peak after both runs.
   time and the entire no-swap container's peak at measurement, including
   extraction and Chromium startup (1 GiB ceiling). This does not measure
   the native kernel's working set or bound arbitrary user designs.
+- `bun run test:occt` also hands the fifteen browser-produced binary solids to
+  a separate native reader. Verify that each is a valid solid, recompute
+  bounds and volume natively and compare to both analytic controls and
+  browser values (absolute tolerances 0.001 mm and 0.001 mm³). Thread
+  volume is bounded by the root and outer cylinders, not evaluated as a
+  closed-form helix. Native readback tests interchange, not independent
+  native construction of every feature. No body files enter the SDK.
 - CI replays the browser case every time and rebuilds the native lock for
-  changes under `engines/occt`, workflow changes or missing base history.
+  changes to the OCCT adapter, fixtures, workflow or missing base history.
   To update a pin, inspect the new source, license files and toolchain,
   independently check dimensions, rebuild cleanly twice and review the
   resulting hashes and record together. Do not auto-accept differences.

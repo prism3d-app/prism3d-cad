@@ -1,10 +1,11 @@
 import type { Failure, Recipe, Repair, Source } from "./protocol";
+import { constructProfile, finish, type FeatureKernel } from "./features";
 
 type Point = { x: number; y: number; z: number };
 type Bounds = { xmin: number; ymin: number; zmin: number; xmax: number; ymax: number; zmax: number };
 
 /** Structural subset of the pinned binding; numeric handles never leave this worker. */
-export interface SolidKernel {
+export interface SolidKernel extends FeatureKernel {
   makeBox(x: number, y: number, z: number): number;
   makeCylinder(radius: number, height: number): number;
   makeLineEdge(start: Point, end: Point): number;
@@ -16,7 +17,7 @@ export interface SolidKernel {
   importStep(data: ArrayBuffer): number;
   fromBREPBinary(data: Uint8Array): number;
   toBREPBinary(shape: number): Uint8Array;
-  getSubShapes(shape: number, type: "solid" | "face"): number[];
+  getSubShapes(shape: number, type: "solid" | "face" | "edge"): number[];
   isValid(shape: number): boolean;
   isSolid(shape: number): boolean;
   getVolume(shape: number): number;
@@ -38,7 +39,10 @@ function single(k: SolidKernel, shape: number): number {
 // OCCT can wrap even a one-solid Boolean result in a compound. Do not apply
 // this unwrapping rule to imports: an assembly may also contain loose geometry.
 function cut(k: SolidKernel, stock: number, tool: number) {
-  const result = k.cut(stock, tool);
+  return oneResult(k, k.cut(stock, tool));
+}
+
+function oneResult(k: SolidKernel, result: number) {
   if (!k.isValid(result)) return "failed";
   const solids = k.getSubShapes(result, "solid");
   if (!solids.length) return "empty-result";
@@ -136,20 +140,48 @@ async function imported(k: SolidKernel, input: Blob) {
   return single(k, k.importStep(bytes));
 }
 
+function edit(k: SolidKernel, recipe: Recipe, stock: number): Built {
+  const { operation, inputs, parameters } = recipe;
+  const source = inputs[0]!;
+  if (operation === "solid.holes") return holes(k, source, stock, parameters);
+  if (operation === "solid.pattern") {
+    const bodies = new Map<string, number>();
+    for (const port of recipe.outputs) {
+      const index = Number(port.id.slice(source.id.length + 1));
+      bodies.set(port.id, single(k, k.translate(stock, parameters["pitchMm"]! * index, 0, 0)));
+    }
+    return { ok: true, bodies };
+  }
+  const result = finish(k, stock, recipe, () =>
+    rectangular(k, stock, k.getSubShapes(stock, "face"), k.getBoundingBox(stock)));
+  if (typeof result !== "number") return { ok: false, ...result };
+  return body(source.id, oneResult(k, result));
+}
+
 export async function buildSolid(k: SolidKernel, recipe: Recipe, sources: readonly Blob[]): Promise<Built> {
-  const { operation, inputs, parameters: p } = recipe;
+  const { operation, inputs } = recipe;
+  const id = recipe.outputs[0]!.id;
+  if (inputs.length === 0) return construct(k, recipe);
+  if (operation === "solid.import") return body(id, await imported(k, sources[0]!));
+  const load = async (blob: Blob) => single(k, k.fromBREPBinary(new Uint8Array(await blob.arrayBuffer())));
+  const first = await load(sources[0]!);
+  if (inputs.length === 1) return edit(k, recipe, first);
+  const second = await load(sources[1]!);
+  if (operation === "solid.difference") return body(id, cut(k, first, second));
+  if (operation !== "solid.pair") return unsupported;
+  return { ok: true, bodies: new Map([[inputs[0]!.id, first], [inputs[1]!.id, second]]) };
+}
+
+function construct(k: SolidKernel, recipe: Recipe): Built {
+  const { operation, parameters: p } = recipe;
   const id = recipe.outputs[0]!.id;
   switch (operation) {
     case "solid.extrude": return body(id, single(k, extrude(k, p)));
     case "solid.bracket": return body(id, bracket(k, p));
     case "solid.enclosure": return body(id, enclosure(k, p));
-    case "solid.import": return body(id, await imported(k, sources[0]!));
+    default: {
+      const result = constructProfile(k, operation, p);
+      return typeof result === "number" ? body(id, oneResult(k, result)) : unsupported;
+    }
   }
-  const load = async (blob: Blob) => single(k, k.fromBREPBinary(new Uint8Array(await blob.arrayBuffer())));
-  const first = await load(sources[0]!);
-  if (operation === "solid.holes") return holes(k, inputs[0]!, first, p);
-  const second = await load(sources[1]!);
-  if (operation === "solid.difference") return body(id, cut(k, first, second));
-  if (operation !== "solid.pair") return unsupported;
-  return { ok: true, bodies: new Map([[inputs[0]!.id, first], [inputs[1]!.id, second]]) };
 }
