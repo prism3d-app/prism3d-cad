@@ -44,6 +44,8 @@ and the [standalone worker](browser/consumer.ts) for the complete example.
 The worker uses the [adapter binding](docs/adapter.md) to check declared
 accuracy and budgets, release the session and exercise grant withdrawal.
 No engine is selected, downloaded or authorized by the SDK.
+Use [bounded incremental rebuilds](docs/evaluation.md#incremental-rebuilds)
+to reuse unchanged steps without retaining live geometry engines.
 
 ## Inspect geometry
 
