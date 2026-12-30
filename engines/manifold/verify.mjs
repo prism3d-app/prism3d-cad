@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 
 const artifacts = readFileSync(new URL("./artifacts.sha256", import.meta.url), "utf8").trim().split("\n");
 const inputs = readFileSync(new URL("./inputs.sha256", import.meta.url), "utf8").trim().split("\n");
@@ -19,11 +20,12 @@ export function checkedBytes(name, bytes) {
   return bytes;
 }
 
-export function peakMemory(limit) {
-  const counter = name => Number(readFileSync(`/sys/fs/cgroup/memory.${name}`, "utf8"));
-  assert.equal(counter("swap.max"), 0);
-  assert.equal(counter("max"), limit);
-  return { method: "isolated-no-swap-cgroup-peak", bytes: counter("peak") };
+export async function peakMemory(limit) {
+  const counter = async name => Number(await readFile(`/sys/fs/cgroup/memory.${name}`, "utf8"));
+  const [swap, maximum, bytes] = await Promise.all(["swap.max", "max", "peak"].map(counter));
+  assert.equal(swap, 0);
+  assert.equal(maximum, limit);
+  return { method: "isolated-no-swap-cgroup-peak", bytes };
 }
 
 // Runs verbatim in Chromium and Node. There is no generated JavaScript glue.

@@ -10,6 +10,7 @@ import { checkedBytes, lockedDigest, peakMemory } from "./verify.mjs";
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const asset = name => readFileSync(`target/manifold/${name}`);
 const wasm = checkedBytes("boolean.wasm", asset("boolean.wasm"));
+const sourceCommit = readFileSync(new URL("./upstream.commit", import.meta.url), "utf8").trim();
 const worker = asset("boolean-worker.js");
 const caller = asset("boolean.js");
 const pins = {
@@ -84,10 +85,10 @@ function inspect(bytes, test) {
   return { volumeMm3, boundsErrorMm };
 }
 
-function report(test, native, result, browser) {
+async function report(test, native, result, browser) {
   const output = Buffer.from(result.bytes);
   const target = {
-    sourceCommit: readFileSync(new URL("./upstream.commit", import.meta.url), "utf8").trim(),
+    sourceCommit,
     license: "Apache-2.0 AND MIT AND Zlib", capability: `mesh.${test.operation}/1`,
     fixtureSha256: hash(Buffer.concat([test.part, test.local.bytes, Buffer.from(JSON.stringify(test.local.placement))])),
     nativeSha256: lockedDigest("boolean"), wasmSha256: lockedDigest("boolean.wasm"),
@@ -104,7 +105,7 @@ function report(test, native, result, browser) {
   const observation = {
     target: { ...target, browser, platform: `${process.platform}-${process.arch}/wasm32-serial`, wasmSha256: pins.engine },
     inputBytes: criteria.inputBytes, outputBytes: output.length, elapsedMs: result.elapsedMs,
-    measurements: inspect(output, test), memory: peakMemory(criteria.maxResidentBytes),
+    measurements: inspect(output, test), memory: await peakMemory(criteria.maxResidentBytes),
     nativeAgreement: output.equals(native), topologyValid: true, unchangedRegions: true,
     recovery: result.recovery,
   };
@@ -120,7 +121,7 @@ try {
   const page = await consumer(browser);
   for (const { test, native } of batch) {
     const result = await evaluate(page, test);
-    if (native) report(test, native, result, `Chromium ${browser.version()}`);
+    if (native) await report(test, native, result, `Chromium ${browser.version()}`);
     else console.log(test.operation, result.reason);
   }
 } finally {

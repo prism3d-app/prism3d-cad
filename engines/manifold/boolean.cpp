@@ -1,6 +1,7 @@
 // Private bridge for the serial 4.0.0 build. One call per disposable worker.
 #include <manifold/manifold.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -38,6 +39,10 @@ bool validFaces(const MeshGL& mesh) {
   return true;
 }
 
+bool inDomain(float value) {
+  return std::isfinite(value) && std::abs(value) <= 256;
+}
+
 bool readMesh(const uint8_t* data, uint32_t size, MeshGL& mesh) {
   if (size < 8 || size > inputLimit) return false;
   uint32_t counts[2];
@@ -49,10 +54,8 @@ bool readMesh(const uint8_t* data, uint32_t size, MeshGL& mesh) {
   mesh.triVerts.resize(3 * triangles);
   std::memcpy(mesh.vertProperties.data(), data + 8, 12 * vertices);
   std::memcpy(mesh.triVerts.data(), data + 8 + 12 * vertices, 12 * triangles);
-  for (const float v : mesh.vertProperties) {
-    if (!std::isfinite(v) || std::abs(v) > 256) return false;
-  }
-  return validFaces(mesh);
+  return std::all_of(mesh.vertProperties.begin(), mesh.vertProperties.end(), inDomain) &&
+         validFaces(mesh);
 }
 
 bool decode(const uint8_t* data, uint32_t size, Manifold& body) {
@@ -114,19 +117,22 @@ extern "C" int combine(uint32_t op, uint32_t aBytes, uint32_t bBytes) {
 
 #ifndef __EMSCRIPTEN__
 // Test runner only: a stream of framed, already placed operands.
+static bool processRequest(uint32_t op, uint32_t a, uint32_t b) {
+  if (a > inputLimit || b > inputLimit) return false;
+  if (std::fread(left, 1, a, stdin) != a || std::fread(right, 1, b, stdin) != b)
+    return false;
+  const int32_t size = combine(op, a, b);
+  if (std::fwrite(&size, sizeof(size), 1, stdout) != 1) return false;
+  return size <= 0 || std::fwrite(output, 1, size, stdout) == size_t(size);
+}
+
 int main() {
   uint32_t request[3];
   for (;;) {
     const auto read = std::fread(request, 1, sizeof(request), stdin);
     if (read == 0) return std::ferror(stdin) ? 1 : 0;
     if (read != sizeof(request)) return 1;
-    const auto a = request[1], b = request[2];
-    if (a > inputLimit || b > inputLimit) return 1;
-    if (std::fread(left, 1, a, stdin) != a || std::fread(right, 1, b, stdin) != b)
-      return 1;
-    const int32_t size = combine(request[0], a, b);
-    if (std::fwrite(&size, sizeof(size), 1, stdout) != 1) return 1;
-    if (size > 0 && std::fwrite(output, 1, size, stdout) != size_t(size)) return 1;
+    if (!processRequest(request[0], request[1], request[2])) return 1;
   }
 }
 #endif

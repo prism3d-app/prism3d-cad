@@ -46,7 +46,7 @@ const observation = {
     wasmSha256: createHash("sha256").update(wasm).digest("hex"),
   },
   measurements, elapsedMs, inputBytes: 0, outputBytes: output.length,
-  memory: isolated ? peakMemory(criteria.maxResidentBytes) : null,
+  memory: isolated ? await peakMemory(criteria.maxResidentBytes) : null,
   nativeAgreement: output.equals(native), topologyValid: true, // malformed topology throws above
   unchangedRegions: !failures.includes("surface"),
   recovery: null, // no cancellable adapter in this deliberately fixed probe

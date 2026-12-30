@@ -1,4 +1,4 @@
-import type { Pins, Placement, Recipe, Source } from "@prism3d/cad";
+import type { Pins, Placement, Recipe, Result, Source } from "@prism3d/cad";
 import { bindAdapter } from "@prism3d/cad/adapter";
 import { manifoldAdapter, meshFormat } from "@prism3d/cad/manifold";
 
@@ -20,6 +20,24 @@ interface Example {
   placement: Placement;
 }
 
+function workerForFixture(loaded: () => void) {
+  const worker = new Worker("/boolean-worker.js", { type: "module" });
+  worker.addEventListener("message", event => {
+    if (event.data !== "loaded") return;
+    event.stopImmediatePropagation();
+    loaded();
+  });
+  return worker;
+}
+
+function recovery(refused: Result, interrupted: Result, retry: Result) {
+  return {
+    cancelled: !interrupted.ok && interrupted.reason === "cancelled",
+    refusedOverBudget: !refused.ok && refused.reason === "limit",
+    retried: retry.ok,
+  };
+}
+
 export async function exercise(pins: Pins, { operation, part, tool, placement }: Example) {
   const sources = [new Blob([part]), new Blob([tool])] as const;
   const inputs = [
@@ -33,15 +51,9 @@ export async function exercise(pins: Pins, { operation, part, tool, placement }:
   const limits = { maxInputBytes: 131072, maxOutputBytes: 262144, maxWorkingBytes: 33554432, timeoutMs: 10000 };
   const grant = new AbortController();
   let cancelOnLoad = false;
-  const adapter = manifoldAdapter(pins, () => {
-    const worker = new Worker("/boolean-worker.js", { type: "module" });
-    worker.addEventListener("message", event => {
-      if (event.data !== "loaded") return;
-      event.stopImmediatePropagation();
-      if (cancelOnLoad) client.cancel();
-    });
-    return worker;
-  });
+  const adapter = manifoldAdapter(pins, () => workerForFixture(() => {
+    if (cancelOnLoad) client.cancel();
+  }));
   const client = bindAdapter(adapter, limits, grant.signal);
   const evaluate = () => client.evaluate(JSON.stringify(recipe), sources);
   const tooLarge = new Blob([new Uint8Array(65537)]);
@@ -54,13 +66,11 @@ export async function exercise(pins: Pins, { operation, part, tool, placement }:
   const result = await evaluate();
   const elapsedMs = performance.now() - start;
   const unchanged = (await Promise.all(sources.map(digest))).every((value, i) => value === inputs[i]!.sha256);
-  const recovery = {
-    cancelled: !interrupted.ok && interrupted.reason === "cancelled",
-    refusedOverBudget: !refused.ok && refused.reason === "limit",
-    retried: result.ok,
-  };
-  if (!result.ok) return { reason: result.reason, unchanged, recovery };
+  if (!result.ok) return { reason: result.reason, unchanged };
   const output = result.outputs.find(port => port.id === "part");
   if (!output || output.units !== "mm" || output.space !== "design") throw new Error("Wrong Boolean output");
-  return { bytes: Array.from(new Uint8Array(await output.data.arrayBuffer())), elapsedMs, unchanged, recovery };
+  return {
+    bytes: Array.from(new Uint8Array(await output.data.arrayBuffer())), elapsedMs, unchanged,
+    recovery: recovery(refused, interrupted, result),
+  };
 }
