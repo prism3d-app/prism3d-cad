@@ -54,28 +54,37 @@ bool perimeter(const std::vector<Vertex>& points, std::map<unsigned, unsigned> n
   return next.empty() && convex(p.outline);
 }
 
-int readPoints(const uint8_t* bytes, std::vector<Vertex>& points, Prism& p) {
-  std::set<Vertex> unique;
-  for (auto& point : points) {
-    for (int k = 0; k < 3; ++k) {
-      float x;
-      std::memcpy(&x, bytes, 4);
-      bytes += 4;
-      if (!std::isfinite(x)) return Invalid;
-      if (std::abs(x) > 256 || std::trunc(x * grid) != x * grid) return Unsupported;
-      point[k] = int64_t(x * grid);
-    }
-    if (!unique.insert(point).second) return Invalid;
-    p.lo = std::min(p.lo, point[2]);
-    p.hi = std::max(p.hi, point[2]);
+int readVertex(const uint8_t* bytes, Vertex& point) {
+  for (int k = 0; k < 3; ++k) {
+    float x;
+    std::memcpy(&x, bytes + k * 4, 4);
+    if (!std::isfinite(x)) return Invalid;
+    if (std::abs(x) > 256 || std::trunc(x * grid) != x * grid) return Unsupported;
+    point[k] = int64_t(x * grid);
   }
+  return 0;
+}
+
+int checkPairs(const std::set<Vertex>& points, const Prism& p) {
   if (p.lo >= p.hi) return Invalid;
   for (auto v : points) {
     if (v[2] != p.lo && v[2] != p.hi) return Unsupported;
     v[2] = v[2] == p.lo ? p.hi : p.lo;
-    if (!unique.count(v)) return Unsupported;
+    if (!points.count(v)) return Unsupported;
   }
   return 0;
+}
+
+int readPoints(const uint8_t* bytes, std::vector<Vertex>& points, Prism& p) {
+  std::set<Vertex> unique;
+  for (auto& point : points) {
+    if (int error = readVertex(bytes, point)) return error;
+    bytes += 12;
+    if (!unique.insert(point).second) return Invalid;
+    p.lo = std::min(p.lo, point[2]);
+    p.hi = std::max(p.hi, point[2]);
+  }
+  return checkPairs(unique, p);
 }
 
 bool vertical(Vertex a, Vertex b, Vertex c) {
@@ -89,23 +98,35 @@ int faceKind(Vertex a, Vertex b, Vertex c, int64_t top) {
   return 0;
 }
 
+bool addRim(const Face& f, const std::vector<Vertex>& points, int64_t hi,
+            std::map<unsigned, unsigned>& next) {
+  for (int k = 0; k < 3; ++k) {
+    auto u = f[k], v = f[(k + 1) % 3];
+    if (points[u][2] == hi && points[v][2] == hi) return next.emplace(v, u).second;
+  }
+  return true;
+}
+
+bool addEdges(const Face& f, size_t n, std::set<Edge>& edges) {
+  for (int k = 0; k < 3; ++k) {
+    const auto a = f[k], b = f[(k + 1) % 3];
+    if (a >= n || a == b || !edges.emplace(a, b).second) return false;
+  }
+  return true;
+}
+
 int readFaces(const uint8_t* bytes, unsigned count, const std::vector<Vertex>& points, Prism& p) {
   std::set<Edge> edges;
   std::map<unsigned, unsigned> next;
   for (unsigned i = 0; i < count; ++i) {
     Face f;
     std::memcpy(f.data(), bytes + 12 * i, 12);
-    for (int k = 0; k < 3; ++k)
-      if (f[k] >= points.size() || !edges.emplace(f[k], f[(k + 1) % 3]).second) return Invalid;
+    if (!addEdges(f, points.size(), edges)) return Invalid;
     int kind = faceKind(points[f[0]], points[f[1]], points[f[2]], p.hi);
     if (kind < 0) return kind;
-    if (!kind) continue;
-    for (int k = 0; k < 3; ++k) {
-      auto u = f[k], v = f[(k + 1) % 3];
-      if (points[u][2] == p.hi && points[v][2] == p.hi && !next.emplace(v, u).second) return Invalid;
-    }
+    if (kind && !addRim(f, points, p.hi, next)) return Invalid;
   }
-  for (auto [a, b] : edges) if (a == b || !edges.count({b, a})) return Invalid;
+  for (auto [a, b] : edges) if (!edges.count({b, a})) return Invalid;
   return perimeter(points, next, p) ? 0 : Unsupported;
 }
 
@@ -118,8 +139,7 @@ int decode(const uint8_t* data, unsigned size, Prism& p) {
   if (n > 128 || count > 252) return Limit;
   std::vector<Vertex> points(n);
   if (int error = readPoints(data + 8, points, p)) return error;
-  if (int error = readFaces(data + 8 + 12 * n, count, points, p)) return error;
-  return count == 2 * n - 4 ? 0 : Unsupported;
+  return readFaces(data + 8 + 12 * n, count, points, p);
 }
 
 // Separating axes distinguish zero-volume contact from a gap. Do not
@@ -227,20 +247,7 @@ int connected(const std::set<Edge>& edges, size_t count) {
   return reached.size() == count ? 0 : Disconnected;
 }
 
-int encode(const Skin& skin) {
-  if (!skin.valid) return Failed;
-  if (skin.faces.empty()) return Empty;
-  if (skin.faces.size() > 1024) return Limit;
-  std::set<Edge> edges;
-  std::map<uint32_t, uint32_t> compact;
-  std::vector<Face> faces;
-  for (auto [key, f] : skin.faces) {
-    for (auto& id : f) id = compact.emplace(id, compact.size()).first->second;
-    for (int i = 0; i < 3; ++i)
-      if (!edges.emplace(f[i], f[(i + 1) % 3]).second) return Failed;
-    faces.push_back(f);
-  }
-  if (int error = connected(edges, compact.size())) return error;
+int writeMesh(const Skin& skin, const std::map<uint32_t, uint32_t>& compact, const std::vector<Face>& faces) {
   uint32_t counts[] = {uint32_t(compact.size()), uint32_t(faces.size())};
   std::memcpy(output, counts, 8);
   for (auto [point, id] : skin.ids) {
@@ -251,6 +258,22 @@ int encode(const Skin& skin) {
   }
   std::memcpy(output + 8 + compact.size() * 12, faces.data(), 12 * faces.size());
   return int(8 + 12 * (compact.size() + faces.size()));
+}
+
+int encode(const Skin& skin) {
+  if (!skin.valid) return Failed;
+  if (skin.faces.empty()) return Empty;
+  if (skin.faces.size() > 1024) return Limit;
+  std::set<Edge> edges;
+  std::map<uint32_t, uint32_t> compact;
+  std::vector<Face> faces;
+  for (auto [key, f] : skin.faces) {
+    for (auto& id : f) id = compact.emplace(id, compact.size()).first->second;
+    if (!addEdges(f, compact.size(), edges)) return Failed;
+    faces.push_back(f);
+  }
+  if (int error = connected(edges, compact.size())) return error;
+  return writeMesh(skin, compact, faces);
 }
 
 int checkOverlap(unsigned op, const Prism& a, const Prism& b) {
@@ -287,16 +310,7 @@ void layers(Skin& skin, const Paths64& triangles, int k, unsigned op, const Pris
 
 // Triangulate each disjoint footprint once. Use that same partition at
 // every Z break so adjacent layers share an identical horizontal interface.
-int compose(unsigned op, const Prism& a, const Prism& b) {
-  const int overlap = checkOverlap(op, a, b);
-  if (overlap < 0) return overlap;
-  if (!exactCrossings(a.outline, b.outline)) return Unsupported;
-  const Paths64 x{a.outline}, y{b.outline};
-  const auto fill = FillRule::NonZero;
-  Paths64 cells[] = {Difference(x, y, fill), Difference(y, x, fill), Intersect(x, y, fill)};
-  if (overlap && cells[2].empty()) return Failed;
-  if (Area(cells[0]) + Area(cells[2]) != Area(x) ||
-      Area(cells[1]) + Area(cells[2]) != Area(y)) return Failed;
+int assemble(unsigned op, const Prism& a, const Prism& b, const std::array<Paths64, 3>& cells) {
   Skin skin;
   for (int k = 0; k < 3; ++k) {
     if (cells[k].empty()) continue;
@@ -306,6 +320,19 @@ int compose(unsigned op, const Prism& a, const Prism& b) {
     layers(skin, triangles, k, op, a, b);
   }
   return encode(skin);
+}
+
+int compose(unsigned op, const Prism& a, const Prism& b) {
+  const int overlap = checkOverlap(op, a, b);
+  if (overlap < 0) return overlap;
+  if (!exactCrossings(a.outline, b.outline)) return Unsupported;
+  const Paths64 x{a.outline}, y{b.outline};
+  const auto fill = FillRule::NonZero;
+  std::array<Paths64, 3> cells{Difference(x, y, fill), Difference(y, x, fill), Intersect(x, y, fill)};
+  if (overlap && cells[2].empty()) return Failed;
+  if (Area(cells[0]) + Area(cells[2]) != Area(x) ||
+      Area(cells[1]) + Area(cells[2]) != Area(y)) return Failed;
+  return assemble(op, a, b, cells);
 }
 }  // namespace
 
