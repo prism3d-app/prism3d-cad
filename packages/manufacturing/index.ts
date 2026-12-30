@@ -15,6 +15,13 @@ function validReceipt(result: Result): result is Receipt {
     && Array.isArray(result.outputs) && result.outputs.length >= 1 && result.outputs.length <= 2;
 }
 
+function receipts(results: readonly Result[]): Receipt[] | undefined {
+  if (!Array.isArray(results) || !results.length || results.length > 2) return;
+  if (!results.every(validReceipt)) return;
+  const copies: Result[] = structuredClone([...results]);
+  return copies.every(validReceipt) ? copies : undefined;
+}
+
 function validOutput(output: Evaluated) {
   return output.space === "design" && output.units === "mm" && !("transform" in output)
     && output.representation === meshFormat && output.data instanceof Blob;
@@ -105,10 +112,9 @@ export async function validateManufacturing(plan: ManufacturingPlan, results: re
     if (!Array.isArray(plan.parts) || plan.parts.length > 2) return { ok: false, reason: "invalid-plan" };
     const snapshot = structuredClone(plan);
     if (!validPlan(snapshot)) return { ok: false, reason: "invalid-plan" };
-    if (!Array.isArray(results) || !results.length || results.length > 2 || !results.every(validReceipt)) {
-      return { ok: false, reason: "invalid-result" };
-    }
-    return await assemble(snapshot, structuredClone(results));
+    const copies = receipts(results);
+    if (!copies) return { ok: false, reason: "invalid-result" };
+    return await assemble(snapshot, copies);
   } catch {
     return { ok: false, reason: "invalid-result" };
   }

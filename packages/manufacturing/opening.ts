@@ -91,17 +91,19 @@ function closed(profile: Profile) {
   return !profile.next.size;
 }
 
+// A side leading away from the floor inside the expected wall could
+// signal an extra hole. Require an uninterrupted flat backing.
+function backing(profile: Profile, points: Vector[], depth: bigint, gap: number, maximum: number) {
+  if (gap > maximum || points.every(p => p[2] > depth)) return true;
+  if (!points.every(p => p[2] === depth)) return false;
+  if (gap === 0) profile.backed = true;
+  return true;
+}
+
 function inspectFace(profile: Profile, points: Vector[], depth: bigint, face: number, maximum: number) {
   if (points.some(p => p[2] < 0n)) return false;
   const { xy, gap } = projection(points);
-  if (points.every(p => p[2] >= depth)) {
-    // A side leading away from the floor inside the expected wall could
-    // signal an extra hole. Require an uninterrupted flat backing.
-    if (gap > maximum || points.every(p => p[2] > depth)) return true;
-    if (!points.every(p => p[2] === depth)) return false;
-    if (gap === 0) profile.backed = true;
-    return true;
-  }
+  if (points.every(p => p[2] >= depth)) return backing(profile, points, depth, gap, maximum);
   if (2 * gap < profile.diameter) {
     profile.diameter = 2 * gap;
     profile.limitingFace = face;
