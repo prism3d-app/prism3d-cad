@@ -1,7 +1,7 @@
 import { cross, dot, sub, vector, type Mesh, type Point } from "../analysis/geometry.ts";
 import { placePointMm, type Placement } from "../evaluation/protocol.ts";
 import { fill, patch, type PatchEdit } from "./patch.ts";
-import { checkBudget, corners, edgesOf, Region, surface } from "./region.ts";
+import { checkBudget, corners, edgesOf, Region, surface, type Edge } from "./region.ts";
 import { identity, result, type EditResult } from "./result.ts";
 
 export { selectRegion, type Pick, type Edge, type Region } from "./region.ts";
@@ -49,6 +49,16 @@ function transform(mesh: Mesh, region: Region, matrix: Matrix) {
   return result(mesh, surface(points, mesh.indices));
 }
 
+function checkWeldBoundary(mesh: Mesh, pair: Edge) {
+  const edges = edgesOf(mesh);
+  if (edges.get(pair.join(":"))!.faces.length === 1) return;
+  for (const { edge, faces } of edges.values()) {
+    if (faces.length === 1 && pair.some(i => edge.includes(i))) {
+      throw new RangeError("Cannot collapse interior edge onto boundary");
+    }
+  }
+}
+
 function weldEndpoints(mesh: Mesh, region: Region, { keep, toleranceMm }: Weld) {
   const pair = region.edges[0];
   if (region.edges.length !== 1 || !pair?.includes(keep)) throw new RangeError("Select one edge and endpoint");
@@ -56,14 +66,7 @@ function weldEndpoints(mesh: Mesh, region: Region, { keep, toleranceMm }: Weld) 
   const delta = sub(vector(mesh.points[keep]!), vector(mesh.points[drop]!));
   const [limit] = vector([toleranceMm, 0, 0]);
   if (limit <= 0n || dot(delta, delta) > limit * limit) throw new RangeError("Beyond weld tolerance");
-  const edges = edgesOf(mesh);
-  if (edges.get(pair.join(":"))!.faces.length === 2) {
-    for (const { edge, faces } of edges.values()) {
-      if (faces.length === 1 && (edge.includes(drop) || edge.includes(keep))) {
-        throw new RangeError("Cannot collapse interior edge onto boundary");
-      }
-    }
-  }
+  checkWeldBoundary(mesh, pair);
   return { keep, drop, pair };
 }
 
