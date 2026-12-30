@@ -88,11 +88,11 @@ function checkFrame(mesh: Mesh) {
   }
 }
 
-export function triangles(mesh: Mesh) {
+export function triangles(mesh: Mesh, faceLimit = maxFaces) {
   checkFrame(mesh);
   const { points, indices } = mesh;
   if (!Array.isArray(points) || !Array.isArray(indices) || !indices.length || indices.length % 3
-    || indices.length > 3 * maxFaces || points.length > indices.length) {
+    || indices.length > 3 * faceLimit || points.length > indices.length) {
     throw new RangeError("Invalid or excessive triangle counts");
   }
   const vertices = Array.from(points, vector);

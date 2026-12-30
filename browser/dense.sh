@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+image=mcr.microsoft.com/playwright@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+mkdir -p target
+work=$(mktemp -d "$PWD/target/dense.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+node --input-type=module -e 'import { packConsumer } from "./browser/pack.mjs";
+  packConsumer(["dense.ts", "dense-worker.ts", "dense-fixtures.ts"], process.argv[1])' "$work"
+for case in mechanical organic strip; do
+    docker run --rm --init --platform linux/arm64 --network none \
+        --memory=1g --memory-swap=1g --shm-size=256m \
+        --mount "type=bind,src=$PWD/node_modules,dst=/suite/node_modules,readonly" \
+        --mount "type=bind,src=$PWD/browser/dense-run.mjs,dst=/suite/dense-run.mjs,readonly" \
+        --mount "type=bind,src=$work,dst=/suite/target/dense,readonly" \
+        -w /suite "$image" node dense-run.mjs "$case"
+done

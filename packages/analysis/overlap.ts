@@ -34,8 +34,11 @@ function overlaps(a: Triangle, b: Triangle, axis: number) {
 }
 
 /** Visit each overlapping pair of closed boxes once, without storing the pairs. */
-export function visitOverlaps(faces: Triangle[], visit: (a: Triangle, b: Triangle) => void) {
-  const { axis, ordered } = sweep(faces);
+export function visitOverlaps(
+  faces: Triangle[], visit: (a: Triangle, b: Triangle) => void, admit?: (pairs: number) => void,
+) {
+  const { axis, ordered, pairs } = sweep(faces);
+  admit?.(pairs);
   const u = (axis + 1) % 3, v = (axis + 2) % 3;
   for (const [i, a] of ordered.entries()) {
     for (let j = i + 1; j < ordered.length; j++) {
