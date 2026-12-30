@@ -68,5 +68,6 @@ jobs:
       - run: bun run check
       - run: bunx playwright install --with-deps chromium
       - run: bun run test:browser
-      - run: shellcheck engines/manifold/*.sh
+      - run: shellcheck engines/manifold/*.sh engines/planegcs/*.sh
       - run: bun run test:manifold
+      - run: bun run test:planegcs

@@ -33,6 +33,11 @@ probe and a separate two-operand bridge from pinned upstream source. A packed
 consumer exercises union, difference and intersection in disposable workers.
 See [qualification evidence](docs/qualification.md) for the report and limits.
 
+`bun run test:planegcs` uses Linux ARM64 Docker and `curl` to rebuild a
+[fixed sketch probe](engines/planegcs/README.md). Compare native and
+browser dimensions and remaining freedom before and after anchoring a
+rectangle. This is a build check, not a public sketch solver or qualification.
+
 ## Evaluate one operation
 
 Import `Evaluator` from `@prism3d/cad` in a TypeScript-aware bundler.
