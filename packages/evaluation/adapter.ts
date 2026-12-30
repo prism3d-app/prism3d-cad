@@ -27,11 +27,15 @@ export interface Adapter {
   open(limits: AdapterLimits): Session;
 }
 
+function validSize(n: number): boolean {
+  return Number.isSafeInteger(n) && n > 0;
+}
+
 function check(toleranceMm: number, need: Requirements | null, limits: AdapterLimits) {
   if (need === null) return "unsupported";
   if (!Number.isFinite(need.errorMm) || need.errorMm < 0) return "failed";
+  if (![need.workingBytes, need.outputBytes].every(validSize)) return "failed";
   if (need.errorMm > toleranceMm) return "unsupported";
-  if (![need.workingBytes, need.outputBytes].every(n => Number.isSafeInteger(n) && n > 0)) return "failed";
   if (need.workingBytes > limits.maxWorkingBytes || need.outputBytes > limits.maxOutputBytes) return "limit";
   return undefined;
 }
@@ -58,7 +62,7 @@ async function runSession(session: Session, job: Job): Promise<Reply> {
 
 /** Bind one verified provider to one host-owned grant. A new grant requires a new binding. */
 export function bindAdapter(adapter: Adapter, limits: AdapterLimits, grant: AbortSignal): Evaluator {
-  if (!Number.isSafeInteger(limits.maxWorkingBytes) || limits.maxWorkingBytes <= 0) {
+  if (!validSize(limits.maxWorkingBytes)) {
     throw new RangeError("Invalid CAD working memory limit");
   }
   const { maxInputBytes, maxOutputBytes, maxWorkingBytes, timeoutMs } = limits;

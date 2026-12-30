@@ -22,6 +22,19 @@ async function sha256(bytes: BufferSource): Promise<string> {
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function snapshotSources(sources: readonly Blob[], count: number, budget: number) {
+  if (!Array.isArray(sources) || sources.length !== count) return "invalid-request";
+  const snapshot: Blob[] = [];
+  for (const source of sources) {
+    if (!(source instanceof Blob)) return "invalid-request";
+    const data = Blob.prototype.slice.call(source);
+    budget -= data.size;
+    if (budget < 0) return "limit";
+    snapshot.push(data);
+  }
+  return snapshot;
+}
+
 async function verifySources(recipe: Recipe, sources: readonly Blob[], signal: AbortSignal): Promise<boolean> {
   for (const [index, input] of recipe.inputs.entries()) {
     signal.throwIfAborted();
@@ -159,16 +172,8 @@ export class Evaluator {
     const refusal = this.#admission?.check(structuredClone(recipe));
     if (refusal) return { ok: false, reason: refusal };
     signal.throwIfAborted();
-    if (!Array.isArray(sources) || sources.length !== recipe.inputs.length) return { ok: false, reason: "invalid-request" };
-    const snapshot: Blob[] = [];
-    let budget = this.#limits.maxInputBytes;
-    for (const source of sources) {
-      if (!(source instanceof Blob)) return { ok: false, reason: "invalid-request" };
-      const data = Blob.prototype.slice.call(source);
-      budget -= data.size;
-      if (budget < 0) return { ok: false, reason: "limit" };
-      snapshot.push(data);
-    }
+    const snapshot = snapshotSources(sources, recipe.inputs.length, this.#limits.maxInputBytes);
+    if (typeof snapshot === "string") return { ok: false, reason: snapshot };
     if (!await verifySources(recipe, snapshot, signal)) return { ok: false, reason: "source-mismatch" };
     const recipeSha256 = await sha256(new TextEncoder().encode(json));
     signal.throwIfAborted();
