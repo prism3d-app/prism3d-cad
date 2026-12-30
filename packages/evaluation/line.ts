@@ -51,7 +51,8 @@ export function signedGap(xy: Coordinates, a: number, b: number, c: number) {
   return u.x * (xy[c + 1]! - xy[a + 1]!) - u.y * (xy[c]! - xy[a]!);
 }
 
-function pair(kind: Relation[1], first: Segment, second: Segment, xy: Coordinates, value: number): Row | undefined {
+type PairKind = Exclude<Relation[1], "length" | "direction">;
+function pair(kind: PairKind, first: Segment, second: Segment, xy: Coordinates, value: number): Row | undefined {
   const [a, b] = first, [c, d] = second;
   switch (kind) {
     case "parallel": return [Kind.Parallel, a, b, c, d, 0];
@@ -63,7 +64,6 @@ function pair(kind: Relation[1], first: Segment, second: Segment, xy: Coordinate
       if (value <= minimumMm || Math.min(Math.abs(start), Math.abs(end)) <= minimumMm || start * end < 0) return;
       return [Kind.Gap, a, b, c, d, value];
     }
-    default: return;
   }
 }
 

@@ -109,7 +109,7 @@ An executor must echo `id` and `recipeSha256` on every reply:
   constraint IDs; the evaluator checks scope, not the mathematical cause.
   The set need not be minimal. Use `failed` rather than inventing IDs when
   the cause cannot be located. Keep the previous sketch on any refusal.
-  See the bounded [PlaneGCS adapter](../engines/planegcs/README.md#solve-an-axial-sketch).
+  See the bounded [PlaneGCS adapter](../engines/planegcs/README.md#solve-a-sketch).
   This diagnostic does not advertise an installed solver.
 - The client also reports `invalid-request`, `source-mismatch`, `stale`,
   `missing-input`, `invalid-result`, `cancelled` or `timeout`. A host exception yields `failed`.

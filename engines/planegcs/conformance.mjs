@@ -83,3 +83,33 @@ test("a single horizontal constraint preserves three freedoms and a free line tr
     maxResidualMm: 0, displacement: [2, -1],
   });
 });
+
+test("opposite traversal, redundant parallel gaps and a free component keep the same motion", async () => {
+  const client = createClient(new AbortController(), () => {});
+  const sketch = {
+    points: [["a", 1, 1], ["b", 4, 1], ["c", 5, 3], ["d", 2, 3]],
+    lines: [["lower", "a", "b"], ["upper", "c", "d"]],
+    constraints: [["space", "gap", "lower", "upper", "offset"]],
+    parameters: { offset: 2 },
+  };
+  for (const extra of [[], [["redundant", "gap", "upper", "lower", "offset"]]]) {
+    const request = { ...sketch, constraints: [...sketch.constraints, ...extra] };
+    const result = await evaluate(client, request, ["move", "exact", -1, 5]);
+    expect(result.ok).toBe(true);
+    expect(JSON.parse(await result.outputs[0].data.text())).toEqual({
+      points: [["a", 0, 6], ["b", 3, 6], ["c", 4, 8], ["d", 1, 8]],
+      freedom: { across: true, up: true, internal: 4 }, maxResidualMm: 0, displacement: [-1, 5],
+    });
+  }
+});
+
+test("a collapsed authored line is not a solution even when all its scalar equations hold", async () => {
+  const client = createClient(new AbortController(), () => {});
+  const sketch = {
+    points: [["a", 0, 0], ["b", 5, 0]], lines: [["segment", "a", "b"]],
+    constraints: [["axis", "horizontal", "a", "b"], ["span", "dx", "a", "b", "w"]],
+    parameters: { w: 0 },
+  };
+  expect(await evaluate(client, sketch)).toEqual({ ok: false, reason: "failed" });
+  expect((await evaluate(client, { ...sketch, parameters: { w: 5 } })).ok).toBe(true);
+});
