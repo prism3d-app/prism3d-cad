@@ -11,6 +11,7 @@
     "packages/attachments/*.ts",
     "packages/evaluation/*.ts",
     "packages/polygon/*.ts",
+    "packages/protection/*.ts",
     "packages/sculpt/*.ts",
     "packages/qualification/index.ts",
     "packages/qualification/bore.ts",
@@ -30,6 +31,7 @@
     "./manifold": "./packages/evaluation/manifold.ts",
     "./occt": "./packages/evaluation/occt.ts",
     "./polygon": "./packages/polygon/index.ts",
+    "./protection": "./packages/protection/index.ts",
     "./sculpt": "./packages/sculpt/index.ts",
     "./qualification": "./packages/qualification/index.ts"
   },

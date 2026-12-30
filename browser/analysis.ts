@@ -3,6 +3,7 @@ import { createPrimitive, editRegion, refineRegion, selectRegion } from "@prism3
 import { Evaluator, type Recipe } from "@prism3d/cad";
 import { validateManufacturing, type ManufacturingPlan } from "@prism3d/cad/manufacturing";
 import { meshFormat } from "@prism3d/cad/manifold";
+import { checkInterface, type InterfacePlan } from "@prism3d/cad/protection";
 import { splitKeyed } from "@prism3d/cad/attachments";
 
 const patch: Mesh = {
@@ -56,6 +57,26 @@ function refinePatch() {
   };
 }
 
+function protectSeat(source: Mesh, candidate: Mesh) {
+  const block = createPrimitive({ kind: "box", sizeMm: [6, 6, 2] });
+  const plan: InterfacePlan = {
+    anchor: { kind: "seat", name: "miniature/seat", origin: [0, 0, 0], inward: [0, 0, 1] },
+    gauge: { ...block, points: block.points.map(([x, y, z]) => [x, y, z - 2.5]) },
+    minClearanceMm: 0.49, maxDeviationMm: 0,
+  };
+  const region = selectRegion(source, { kind: "faces", ids: [0, 1] });
+  const crossed = editRegion(source, region, {
+    kind: "transform", matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0.25],
+  }, 28);
+  const refused = checkInterface(plan, source, crossed.mesh);
+  const remote = checkInterface(plan, source, candidate);
+  if (!remote.ok) throw new Error(remote.reason);
+  return {
+    refused: !refused.ok && refused.reason, name: remote.name,
+    gap: remote.candidate.clearance.distanceMm, deviation: remote.deviation.upperMm,
+  };
+}
+
 function editTip() {
   const box = createPrimitive({ kind: "box", sizeMm: [20, 16, 4] });
   const top = selectRegion(box, { kind: "faces", ids: [2, 3] });
@@ -75,6 +96,7 @@ function editTip() {
     kind: "transform", matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 2],
   }, 28);
   return {
+    protection: protectSeat(body.mesh, edited.mesh),
     source: body.mesh,
     refused, before: inspectMesh(body.mesh).volumeMm3, point: edited.mesh.points[12],
     seat: edited.mesh.points[0], oldTop: body.remap.faces[2], original: box.points.length,

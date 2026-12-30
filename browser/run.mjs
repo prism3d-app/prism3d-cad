@@ -55,7 +55,8 @@ try {
       xyz: "[-8,18,31]", digest: "4b1a9c4bedf9d573c8b56d5c8485d68bf09c66ac039afbe7168a6ee4cd8c8569", original: "[1,2,3]",
     });
     const { split, ...analysis } = replies.analysis;
-    const { source, ...polygon } = analysis.polygon;
+    const { source, protection, ...polygon } = analysis.polygon;
+    assert.deepEqual(protection, { refused: "anchor", name: "miniature/seat", gap: 0.5, deviation: 0 });
     assert.deepEqual({ ...analysis, polygon }, {
       wallMm: 0.25, unavailable: ["build-volume", "overhang", "small-gap"],
       detail: { counts: [3, 1, 3], lost: null, bound: 0, restored: [0, 1, 2] },

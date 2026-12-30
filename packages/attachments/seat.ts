@@ -1,6 +1,6 @@
-import { design, vector, type Mesh, type Point } from "../analysis/geometry.ts";
+import { design, type Mesh, type Point } from "../analysis/geometry.ts";
 import { inspectMesh } from "../analysis/inspect.ts";
-import { identifier } from "../evaluation/protocol.ts";
+import { validFrame } from "../manufacturing/plan.ts";
 import { checkBudget, corners, edgesOf } from "../polygon/region.ts";
 
 export interface Axis {
@@ -11,13 +11,9 @@ export interface Axis {
 
 /** Right-handed local frame; positive axial distance points out of the stock. */
 export function frame({ name, origin, direction }: Axis) {
-  vector(origin);
-  vector(direction);
+  if (!validFrame(name, origin, direction)) throw new RangeError("Expected a named signed coordinate axis");
   const z = direction.findIndex(x => x !== 0);
   const sign = direction[z]!;
-  if (!identifier(name) || direction.filter(Boolean).length !== 1 || Math.abs(sign) !== 1) {
-    throw new RangeError("Expected a named signed coordinate axis");
-  }
   const x = (z + 1) % 3, y = (z + 2) % 3;
   return {
     height: (p: Point) => sign * (p[z]! - origin[z]!),
