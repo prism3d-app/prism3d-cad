@@ -98,14 +98,25 @@ test("surface tolerance, not a viewport label, controls reuse", async () => {
   expect((await validateManufacturing(plan, [result])).ok).toBe(true);
 });
 
+test("a single output ID cannot hide a disconnected second body", async () => {
+  const a = stock(1, 3.1, 12), b = stock(-1, 3.1, 12);
+  const offset = a.xyz.length / 3;
+  a.indices.push(...b.indices.map(i => i + offset));
+  a.xyz.push(...b.xyz.map((x, i) => i % 3 === 0 ? x + 20 : x));
+  const { plan, result } = await joined(a);
+  await refuse(plan, [result], "topology");
+});
+
 test("reject either undersize pocket, coarse faceting, oversize, taper and an obstructed floor", async () => {
   const taper = stock(1);
   taper.xyz[15] = 2.8; // first inner lower vertex
   const bump = stock(1);
   bump.xyz[5] = 1.5; // centre of pocket floor
+  const sloped = stock(1);
+  sloped.xyz[5] = 2.2;
   for (const { plan, result } of [
     await pair(stock(1, 3)), await pair(stock(1), stock(-1, 3)), await pair(stock(1, 3.1, 12)),
-    await pair(stock(1, 3.3)), await pair(taper), await pair(bump),
+    await pair(stock(1, 3.3)), await pair(taper), await pair(bump), await pair(sloped),
   ]) {
     await refuse(plan, [result], "opening");
   }
@@ -121,5 +132,7 @@ test("uncertainty, ambiguous names and wrong axes cannot silently remove a featu
     await refuse({ ...plan, parts: [a, { ...b, opening: { ...b.opening, ...patch } }] } as ManufacturingPlan, [result], "invalid-plan");
   }
   await refuse(plan, [{ ...result, outputs: result.outputs.slice(1) }], "outputs");
+  await refuse({ ...plan, parts: [a, b, a] } as unknown as ManufacturingPlan, [result], "invalid-plan");
+  await refuse({ ...plan, parts: [a, { ...b, opening: undefined }] } as unknown as ManufacturingPlan, [result], "invalid-result");
   expect((await validateManufacturing(plan, [result])).ok).toBe(true);
 });

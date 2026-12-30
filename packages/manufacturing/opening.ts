@@ -95,7 +95,11 @@ function inspectFace(profile: Profile, points: Vector[], depth: bigint, face: nu
   if (points.some(p => p[2] < 0n)) return false;
   const { xy, gap } = projection(points);
   if (points.every(p => p[2] >= depth)) {
-    if (gap === 0 && points.every(p => p[2] === depth)) profile.backed = true;
+    // A side leading away from the floor inside the expected wall could
+    // signal an extra hole. Require an uninterrupted flat backing.
+    if (gap > maximum || points.every(p => p[2] > depth)) return true;
+    if (!points.every(p => p[2] === depth)) return false;
+    if (gap === 0) profile.backed = true;
     return true;
   }
   if (2 * gap < profile.diameter) {

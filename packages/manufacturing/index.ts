@@ -1,4 +1,4 @@
-import { decodeMesh, inspectMesh } from "../analysis/index.ts";
+import { decodeMesh, inspectMesh, type Mesh } from "../analysis/index.ts";
 import { maxMeshBytes } from "../analysis/geometry.ts";
 import { identifier, parseRecipe, sha256, validPlacements, type Evaluated, type Result } from "../evaluation/protocol.ts";
 import { meshFormat } from "../evaluation/manifold.ts";
@@ -51,7 +51,16 @@ async function readOutput(output: Evaluated, digest: string): Promise<ArrayBuffe
   return bytes;
 }
 
-async function checkPart(part: Part & { opening?: Opening }, result: Receipt, limit: number): Promise<CheckedPart | Refused> {
+function dimensions(mesh: Mesh, part: Part & { opening?: Opening }) {
+  const { volumeMm3, volumeErrorMm3 } = inspectMesh(mesh);
+  if (volumeMm3 === null || volumeErrorMm3 === null) return "topology";
+  if (!matchesPose(mesh, part.pose)) return "pose";
+  const opening = part.opening ? measureOpening(mesh, part.opening) : null;
+  if (part.opening && !opening) return "opening";
+  return { volumeMm3, volumeErrorMm3, opening };
+}
+
+async function checkPart(part: ManufacturingPlan["parts"][number], result: Receipt, limit: number): Promise<CheckedPart | Refused> {
   const { id, sha256: digest, surfaceErrorMm, pose } = part;
   const output = result.outputs.find(o => o.id === id)!;
   const { recipe, recipeSha256 } = result.provenance;
@@ -59,15 +68,12 @@ async function checkPart(part: Part & { opening?: Opening }, result: Receipt, li
   const bytes = await readOutput(output, digest);
   if ("reason" in bytes) return bytes;
   const mesh = decodeMesh(new Uint8Array(bytes), surfaceErrorMm);
-  const { volumeMm3, volumeErrorMm3 } = inspectMesh(mesh);
-  if (volumeMm3 === null || volumeErrorMm3 === null) return { ok: false, reason: "topology" };
-  if (!matchesPose(mesh, pose)) return { ok: false, reason: "pose" };
-  const opening = part.opening ? measureOpening(mesh, part.opening) : null;
-  if (part.opening && !opening) return { ok: false, reason: "opening" };
+  const measured = dimensions(mesh, part);
+  if (typeof measured === "string") return { ok: false, reason: measured };
   return {
     id, representation: meshFormat, space: "design", units: "mm", sha256: digest,
     bytes: bytes.byteLength, data: new Blob([bytes]), provenance: { id: result.provenance.id, recipeSha256 },
-    pose, surfaceErrorMm, components: 1, volumeMm3, volumeErrorMm3, opening,
+    pose, surfaceErrorMm, components: 1, ...measured,
   };
 }
 
@@ -96,11 +102,13 @@ async function assemble(plan: ManufacturingPlan, results: Receipt[]): Promise<Ma
  * authority on return, and owns any separate process advice. */
 export async function validateManufacturing(plan: ManufacturingPlan, results: readonly Result[]): Promise<ManufacturingResult> {
   try {
-    if (!validPlan(plan)) return { ok: false, reason: "invalid-plan" };
+    if (!Array.isArray(plan.parts) || plan.parts.length > 2) return { ok: false, reason: "invalid-plan" };
+    const snapshot = structuredClone(plan);
+    if (!validPlan(snapshot)) return { ok: false, reason: "invalid-plan" };
     if (!Array.isArray(results) || !results.length || results.length > 2 || !results.every(validReceipt)) {
       return { ok: false, reason: "invalid-result" };
     }
-    return await assemble(structuredClone(plan), structuredClone(results));
+    return await assemble(snapshot, structuredClone(results));
   } catch {
     return { ok: false, reason: "invalid-result" };
   }

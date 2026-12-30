@@ -24,13 +24,16 @@ function validPart(part: Part) {
     && (part.surfaceErrorMm === 0 || positive(part.surfaceErrorMm));
 }
 
+function validPair(parts: Extract<ManufacturingPlan, { mode: "detachable" }>["parts"]) {
+  const [a, b] = parts;
+  return parts.length === 2 && validPart(a) && validPart(b) && a.id !== b.id && paired(a.opening, b.opening);
+}
+
 export function validPlan(plan: ManufacturingPlan) {
   if (!positive(plan.surfaceToleranceMm) || !Array.isArray(plan.parts)) return false;
   const { parts } = plan;
   if (plan.mode === "joined") return parts.length === 1 && validPart(parts[0]) && !("opening" in parts[0]);
-  if (plan.mode !== "detachable" || plan.parts.length !== 2) return false;
-  const [a, b] = plan.parts;
-  return validPart(a) && validPart(b) && a.id !== b.id && paired(a.opening, b.opening);
+  return plan.mode === "detachable" && validPair(plan.parts);
 }
 
 /** These are design-space landmarks in the approved float32 output, not
