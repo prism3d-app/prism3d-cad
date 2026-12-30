@@ -8,6 +8,7 @@
   "files": [
     "packages/analysis/*.ts",
     "packages/manufacturing/*.ts",
+    "packages/attachments/*.ts",
     "packages/evaluation/*.ts",
     "packages/polygon/*.ts",
     "packages/protection/*.ts",
@@ -25,6 +26,7 @@
     "./analysis": "./packages/analysis/index.ts",
     "./comparison": "./packages/evaluation/comparison.ts",
     "./manufacturing": "./packages/manufacturing/index.ts",
+    "./attachments": "./packages/attachments/index.ts",
     "./adapter": "./packages/evaluation/adapter.ts",
     "./planegcs": "./packages/evaluation/planegcs.ts",
     "./manifold": "./packages/evaluation/manifold.ts",

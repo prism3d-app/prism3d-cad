@@ -4,6 +4,7 @@ import { Evaluator, type Recipe } from "@prism3d/cad";
 import { validateManufacturing, type ManufacturingPlan } from "@prism3d/cad/manufacturing";
 import { meshFormat } from "@prism3d/cad/manifold";
 import { checkInterface, type InterfacePlan } from "@prism3d/cad/protection";
+import { splitKeyed } from "@prism3d/cad/attachments";
 import { reconstructHandle, type HandlePlan, type Observation } from "@prism3d/cad/scan";
 
 function scan() {
@@ -118,6 +119,15 @@ function editTip() {
   };
 }
 
+function split() {
+  const mesh = createPrimitive({ kind: "box", sizeMm: [300, 40, 20] });
+  const { first, second } = splitKeyed(mesh, {
+    axis: { name: "seam", origin: [20, 1, 9], direction: [1, 0, 0] },
+    widthMm: 8, heightMm: 4, depthMm: 6, clearanceMm: 0.2, minWallMm: 2, maxFaces: 64,
+  });
+  return [first, second].map(piece => inspectMesh(piece.mesh).volumeMm3);
+}
+
 self.onmessage = async () => {
   const reference: Mesh = { ...patch, points: [[0, 0, 1], [2, 0, 1], [0, 2, 1]] };
   const report = inspectMesh(patch);
@@ -134,5 +144,6 @@ self.onmessage = async () => {
     segments: cut.segments, distance: clearance(patch, reference).distanceMm,
     samples: deviation(patch, reference).samples.map(s => s.distanceMm),
     manufacturing: await manufacturing(),
+    split: split(),
   });
 };

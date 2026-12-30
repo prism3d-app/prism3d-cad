@@ -84,6 +84,10 @@ against an independent manufacturing plan. Reuse requires current evaluation
 receipts, exact placed bytes, surface evidence and, for detachable parts,
 two measured magnet recesses. It neither rewrites sources nor slices.
 
+Use `@prism3d/cad/attachments` to [form paired recesses, pins and keyed
+splits, or hollow a freeform mesh](docs/attachments.md). These are geometry
+operations, not a substitute for checking the final manufacturing bytes.
+
 ## Edit a polygon surface
 
 Use `@prism3d/cad/polygon` to [create a primitive, select a region and

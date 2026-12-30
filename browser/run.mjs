@@ -54,9 +54,10 @@ try {
       reused: true, retained: 10, afterWithdrawal: 0,
       xyz: "[-8,18,31]", digest: "4b1a9c4bedf9d573c8b56d5c8485d68bf09c66ac039afbe7168a6ee4cd8c8569", original: "[1,2,3]",
     });
-    const { source, protection, ...polygon } = replies.analysis.polygon;
+    const { split, ...analysis } = replies.analysis;
+    const { source, protection, ...polygon } = analysis.polygon;
     assert.deepEqual(protection, { refused: "anchor", name: "miniature/seat", gap: 0.5, deviation: 0 });
-    assert.deepEqual({ ...replies.analysis, polygon }, {
+    assert.deepEqual({ ...analysis, polygon }, {
       scan: { refused: "hole", faces: 24 },
       wallMm: 0.25, unavailable: ["build-volume", "overhang", "small-gap"],
       detail: { counts: [3, 1, 3], lost: null, bound: 0, restored: [0, 1, 2] },
@@ -65,6 +66,9 @@ try {
       volume: null, defects: ["open-edge", "open-edge", "open-edge"], distance: 1,
       segments: [{ face: 0, start: [1, 0, 0], end: [1, 1, 0] }], samples: [1, 1, 1],
     });
+    assert.equal(split.length, 2);
+    assert.equal(split[0], 136192);
+    assert.ok(Math.abs(split[1] - (104000 - 8.4 * 4.4 * 6.2)) < 0.0001);
     assert.deepEqual(replies.comparison, { compatible: false, changed: ["tip"] });
     await exerciseSculpt(page, origin, directory, source);
     console.log(`Packed CAD reference, evaluation, analysis, manufacturing, comparison and sculpt passed in Chromium ${browser.version()}`);
