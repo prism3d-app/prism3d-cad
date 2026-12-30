@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run from the repository root. Only the isolated input directory enters the compiler.
 set -eu
-commit=2800e3b453e4c16b4c28530d8cdaa6451d423369
+commit=$(cat engines/manifold/upstream.commit)
 image=emscripten/emsdk@sha256:ee03ae8611b1f71584b8419bb0edcecbde7c1003a6d45269049bbb51df1227bd
 mkdir -p target
 work=$(mktemp -d "$PWD/target/build.XXXXXXXX")

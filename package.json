@@ -9,6 +9,7 @@
     "packages/evaluation/*.ts",
     "packages/qualification/index.ts",
     "packages/qualification/bore.ts",
+    "packages/qualification/evidence.ts",
     "packages/qualification/pocket.ts",
     "NOTICE.md"
   ],
@@ -21,7 +22,7 @@
     "typecheck": "tsc --noEmit",
     "check": "bun run typecheck && bun test",
     "test:browser": "node browser/run.mjs",
-    "test:manifold": "sh engines/manifold/build.sh && node engines/manifold/run.mjs"
+    "test:manifold": "sh engines/manifold/build.sh && sh engines/manifold/measure.sh"
   },
   "devDependencies": {
     "@types/bun": "1.5.0",

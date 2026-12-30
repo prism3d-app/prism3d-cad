@@ -28,8 +28,9 @@ It checks a known opening, discovers an operation, refuses a version mismatch
 and evaluates a placed point through a host-supplied fixture.
 
 For the additional native and WASM build check, use `bun run test:manifold`
-with Linux ARM64 Docker, `curl` and Chromium. This rebuilds a single test
-operation from pinned upstream source without loading it into the application.
+with Linux ARM64 Docker, cgroup v2 and `curl`. This rebuilds a single test
+operation from pinned upstream source and measures an isolated Chromium run.
+See [qualification evidence](docs/qualification.md) for the report and limits.
 
 ## Evaluate one operation
 
