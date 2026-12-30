@@ -25,26 +25,30 @@ try {
     const replies = await page.evaluate(async () => {
       const worker = new Worker("/worker.js", { type: "module" });
       try {
-        async function ask(sides) {
+        async function ask(request) {
           let timeout;
           try {
             return await new Promise((resolve, reject) => {
-              timeout = setTimeout(() => reject(new Error(`No reply for ${sides} sides`)), 5000);
+              timeout = setTimeout(() => reject(new Error(`No reply for ${request}`)), 5000);
               worker.onmessage = (event) => resolve(event.data);
               worker.onerror = (event) => reject(new Error(event.message || "Failed to load worker.js"));
-              worker.postMessage(sides);
+              worker.postMessage(request);
             });
           } finally {
             clearTimeout(timeout);
           }
         }
-        return [await ask(12), await ask(0), await ask(64)];
+        return { openings: [await ask(12), await ask(0), await ask(64)], evaluation: await ask("evaluate") };
       } finally {
         worker.terminate();
       }
     });
-    assert.deepEqual(replies.map((v) => typeof v === "number" ? v.toFixed(4) : v), ["5.9887", "invalid", "6.1925"]);
-    console.log(`Packed CAD reference passed in Chromium ${browser.version()}`);
+    assert.deepEqual(replies.openings.map(v => typeof v === "number" ? v.toFixed(4) : v), ["5.9887", "invalid", "6.1925"]);
+    assert.deepEqual(replies.evaluation, {
+      capability: "fixture.place", refused: "unsupported", calls: 1, id: "mount",
+      xyz: "[-8,18,31]", digest: "4b1a9c4bedf9d573c8b56d5c8485d68bf09c66ac039afbe7168a6ee4cd8c8569", original: "[1,2,3]",
+    });
+    console.log(`Packed CAD reference and evaluation passed in Chromium ${browser.version()}`);
   } finally {
     await browser.close();
   }

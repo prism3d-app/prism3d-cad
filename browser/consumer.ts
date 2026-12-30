@@ -1,11 +1,49 @@
-// Bundled in a temporary consumer directory with only the packed public entry point.
+// Bundled in a temporary consumer directory with only the packed public entry points.
+import { Evaluator, placePointMm, type Description, type Recipe } from "@prism3d/cad";
 import { centredOpeningMm } from "@prism3d/cad/qualification";
 
-self.onmessage = ({ data }: MessageEvent<number>) => {
+const point = "fixture.xyz-json";
+const description: Description = {
+  pins: { engine: "a".repeat(64), adapter: "b".repeat(64), extension: "c".repeat(64) },
+  operations: [{ operation: "fixture.place", version: 1, inputs: [point], outputs: [point] }],
+};
+
+async function exercise() {
+  const limits = { maxInputBytes: 128, maxOutputBytes: 128, timeoutMs: 1000 };
+  let calls = 0;
+  const client = new Evaluator(description, limits, async job => {
+    calls++;
+    const { id, recipeSha256, recipe, sources } = job;
+    const xyz = JSON.parse(await sources[0]!.text());
+    const world = placePointMm(recipe.inputs[0]!, xyz);
+    const data = new Blob([JSON.stringify(world)]);
+    return { id, recipeSha256, ok: true, outputs: [{ ...recipe.outputs[0]!, data }] };
+  });
+  const { pins, operations } = client.describe();
+  const input = new Blob(["[1,2,3]"]);
+  const recipe: Recipe = {
+    protocol: 1, operation: "fixture.place", version: 1, pins, parameters: {}, toleranceMm: 0.01,
+    inputs: [{
+      id: "step-1/foot", representation: point, references: ["datum/axis"],
+      bytes: input.size, sha256: "a615eeaee21de5179de080de8c3052c8da901138406ba71c38c032845f7d54f4",
+      space: "local", units: "cm", transform: [0, -1, 0, 12, 1, 0, 0, 8, 0, 0, 1, 1],
+    }],
+    outputs: [{ id: "mount", representation: point }],
+  };
+  const refused = await client.evaluate(JSON.stringify({ ...recipe, version: 2 }), [input]);
+  const result = await client.evaluate(JSON.stringify(recipe), [input]);
+  if (!result.ok) throw new Error(result.reason);
+  const output = result.outputs[0]!;
+  return {
+    capability: operations[0]!.operation, refused: !refused.ok && refused.reason, calls,
+    id: output.id, xyz: await output.data.text(), digest: output.sha256, original: await input.text(),
+  };
+}
+
+self.onmessage = async ({ data }: MessageEvent<number | "evaluate">) => {
   try {
-    self.postMessage(centredOpeningMm(6.2, data));
+    self.postMessage(data === "evaluate" ? await exercise() : centredOpeningMm(6.2, data));
   } catch (error) {
-    if (!(error instanceof RangeError)) throw error;
-    self.postMessage("invalid");
+    self.postMessage(error instanceof RangeError ? "invalid" : { error: String(error) });
   }
 };

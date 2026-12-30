@@ -1,0 +1,198 @@
+/** Lowercase SHA-256 digests of the exact builds selected by the caller. */
+export interface Pins {
+  readonly engine: string;
+  readonly adapter: string;
+  readonly extension: string;
+}
+
+export interface Signature {
+  readonly operation: string;
+  readonly version: number;
+  readonly inputs: readonly string[];
+  readonly outputs: readonly string[];
+}
+
+/** Resolved by the host; discovery does not load or authorize an engine. */
+export interface Description {
+  readonly pins: Pins;
+  readonly operations: readonly Signature[];
+}
+
+export interface Port {
+  readonly id: string;
+  readonly representation: string;
+}
+
+type Transform = readonly [
+  number, number, number, number,
+  number, number, number, number,
+  number, number, number, number,
+];
+
+export type Placement =
+  | { readonly space: "design"; readonly units: "mm" }
+  | { readonly space: "local"; readonly units: "mm" | "cm" | "in"; readonly transform: Transform };
+
+export type Source = Port & Placement & {
+  readonly sha256: string;
+  readonly bytes: number;
+  readonly references: readonly string[];
+};
+
+export interface Recipe {
+  readonly protocol: 1;
+  readonly pins: Pins;
+  readonly operation: string;
+  readonly version: number;
+  readonly parameters: Readonly<Record<string, number>>;
+  readonly toleranceMm: number;
+  readonly inputs: readonly Source[];
+  readonly outputs: readonly Port[];
+}
+
+export interface Invocation {
+  readonly id: string;
+  readonly recipeSha256: string;
+}
+
+export interface Job extends Invocation {
+  readonly recipe: Recipe;
+  readonly sources: readonly Blob[];
+  readonly signal: AbortSignal;
+}
+
+export interface Output extends Port {
+  readonly data: Blob;
+}
+
+export type Failure = "unsupported" | "unavailable" | "limit" | "withdrawn" | "failed";
+export type Repair = {
+  readonly reason: "missing-reference" | "ambiguous-reference" | "split-reference";
+  readonly inputId: string;
+  readonly reference: string;
+};
+
+export type Reply = Invocation & (
+  | { ok: true; outputs: readonly Output[] }
+  | { ok: false; reason: Failure }
+  | ({ ok: false } & Repair)
+);
+
+export type Refusal = Failure | "invalid-request" | "source-mismatch" | "cancelled" | "timeout" | "stale" | "invalid-result";
+export type Evaluated = Output & {
+  readonly space: "design";
+  readonly units: "mm";
+  readonly bytes: number;
+  readonly sha256: string;
+};
+export type Result =
+  | { ok: false; reason: Refusal }
+  | ({ ok: false } & Repair)
+  | { ok: true; provenance: Invocation & { recipe: Recipe }; outputs: readonly Evaluated[] };
+
+const name = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+const digest = /^[a-f0-9]{64}$/;
+
+function identifier(value: unknown): value is string {
+  return typeof value === "string" && name.test(value);
+}
+
+function hash(value: unknown): boolean {
+  return typeof value === "string" && digest.test(value);
+}
+
+// Decode only JSON values. No class instances, getters or inherited fields on the wire.
+function fields(value: unknown, keys: string[]): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+}
+
+function validPins(value: unknown): boolean {
+  return fields(value, ["engine", "adapter", "extension"]) && Object.values(value).every(hash);
+}
+
+// Rows must be orthonormal and right-handed. Scaling is a modeling operation.
+function rigid(m: Transform): boolean {
+  const [a, b, c, , d, e, f, , g, h, i] = m;
+  const close = (x: number, y: number) => Math.abs(x - y) <= 1e-9;
+  return close(Math.hypot(a, b, c), 1) && close(Math.hypot(d, e, f), 1) && close(a * d + b * e + c * f, 0)
+    && close(b * f - c * e, g) && close(c * d - a * f, h) && close(a * e - b * d, i);
+}
+
+/** Apply a negotiated placement once, producing right-handed design coordinates. */
+export function placePointMm(placement: Placement, point: readonly [number, number, number]): [number, number, number] {
+  if (placement.space === "design") return [...point];
+  const scale = { mm: 1, cm: 10, in: 25.4 }[placement.units];
+  const [a, b, c, tx, d, e, f, ty, g, h, i, tz] = placement.transform;
+  const [x, y, z] = point;
+  return [
+    scale * (a * x + b * y + c * z) + tx,
+    scale * (d * x + e * y + f * z) + ty,
+    scale * (g * x + h * y + i * z) + tz,
+  ];
+}
+
+function source(value: unknown): boolean {
+  const keys = ["id", "representation", "sha256", "bytes", "references", "space", "units"];
+  if (!fields(value, keys) && !fields(value, [...keys, "transform"])) return false;
+  if (!identifier(value["id"]) || !identifier(value["representation"]) || !hash(value["sha256"])) return false;
+  const bytes = value["bytes"];
+  const refs = value["references"];
+  if (typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes <= 0) return false;
+  if (!Array.isArray(refs) || !refs.every(identifier) || new Set(refs).size !== refs.length) return false;
+  if (value["space"] === "design") return value["units"] === "mm" && !Object.hasOwn(value, "transform");
+  const m = value["transform"];
+  const units = value["units"];
+  return value["space"] === "local" && (units === "mm" || units === "cm" || units === "in")
+    && Array.isArray(m) && m.length === 12 && m.every(Number.isFinite);
+}
+
+function output(value: unknown): boolean {
+  return fields(value, ["id", "representation"]) && identifier(value["id"]) && identifier(value["representation"]);
+}
+
+function ports(value: unknown, valid: (entry: unknown) => boolean): boolean {
+  return Array.isArray(value) && value.length <= 64 && value.every(valid)
+    && new Set(value.map(entry => entry.id)).size === value.length;
+}
+
+function parameters(value: unknown): boolean {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    && Object.entries(value).every(([key, n]) => identifier(key) && Number.isFinite(n));
+}
+
+function positive(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+function validRecipe(value: unknown): value is Recipe {
+  return fields(value, ["protocol", "operation", "version", "pins", "parameters", "toleranceMm", "inputs", "outputs"])
+    && identifier(value["operation"]) && positive(value["version"]) && Number.isSafeInteger(value["version"])
+    && validPins(value["pins"]) && parameters(value["parameters"]) && positive(value["toleranceMm"])
+    && ports(value["inputs"], source) && Array.isArray(value["outputs"])
+    && value["outputs"].length > 0 && ports(value["outputs"], output);
+}
+
+function matches(ports: readonly Port[], expected: readonly string[]): boolean {
+  return ports.length === expected.length && ports.every((port, index) => port.representation === expected[index]);
+}
+
+export function negotiate(json: string, provider: Description): Recipe | Refusal {
+  if (typeof json !== "string") return "invalid-request";
+  if (json.length > 65536 || new TextEncoder().encode(json).length > 65536) return "limit";
+  let recipe: unknown;
+  try {
+    recipe = JSON.parse(json);
+  } catch {
+    return "invalid-request";
+  }
+  if (!validRecipe(recipe)) return "invalid-request";
+  if (recipe.protocol !== 1 || recipe.inputs.some(s => s.space === "local" && !rigid(s.transform))) return "unsupported";
+  const { engine, adapter, extension } = provider.pins;
+  if (recipe.pins.engine !== engine || recipe.pins.adapter !== adapter || recipe.pins.extension !== extension) {
+    return "unavailable";
+  }
+  const supported = provider.operations.some(op => op.operation === recipe.operation && op.version === recipe.version
+    && matches(recipe.inputs, op.inputs) && matches(recipe.outputs, op.outputs));
+  return supported ? recipe : "unsupported";
+}
