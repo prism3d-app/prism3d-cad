@@ -38,6 +38,11 @@ probe and a separate two-operand bridge from pinned upstream source. A packed
 consumer exercises union, difference and intersection in disposable workers.
 See [qualification evidence](docs/qualification.md) for the report and limits.
 
+`bun run test:solidcore` rebuilds an independent [Solidcore reference](engines/solidcore/README.md)
+on Linux ARM64 Docker. Check both bracket sizes, blind pockets and enclosures
+on native and browser WASM against analytical controls. This is a fixed
+comparison, not a selectable provider.
+
 `bun run test:planegcs` uses Linux ARM64 Docker and `curl` to rebuild a
 [fixed sketch probe and separate solver bridge](engines/planegcs/README.md).
 Compare native and browser dimensions, remaining freedom and conflicts.
