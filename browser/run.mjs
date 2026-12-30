@@ -56,6 +56,7 @@ try {
     });
     const { source, ...polygon } = replies.analysis.polygon;
     assert.deepEqual({ ...replies.analysis, polygon }, {
+      wallMm: 0.25, unavailable: ["build-volume", "overhang", "small-gap"],
       detail: { counts: [3, 1, 3], lost: null, bound: 0, restored: [0, 1, 2] },
       polygon: { refused: true, before: 2400, point: [-7, -5, 14], seat: [-10, -8, 0], oldTop: null, original: 8 },
       volume: null, defects: ["open-edge", "open-edge", "open-edge"], distance: 1,
