@@ -69,8 +69,9 @@ jobs:
       - run: bun run check
       - run: bunx playwright install --with-deps chromium
       - run: bun run test:browser
-      - run: shellcheck engines/manifold/*.sh engines/planegcs/*.sh engines/occt/*.sh
+      - run: shellcheck engines/manifold/*.sh engines/clipper2/*.sh engines/planegcs/*.sh engines/occt/*.sh
       - run: bun run test:manifold
+      - run: bun run test:clipper2
       - run: bun run test:planegcs
       - name: Rebuild native OCCT when its reference or CI changes
         env:

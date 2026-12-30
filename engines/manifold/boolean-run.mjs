@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 import { evidenceFailures } from "@prism3d/cad/qualification";
 import { checkTopology, readMesh, signedVolume } from "../../packages/qualification/mesh.ts";
 import { cases } from "./cases.mjs";
+import { consumer, evaluate } from "./consumer.mjs";
 import { checkedBytes, lockedDigest, peakMemory } from "./verify.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -36,34 +37,6 @@ function nativeResults() {
   });
   assert.equal(offset, bytes.length);
   return results;
-}
-
-async function consumer(browser) {
-  const page = await browser.newPage({ offline: true });
-  const origin = "https://boolean.invalid";
-  await page.route(`${origin}/`, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
-  for (const [name, body] of [["boolean.js", caller], ["boolean-worker.js", worker], ["boolean.wasm", wasm]]) {
-    const contentType = name.endsWith(".js") ? "text/javascript" : "application/wasm";
-    await page.route(`${origin}/${name}`, route => route.fulfill({ contentType, body }));
-  }
-  await page.goto(`${origin}/`);
-  return page;
-}
-
-async function evaluate(page, test) {
-  const example = {
-    operation: test.operation,
-    part: new Uint8Array(test.part),
-    tool: new Uint8Array(test.local?.bytes ?? test.tool),
-    placement: test.local?.placement ?? { space: "design", units: "mm" },
-  };
-  const result = await page.evaluate(async ({ pins, example }) => {
-    const { exercise } = await import("/boolean.js");
-    return exercise(pins, example);
-  }, { pins, example });
-  assert.equal(result.unchanged, true);
-  assert.equal(result.reason, test.reason, `${test.operation}: ${result.reason ?? "accepted"}`);
-  return result;
 }
 
 function inspect(bytes, test) {
@@ -121,12 +94,12 @@ const [{ test, native }] = positive;
 const browser = await chromium.launch();
 let result;
 try {
-  const page = await consumer(browser);
+  const page = await consumer(browser, { caller, worker, wasm });
   for (const { test: control } of batch.filter(entry => !entry.native)) {
-    const refusal = await evaluate(page, control);
+    const refusal = await evaluate(page, control, pins, "manifold");
     console.log(control.operation, refusal.reason);
   }
-  result = await evaluate(page, test);
+  result = await evaluate(page, test, pins, "manifold");
 } finally {
   await browser.close();
 }
