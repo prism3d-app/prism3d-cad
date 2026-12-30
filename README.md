@@ -7,8 +7,9 @@ without replacing either source. The caller owns the editable design.
 **Current scope:** a [versioned evaluation client](docs/evaluation.md),
 an analytical reference, [mesh measurements](docs/analysis.md),
 [polygon editing](docs/polygon.md),
-an offline browser consumer and a bounded
-[Manifold Boolean adapter](engines/manifold/README.md#two-operand-adapter).
+an offline browser consumer, a bounded
+[Manifold Boolean adapter](engines/manifold/README.md#two-operand-adapter)
+and a [PlaneGCS axial sketch adapter](engines/planegcs/README.md#solve-an-axial-sketch).
 No engine ships with the SDK. The [`private` flag](package.json) prevents
 accidental publication of this public source project.
 
@@ -38,9 +39,10 @@ consumer exercises union, difference and intersection in disposable workers.
 See [qualification evidence](docs/qualification.md) for the report and limits.
 
 `bun run test:planegcs` uses Linux ARM64 Docker and `curl` to rebuild a
-[fixed sketch probe](engines/planegcs/README.md). Compare native and
-browser dimensions and remaining freedom before and after anchoring a
-rectangle. This is a build check, not a public sketch solver or qualification.
+[fixed sketch probe and separate solver bridge](engines/planegcs/README.md).
+Compare native and browser dimensions, remaining freedom and conflicts.
+The packed consumer also exercises constrained translation. These are
+build and conformance checks, not qualification.
 
 `bun run test:occt` compares an independently built ARM64 OpenCascade
 reference with a pinned browser release. The [STEP fixtures](engines/occt/README.md)
@@ -65,6 +67,9 @@ bounded comparisons](docs/analysis.md) in design millimetres. It works on
 placed triangles, not a provider handle. Open patches can still be compared;
 they do not get a volume.
 
+Use `@prism3d/cad/comparison` to [compare an isolated candidate](docs/comparison.md)
+with an adopted mesh operation. Only the caller can change the design.
+
 ## Check printable outputs
 
 `@prism3d/cad/manufacturing` checks [one joined or two detachable parts](docs/manufacturing.md)
@@ -77,6 +82,10 @@ two measured magnet recesses. It neither rewrites sources nor slices.
 Use `@prism3d/cad/polygon` to [create a primitive, select a region and
 edit a new mesh](docs/polygon.md) in the same design frame. Check the
 reference maps before accepting an edit. History stays with the caller.
+
+Use `@prism3d/cad/sculpt` to [preview a masked brush stroke or stamp](docs/sculpt.md)
+on a selected region. The packed browser check cancels a preview, refuses
+an over-budget refinement and retries on an unchanged miniature.
 
 ## Qualification reference
 

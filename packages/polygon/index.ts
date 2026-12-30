@@ -6,6 +6,7 @@ import { identity, result, type EditResult } from "./result.ts";
 
 export { selectRegion, type Pick, type Edge, type Region } from "./region.ts";
 export type { EditResult } from "./result.ts";
+export { refineRegion, type DetailEdit, type DetailBudget, type DetailResult } from "./detail.ts";
 
 export interface Primitive {
   kind: "box" | "octahedron";

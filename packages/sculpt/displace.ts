@@ -1,0 +1,72 @@
+import { triangles, type Mesh, type Point, type Triangle } from "../analysis/geometry.ts";
+import { incidence } from "../analysis/inspect.ts";
+import { add, closest, dot, mirror, scale, SculptError, unit, type Brush, type Stroke } from "./stroke.ts";
+
+function vertexNormal(star: Triangle[]): Point {
+  const sum = (axis: number) => Number(star.reduce((n, f) => n + f.normal[axis]!, 0n));
+  return unit([sum(0), sum(1), sum(2)]);
+}
+
+function smooth(mesh: Mesh, id: number, star: Triangle[]) {
+  const neighbours = new Set(star.flatMap(f => f.ids));
+  neighbours.delete(id);
+  const origin = mesh.points[id]!;
+  const mean = (axis: number) => {
+    let sum = 0;
+    for (const i of neighbours) sum += mesh.points[i]![axis]! - origin[axis]!;
+    return sum / neighbours.size;
+  };
+  return [mean(0), mean(1), mean(2)] as const;
+}
+
+interface Local {
+  mesh: Mesh;
+  id: number;
+  star: Triangle[];
+}
+
+function displacement(local: Local, brush: Brush, offset: Point, reflected: boolean): Point {
+  const orient = (p: Point) => reflected ? mirror(p) : p;
+  switch (brush.kind) {
+    case "draw": return scale(orient(brush.direction), brush.heightMm);
+    case "grab": return orient(brush.deltaMm);
+    case "inflate":
+    case "deflate": return scale(vertexNormal(local.star), brush.kind === "inflate" ? brush.distanceMm : -brush.distanceMm);
+    case "flatten": return scale(orient(brush.normal), -dot(offset, brush.normal));
+    case "smooth": return smooth(local.mesh, local.id, local.star);
+    case "stamp": {
+      const normal = vertexNormal(local.star);
+      if (dot(normal, orient(brush.normal)) < 0.5) throw new SculptError("surface");
+      return scale(normal, brush.depthMm);
+    }
+  }
+}
+
+function move(local: Local, stroke: Stroke, mask: number) {
+  const p = local.mesh.points[local.id]!;
+  const direct = closest(p, stroke);
+  const reflected = stroke.symmetry === "mirror-x" ? closest(mirror(p), stroke) : undefined;
+  const other = reflected?.weight ?? 0;
+  const weight = Math.max(direct.weight, other) * stroke.strength * (1 - mask);
+  if (!weight) return p;
+  // Use the stronger hit once. Equal hits average vectors so the mirror
+  // plane cannot acquire a normal displacement from mirrored grab/draw.
+  let delta: Point = [0, 0, 0];
+  if (direct.weight >= other) delta = displacement(local, stroke.brush, direct.offset, false);
+  if (reflected && other >= direct.weight) {
+    const opposite = displacement(local, stroke.brush, reflected.offset, true);
+    delta = other === direct.weight ? scale(add(delta, opposite), 0.5) : opposite;
+  }
+  return add(p, scale(delta, weight));
+}
+
+export function displace(mesh: Mesh, active: Set<number>, weights: readonly number[], stroke: Stroke) {
+  const faces = triangles(mesh);
+  const { vertices } = incidence(faces);
+  return mesh.points.map((point, id) => {
+    const incident = vertices.get(id)!;
+    // A shared boundary vertex would move an unselected triangle.
+    if (weights[id] === 1 || !incident.every(i => active.has(i))) return point;
+    return move({ mesh, id, star: incident.map(i => faces[i]!) }, stroke, weights[id]!);
+  });
+}

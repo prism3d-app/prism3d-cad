@@ -10,6 +10,7 @@
     "packages/manufacturing/*.ts",
     "packages/evaluation/*.ts",
     "packages/polygon/*.ts",
+    "packages/sculpt/*.ts",
     "packages/qualification/index.ts",
     "packages/qualification/bore.ts",
     "packages/qualification/evidence.ts",
@@ -20,10 +21,13 @@
   "exports": {
     ".": "./packages/evaluation/index.ts",
     "./analysis": "./packages/analysis/index.ts",
+    "./comparison": "./packages/evaluation/comparison.ts",
     "./manufacturing": "./packages/manufacturing/index.ts",
     "./adapter": "./packages/evaluation/adapter.ts",
+    "./planegcs": "./packages/evaluation/planegcs.ts",
     "./manifold": "./packages/evaluation/manifold.ts",
     "./polygon": "./packages/polygon/index.ts",
+    "./sculpt": "./packages/sculpt/index.ts",
     "./qualification": "./packages/qualification/index.ts"
   },
   "scripts": {
@@ -31,7 +35,7 @@
     "check": "bun run typecheck && bun test",
     "test:browser": "node browser/run.mjs",
     "test:occt": "sh engines/occt/native.sh && sh engines/occt/browser.sh",
-    "test:planegcs": "sh engines/planegcs/build.sh && sh engines/planegcs/browser.sh",
+    "test:planegcs": "sh engines/planegcs/build.sh && bun test ./engines/planegcs/conformance.mjs && sh engines/planegcs/browser.sh",
     "test:manifold": "sh engines/manifold/build.sh && bun test ./engines/manifold/conformance.mjs && sh engines/manifold/measure.sh"
   },
   "devDependencies": {
