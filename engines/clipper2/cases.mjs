@@ -1,4 +1,4 @@
-import { box, cases, prism } from "../manifold/cases.mjs";
+import { boundaryCases, box, cases, prism } from "../manifold/cases.mjs";
 
 const cube = box(0, 0, 0, 4, 4, 4);
 const bounds = [0, 0, 0, 4, 4, 4];
@@ -10,6 +10,7 @@ const flat = Buffer.concat([
 ]);
 export const matrix = [
   ...cases,
+  ...boundaryCases.map(test => ({ ...test, label: `boundary-${test.volume ?? "nested"}` })),
   { operation: "union", part: flat, tool: cube, reason: "invalid-mesh", label: "flat" },
   { operation: "difference", part: cube, tool: box(4, 1, 1), volume: 64, bounds, label: "touch" },
   { operation: "difference", part: cube, tool: box(wall, 1, -1, 2, 2, 6),
@@ -23,7 +24,6 @@ export const matrix = [
   { operation: "union", part: cube, tool: box(4, 4, 1), reason: "contact-only" },
   { operation: "union", part: cube, tool: box(1, 1, 5), reason: "disjoint" },
   { operation: "difference", part: cube, tool: cube, reason: "empty-result" },
-  { operation: "difference", part: cube, tool: box(1, 1, 1), reason: "disconnected-result", label: "nested" },
   { operation: "difference", part: cube, tool: box(-1, -1, 1, 6, 6, 1), reason: "disconnected-result" },
   { operation: "union", part: cube, tool: box(0.01, 0, 1), reason: "unsupported" },
   { operation: "intersection", part: cube, tool: prism([[-1, 1], [2, 2], [-1, 3]], -1, 5), reason: "unsupported" },

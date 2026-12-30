@@ -114,9 +114,10 @@ counts on their exact supporting line. Also check independent volumes
 (0.001 mm³ tolerance), bounds and thin wall (0.0001 mm), retained corners,
 winding, one component, no intersections and expected Euler characteristic.
 Negative cases exercise disjoint, point/edge/face contact, split, empty,
-open and inverted inputs. Additional candidate-only controls cover a flat
-four-vertex mesh, off-grid input and intersection, plus the nested cavity discrepancy tracked in
-[#72](https://github.com/prism3d-app/prism3d-cad/issues/72).
+open and inverted inputs. Both engines must now refuse the nested cavity
+from [#72](https://github.com/prism3d-app/prism3d-cad/issues/72), while
+accepting a blind recess (Euler 2) and through-cut (Euler 0). Candidate-only
+controls cover a flat four-vertex mesh, off-grid input and intersection.
 
 | Case | Expected mm³ | Clipper2 / Manifold triangles |
 | --- | ---: | ---: |
@@ -128,16 +129,18 @@ four-vertex mesh, off-grid input and intersection, plus the nested cavity discre
 | Touching cutter difference | 64 | 28 / 12 |
 | Through cut, 1/64 mm wall | 48 | 32 / 32 |
 | Blind difference | 56 | 44 / 28 |
+| Boundary control: blind recess | 63 | 44 / 28 |
+| Boundary control: through-cut | 60 | 32 / 32 |
 
-One Linux ARM64 run on Chromium 161.0.8219.4 measured 9.6–17.5 ms
-per successful Clipper2 retry versus 10.5–13.7 ms for Manifold, including
+One Linux ARM64 run on Chromium 161.0.8219.4 measured 10.9–18.3 ms
+per successful Clipper2 retry versus 12.1–20.7 ms for Manifold, including
 worker startup and copies. The Clipper2 WASM was 105,836 bytes. A fresh
-1 GiB no-swap cgroup **per operation** peaked at 579,104,768 bytes for
-union, 212,332,544 for difference and 197,152,768 for intersection.
+1 GiB no-swap cgroup **per operation** peaked at 578,498,560 bytes for
+union, 216,387,584 for difference and 196,403,200 for intersection.
 This includes Node, Chromium, both providers and failed attempts, not
 just one kernel. [Evidence records](run.mjs) check exact target and
 fixture pins, input/output sizes, 10 s invocation limit, peak, cancellation
-after worker load, oversized-input refusal and fresh retry. All eight
+after worker load, oversized-input refusal and fresh retry. All ten
 positive reports had no gaps. These are small workload results, not a
 speed ranking, an interrupt inside WASM or qualification for production
 distribution, enablement, arbitrary meshes or the application shells.
