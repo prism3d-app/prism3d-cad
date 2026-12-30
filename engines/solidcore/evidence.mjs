@@ -10,33 +10,41 @@ const stock = {
 };
 
 // Fixed analytic controls, deliberately independent of the browser requests.
-function control(length, x, radius, depth, bracket) {
-  const bore = { centerXMm: x, centerYMm: 12, radiusMm: radius, depthMm: depth };
-  const parameters = bracket
-    ? { lengthMm: length, widthMm: 24, heightMm: 20, thicknessMm: 4, ...bore }
-    : { ...bore, count: 1, pitchMm: 0 };
-  const volume = length * 24 * 20 - (bracket ? (length - 4) * 24 * 16 : 0) - Math.PI * radius ** 2 * depth;
-  const floor = (bracket ? 4 : 20) - depth;
+function measurements(length, x, radius, depth, top, blankVolume, faces) {
   return {
-    operation: bracket ? "solid.bracket" : "solid.holes",
-    parameters, inputs: bracket ? [] : [stock],
-    outputs: [{ id: bracket ? "bracket" : "stock", representation: stock.representation }],
-    measurements: {
-      length: mm(length), width: mm(24), height: mm(20), x: mm(x), y: mm(12),
-      radius: mm(radius), depth: mm(depth), floor: mm(floor),
-      faces: { expected: bracket ? (floor === 0 ? 9 : 10) : 8, tolerance: 0 },
-      volumeMm3: { expected: volume, tolerance: 0.001 },
+    length: mm(length), width: mm(24), height: mm(20), x: mm(x), y: mm(12),
+    radius: mm(radius), depth: mm(depth), floor: mm(top - depth),
+    faces: { expected: faces, tolerance: 0 },
+    volumeMm3: { expected: blankVolume - Math.PI * radius ** 2 * depth, tolerance: 0.001 },
+  };
+}
+
+function bracket(length, x, radius, depth) {
+  return {
+    operation: "solid.bracket", inputs: [], outputs: [{ id: "bracket", representation: stock.representation }],
+    parameters: {
+      lengthMm: length, widthMm: 24, heightMm: 20, thicknessMm: 4,
+      centerXMm: x, centerYMm: 12, radiusMm: radius, depthMm: depth,
     },
+    measurements: measurements(length, x, radius, depth, 4, length * 24 * 20 - (length - 4) * 24 * 16, depth === 4 ? 9 : 10),
+  };
+}
+
+function pocket(x, radius, depth) {
+  return {
+    operation: "solid.holes", inputs: [stock], outputs: [{ id: stock.id, representation: stock.representation }],
+    parameters: { centerXMm: x, centerYMm: 12, radiusMm: radius, depthMm: depth, count: 1, pitchMm: 0 },
+    measurements: measurements(40, x, radius, depth, 20, 40 * 24 * 20, 8),
   };
 }
 
 const controls = {
-  "bracket-40-4": control(40, 28, 3, 4, true),
-  "bracket-40-2": control(40, 28, 3, 2, true),
-  "bracket-48-4": control(48, 36, 4, 4, true),
-  "bracket-48-2": control(48, 36, 4, 2, true),
-  hole: control(40, 28, 3, 4, false),
-  edited: control(40, 24, 4, 2, false),
+  "bracket-40-4": bracket(40, 28, 3, 4),
+  "bracket-40-2": bracket(40, 28, 3, 2),
+  "bracket-48-4": bracket(48, 36, 4, 4),
+  "bracket-48-2": bracket(48, 36, 4, 2),
+  hole: pocket(28, 3, 4),
+  edited: pocket(24, 4, 2),
 };
 
 function fixture({ parameters, inputs, outputs }) {
