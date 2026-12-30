@@ -73,12 +73,7 @@ function misses(path: Path | undefined, dx: number, dy: number, offset: Offset |
   return Math.hypot(dx - offset[0], dy - offset[1]) > Number.EPSILON * 16 * Math.max(radius, Math.hypot(dx, dy));
 }
 
-export function position(problem: Problem, xy: Float64Array, dof: number) {
-  const { path, rules } = trajectory(problem, xy);
-  const available = freedom(path, dof);
-  if (available.internal < 0) return;
-  const move = problem.sketch.translation;
-  if (!move) return { freedom: available, displacement: [0, 0] as const };
+function moveAlong(move: NonNullable<Problem["sketch"]["translation"]>, { path, rules }: ReturnType<typeof trajectory>) {
   const [id, mode, dx, dy] = move;
   const displacement = project(path, dx, dy);
   if (!displacement) return;
@@ -89,5 +84,15 @@ export function position(problem: Problem, xy: Float64Array, dof: number) {
   }
   // Projection tests feasibility. Apply an admitted exact request verbatim,
   // then check the actual translated geometry against every constraint.
-  return { freedom: available, displacement: mode === "exact" ? [dx, dy] as const : displacement };
+  return { displacement: mode === "exact" ? [dx, dy] as const : displacement };
+}
+
+export function position(problem: Problem, xy: Float64Array, dof: number) {
+  const route = trajectory(problem, xy);
+  const available = freedom(route.path, dof);
+  if (available.internal < 0) return;
+  const move = problem.sketch.translation;
+  if (!move) return { freedom: available, displacement: [0, 0] as const };
+  const result = moveAlong(move, route);
+  return result && { freedom: available, ...result };
 }
