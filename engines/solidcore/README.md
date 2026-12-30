@@ -87,12 +87,48 @@ instance. The Rust reader refreshes derived caches from restored use links
 before checking integrity. Recheck the complete vertex set, shell count,
 volume and analytic cylinder after reading the actual bytes in a fresh kernel.
 
-`bridge.rs` also builds the native control. The [packed consumer](exercise.mjs)
-must reproduce those binary files byte-for-byte, including both blind
-pockets. It keeps the original bracket and stock across edits, refuses a
-channel splitting the upper surface, cancels a ready worker, refuses a
-small budget and retries. This is conformance for the fixtures, not a
-general accuracy claim or permission to enable the provider.
+## Qualification scope
+
+`bun run test:solidcore` requires six `solidcore-qualification` records with
+empty `gaps` from the [evidence gate](evidence.mjs). The [packed caller](../../browser/precision.mjs)
+uses the same public protocol and resource limits for both representations.
+Only the pinned Solidcore build is assessed here. The fixed enclosure probe
+is not an adapter capability: requesting `solid.enclosure` must refuse.
+
+| Operation | Stock | Axis XY (mm) | Radius (mm) | Depth (mm) | Result |
+| --- | --- | --- | --- | --- | --- |
+| `solid.bracket/1` | 40 × 24 × 20 | 28, 12 | 3 | 4 then 2 | `bracket`, 9 then 10 faces |
+| `solid.bracket/1` | 48 × 24 × 20 | 36, 12 | 4 | 4 then 2 | `bracket`, 9 then 10 faces |
+| `solid.holes/1` | 40 × 24 × 20 | 28, 12 | 3 | 4 | `stock`, 8 faces |
+| `solid.holes/1` | same untouched stock | 24, 12 | 4 | 2 | `stock`, 8 faces |
+
+The bracket has no external geometry. The stock cut requires the exact
+13,374-byte input and `stock/top`. The stock stays fixed while the axis,
+radius and floor change. Each bracket edit keeps the `bracket` ID and
+locates `bore/axis` from design parameters, not a cylinder index. The extra
+face on a blind cut is the floor. A channel that splits the stock's top
+into two planes must return `ambiguous-reference`, never a guessed face.
+Test an absent datum, tangent cut and retained results too. No general
+face lineage or cross-kernel binary compatibility is implied.
+
+The native bridge decodes each output and reports signed volume, extents,
+face count, cylinder centre, radius, floor and depth. The same validity
+and vertex checks run during browser serialization and readback.
+Only a byte-identical browser result can use the native reader's measured
+geometry. The gate also compares each observation with independent
+analytic controls, not just with another run. The [negative tests](evidence.test.mjs)
+include a displaced bore of unchanged volume and a mismatched output ID.
+
+Each operation must refuse a small working budget, time out at 1 ms,
+cancel a ready worker, then succeed with a fresh invocation. The 15 s
+limit per result includes evaluation, worker startup, digest checks,
+compilation, output copying and the SDK receipt. The same conservative
+no-swap container peak (including the probe, caller and all copies) applies
+to all six records. It excludes compilation of the Rust artifacts.
+The reports include fixture, recipe, output, engine, native reader and
+adapter digests. The extension pin identifies the test manifest only.
+Review new evidence for any build or target change. No result authorizes
+distribution, extension execution, enablement or substitution.
 
 ## Reproduction and limits
 
@@ -111,10 +147,8 @@ The browser test uses a pinned Playwright image with 2 CPUs and 1 GiB
 without swap, a 30 s probe worker deadline and process deadlines of 60 s
 for the probe and 90 s for the adapter. Each
 import-free WASM module has an 8 MiB stack and a 64 MiB linear memory
-ceiling. The worker returns a single bounded measurement record and is
-terminated, never reused. Report the browser version, elapsed time, linear
-memory and container peak including Chromium and transport copies. This is
-not a production memory estimate or cancellation test.
+ceiling. Each worker returns at most one result and is terminated, never
+reused. These are fixture limits, not production memory estimates.
 
 The [workflow](../../.github/workflows/solidcore.yml) rebuilds on reference,
 workflow or Bun lock changes and missing base history. To update pins,

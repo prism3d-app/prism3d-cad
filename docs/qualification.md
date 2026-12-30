@@ -62,3 +62,11 @@ it reports unknown memory and any platform differences, not an isolated run.
 in separate containers. These `boolean-fixture` reports require their **own**
 successful recovery observations and an empty gap list, not the probe's three
 expected gaps. They cover only the listed workloads, not all CAD designs.
+
+## Independent solid evidence
+
+Run `bun run test:solidcore` for [the six bracket and stock cut cases](../engines/solidcore/README.md#qualification-scope).
+Require exact native B-rep agreement before using the reader's measurements,
+then compare with analytic shape, bore and depth controls. A passing fixed
+probe, different target or unmeasured browser process cannot qualify the
+packed adapter.

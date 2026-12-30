@@ -288,24 +288,24 @@ pub extern "C" fn holes(x: f64, y: f64, radius: f64, depth: f64) -> u64 {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
-    for length in [40., 48.] {
-        for depth in [4., 2.] {
-            let radius = if length == 40. { 3. } else { 4. };
-            let p = [length, 24., 20., 4., length - 12., 12., radius, depth];
-            let bytes = build(p).unwrap();
-            assert!(bytes == build(p).unwrap());
-            std::fs::write(format!("bracket-{length}-{depth}.bin"), bytes).unwrap();
-        }
+    for (length, depth) in [(40., 4.), (40., 2.), (48., 4.), (48., 2.)] {
+        let radius = if length == 40. { 3. } else { 4. };
+        let p = [length, 24., 20., 4., length - 12., 12., radius, depth];
+        let bytes = build(p).unwrap();
+        assert!(bytes == build(p).unwrap());
+        record(&format!("bracket-{length}-{depth}"), bytes).unwrap();
     }
     let k = &mut Kernel::default();
     let stock = create_box(k, Point3::new(0., 0., 0.), 40., 24., 20.).unwrap();
     let bytes = encode(k, &stock).unwrap();
     std::fs::write("stock.bin", &bytes).unwrap();
-    let hole = stock_cut(bytes, [28., 12., 3., 4.])
-        .unwrap()
-        .ok()
-        .expect("stock/top");
-    std::fs::write("hole.bin", hole).unwrap();
+    for (name, bore) in [("hole", [28., 12., 3., 4.]), ("edited", [24., 12., 4., 2.])] {
+        let hole = stock_cut(bytes.clone(), bore)
+            .unwrap()
+            .ok()
+            .expect("stock/top");
+        record(name, hole).unwrap();
+    }
     let channel = create_box(k, Point3::new(18., -1., 16.), 4., 26., 5.).unwrap();
     let split = boolean_difference(k, stock, channel).unwrap();
     let ambiguous = encode(k, &split).unwrap();
@@ -314,4 +314,39 @@ fn main() {
         Ok(Err(Refusal::Ambiguous))
     ));
     std::fs::write("ambiguous.bin", ambiguous).unwrap();
+}
+
+// Read measurements back from the same binary whose digest must match the
+// browser receipt. Do not use the recipe or the cutter as the observation.
+#[cfg(not(target_arch = "wasm32"))]
+fn record(name: &str, bytes: Vec<u8>) -> Result<()> {
+    std::fs::write(format!("{name}.bin"), &bytes).unwrap();
+    let k = &mut Kernel::default();
+    let mut body = decode(k, bytes)?;
+    let volume = check_solid(k, &mut body)?;
+    let faces = p1::faces(&body, None)?;
+    let [length, width, height] = stock_bounds(&body)?;
+    let mut bores = vec![];
+    for &f in &faces {
+        if let Some(SurfaceKind::Cone(c)) = face::surface(&body, f)?.map(|s| s.kind()) {
+            assert!(c.is_cylinder());
+            let origin = c.rev.position.origin();
+            let mut z = vec![];
+            for v in face::p4::vertices(&body, f, None, false, None)? {
+                z.push(vertex::point(&body, v)?.z);
+            }
+            z.sort_by(f64::total_cmp);
+            assert_eq!(z.len(), 2);
+            bores.push((origin.x, origin.y, c.radius(0.), z[0], z[1]));
+        }
+    }
+    assert_eq!(bores.len(), 1);
+    let (x, y, radius, floor, top) = bores[0];
+    let result = format!(
+        r#"{{"volumeMm3":{volume},"faces":{},"length":{length},"width":{width},"height":{height},"x":{x},"y":{y},"radius":{radius},"floor":{floor},"depth":{}}}"#,
+        faces.len(),
+        top - floor
+    );
+    std::fs::write(format!("{name}.json"), result).unwrap();
+    Ok(())
 }

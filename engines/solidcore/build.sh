@@ -8,9 +8,9 @@ root=$PWD
 mkdir -p target
 work=$(mktemp -d "$PWD/target/solidcore.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
-node --input-type=module -e 'import { packConsumer } from "./browser/pack.mjs"; packConsumer(["solidcore.ts"], process.argv[1])' "$work"
+node --input-type=module -e 'import { packConsumer } from "./browser/pack.mjs"; packConsumer(["solidcore.ts", "precision.mjs"], process.argv[1])' "$work"
 cd "$work"
-mkdir cargo out src std
+mkdir cargo out src std results
 cp "$root/engines/solidcore/compile.sh" "$root/engines/solidcore/probe.rs" "$root/engines/solidcore/bridge.rs" .
 fetch() {
     curl -fsSL --proto '=https' --retry 2 --max-time 120 --max-filesize 120000000 "$1" -o "$2"
@@ -50,17 +50,19 @@ RAYON_NUM_THREADS=1 timeout 20 ./native > native.json
 RAYON_NUM_THREADS=1 timeout 20 ./bridge
 BUILD
 cmp "$root/engines/solidcore/reference.json" out/native.json
-mv solidcore.js out/
+mv solidcore.js precision.js out/
 docker run --rm --init --platform linux/arm64 --network none --cpus 2 \
     --memory=1g --memory-swap=1g --shm-size=1g \
     -v "$work/out:/suite/out:ro" -v "$root/node_modules:/suite/node_modules:ro" \
-    -v "$root/engines/solidcore:/suite/test:ro" -w /suite -i "$browser" sh -e <<'BROWSER'
+    -v "$root/engines/solidcore:/suite/test:ro" -v "$work/results:/results" \
+    -w /suite -i "$browser" sh -e <<'BROWSER'
 test "$(cat /sys/fs/cgroup/memory.max)" = 1073741824
 test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0
 timeout 60 node test/run.mjs
-timeout 90 node test/adapter-run.mjs
+timeout 90 node test/adapter-run.mjs /results/adapter.json
 peak=$(cat /sys/fs/cgroup/memory.peak)
 test "$peak" -gt 0
 test "$peak" -le 1073741824
-echo "browser peak bytes: $peak"
+echo "$peak" > /results/peak
 BROWSER
+node "$root/engines/solidcore/qualify.mjs" "$work" "$commit"
