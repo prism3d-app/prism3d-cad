@@ -35,17 +35,18 @@ function validRoles({ operation, inputs, outputs }: Recipe) {
   return true;
 }
 
+function inRange(key: string, parameters: Recipe["parameters"]) {
+  const value = parameters[key];
+  if (value === undefined) return false;
+  if (key === "count") return Number.isInteger(value) && value >= 1 && value <= 16;
+  if (key === "pitchMm" && parameters["count"] === 1) return value === 0;
+  return value >= 0.01 && value <= 1000;
+}
+
 function validParameters(recipe: Recipe) {
   const keys = definitions.find(d => d.signature.operation === recipe.operation)?.parameters;
-  const p = recipe.parameters;
-  if (!keys || keys.length !== Object.keys(p).length) return false;
-  return keys.every(key => {
-    const value = p[key];
-    if (value === undefined || !Number.isFinite(value)) return false;
-    if (key === "count") return Number.isInteger(value) && value >= 1 && value <= 16;
-    if (key === "pitchMm") return p["count"] === 1 ? value === 0 : value >= 0.01 && value <= 1000;
-    return value >= 0.01 && value <= 1000;
-  });
+  if (!keys || keys.length !== Object.keys(recipe.parameters).length) return false;
+  return keys.every(key => inRange(key, recipe.parameters));
 }
 
 /** One host-created disposable worker per operation. The SDK never loads a kernel. */
