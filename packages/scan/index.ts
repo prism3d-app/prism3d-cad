@@ -75,6 +75,12 @@ function combine(plan: HandlePlan, scans: readonly Observation[]) {
   return { ok: true, kept, rejected, residuals } as const;
 }
 
+function distributed(common: number[], sectors: number) {
+  const rings = new Set(common.map(i => Math.floor(i / sectors)));
+  const angles = new Set(common.map(i => i % sectors));
+  return common.length >= 3 && rings.size >= 2 && angles.size >= 2;
+}
+
 // Every additional view needs at least three common cells spanning two
 // distinct rings and sectors. Consecutive views can form an overlap chain.
 function overlap(scans: readonly Observation[], kept: Sample[][], sectors: number) {
@@ -83,9 +89,7 @@ function overlap(scans: readonly Observation[], kept: Sample[][], sectors: numbe
   for (const scan of scans) {
     const cells = kept.flatMap((items, i) => items.some(s => s.observation === scan.id) ? [i] : []);
     const common = seen.size ? cells.filter(cell => seen.has(cell)) : cells;
-    const rings = new Set(common.map(i => Math.floor(i / sectors)));
-    const angles = new Set(common.map(i => i % sectors));
-    if (common.length < 3 || rings.size < 2 || angles.size < 2) return refuse("overlap", cells, scan.id);
+    if (!distributed(common, sectors)) return refuse("overlap", cells, scan.id);
     counts.push(seen.size ? common.length : 0);
     for (const cell of cells) seen.add(cell);
   }
@@ -104,9 +108,14 @@ function interpolate(i: number, radii: number[], plan: HandlePlan) {
   return nearby.reduce<number>((sum, n) => sum + n!, 0) / nearby.length;
 }
 
+function meanRadius(items: Sample[]) {
+  if (!items.length) return NaN;
+  return items.reduce((sum, s) => sum + s.radius, 0) / items.length;
+}
+
 function reconstruct(plan: HandlePlan, kept: Sample[][]) {
-  const radii = kept.map(items => items.length ? items.reduce((sum, s) => sum + s.radius, 0) / items.length : NaN);
-  const thin = radii.flatMap((r, i) => r < plan.minimumRadiusMm ? [i] : []);
+  const radii = kept.map(meanRadius);
+  const thin = kept.flatMap((items, i) => items.some(s => s.radius < plan.minimumRadiusMm) ? [i] : []);
   if (thin.length) return refuse("thin", thin);
   const inferred: number[] = [];
   const points: Point[] = [];

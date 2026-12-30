@@ -60,13 +60,19 @@ test("calibration cannot default unknown units, conflicting scale or degenerate 
   expect(reconstructHandle(plan, [{ ...view(half), scale: 2, anchors: [anchors[0], [0, 0, 20], [5, 0, 0]] }]).ok).toBe(true);
 });
 
-test("refuse ambiguous noise, disjoint views, unapproved holes, thin regions and excessive work", () => {
-  const check = (data: readonly Point[], patch: Partial<HandlePlan> = {}) => reconstructHandle({ ...plan, ...patch }, [view(data)]);
+const check = (data: readonly Point[], patch: Partial<HandlePlan> = {}) => reconstructHandle({ ...plan, ...patch }, [view(data)]);
+
+test("refuse ambiguous noise, disjoint views, unapproved holes and thin regions", () => {
   expect(check([...points, [15, 0, 0]])).toMatchObject({ reason: "noise", cells: [0] });
   expect(check([[6, 0, 1], ...points.slice(1)])).toMatchObject({ reason: "noise", cells: [0] });
   expect(check([[0.5, 0, 0], ...points.slice(1)])).toMatchObject({ reason: "thin", cells: [0] });
   expect(check(points.filter((_, i) => i !== 16))).toMatchObject({ reason: "hole", cells: [16] });
   expect(check(points.filter((_, i) => i !== 16 && i !== 17), { fill: [16, 17] })).toMatchObject({ reason: "hole" });
+  expect(reconstructHandle(plan, [view(points.slice(0, 16)), rotated(points.slice(16))]))
+    .toMatchObject({ reason: "overlap", observation: "right" });
+});
+
+test("reject malformed plans and exhausted budgets before returning any surface", () => {
   expect(check(points, { fill: [0] })).toMatchObject({ reason: "invalid-input" });
   expect(check(points, { maxSamples: 39 })).toMatchObject({ reason: "budget", observation: "left" });
   expect(check(points, { maxFaces: 79 })).toMatchObject({ reason: "budget" });
@@ -75,8 +81,6 @@ test("refuse ambiguous noise, disjoint views, unapproved holes, thin regions and
   expect(check(points, { maxFaces: 99.5 })).toMatchObject({ reason: "invalid-input" });
   expect(check([[NaN, 0, 0]])).toMatchObject({ reason: "invalid-input" });
   expect(reconstructHandle(plan, [view(), view()])).toMatchObject({ reason: "invalid-input" });
-  expect(reconstructHandle(plan, [view(points.slice(0, 16)), rotated(points.slice(16))]))
-    .toMatchObject({ reason: "overlap", observation: "right" });
   expect(check(points).ok).toBe(true);
 });
 
