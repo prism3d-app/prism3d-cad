@@ -4,7 +4,7 @@ import { identifier, parseRecipe, sha256, validPlacements, type Evaluated, type 
 import { meshFormat } from "../evaluation/manifold.ts";
 import type { CheckedPart, ManufacturingPlan, ManufacturingResult, Opening, Part, Refused } from "./contract.ts";
 import { measureOpening } from "./opening.ts";
-import { matchesPose, validPlan } from "./plan.ts";
+import { matchesPose, snapshotPlan } from "./plan.ts";
 
 export type { CheckedPart, ManufacturingPlan, ManufacturingResult, Opening, OpeningCheck, Part, Refused } from "./contract.ts";
 
@@ -109,9 +109,8 @@ async function assemble(plan: ManufacturingPlan, results: Receipt[]): Promise<Ma
  * authority on return, and owns any separate process advice. */
 export async function validateManufacturing(plan: ManufacturingPlan, results: readonly Result[]): Promise<ManufacturingResult> {
   try {
-    if (!Array.isArray(plan.parts) || plan.parts.length > 2) return { ok: false, reason: "invalid-plan" };
-    const snapshot = structuredClone(plan);
-    if (!validPlan(snapshot)) return { ok: false, reason: "invalid-plan" };
+    const snapshot = snapshotPlan(plan);
+    if (!snapshot) return { ok: false, reason: "invalid-plan" };
     const copies = receipts(results);
     if (!copies) return { ok: false, reason: "invalid-result" };
     return await assemble(snapshot, copies);

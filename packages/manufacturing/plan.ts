@@ -29,19 +29,33 @@ function validPair(parts: Extract<ManufacturingPlan, { mode: "detachable" }>["pa
   return parts.length === 2 && validPart(a) && validPart(b) && a.id !== b.id && paired(a.opening, b.opening);
 }
 
-export function validPlan(plan: ManufacturingPlan) {
+function validPlan(plan: ManufacturingPlan) {
   if (!positive(plan.surfaceToleranceMm) || !Array.isArray(plan.parts)) return false;
   const { parts } = plan;
   if (plan.mode === "joined") return parts.length === 1 && validPart(parts[0]) && !("opening" in parts[0]);
   return plan.mode === "detachable" && validPair(plan.parts);
 }
 
+export function snapshotPlan(plan: ManufacturingPlan) {
+  try {
+    if (!Array.isArray(plan.parts) || plan.parts.length > 2) return;
+    const copy = structuredClone(plan);
+    return validPlan(copy) ? copy : undefined;
+  } catch {
+    return;
+  }
+}
+
 /** These are design-space landmarks in the approved float32 output, not
  * triangle indices or a transformation to apply a second time. */
 export function matchesPose(mesh: Mesh, pose: Part["pose"]) {
   if (!Array.isArray(pose) || pose.length !== 3) return false;
-  const [a, b, c] = pose.map(vector);
-  const n = cross(sub(b!, a!), sub(c!, a!));
-  const matches = (p: Point) => mesh.points.some(q => q.every((x, i) => x === p[i]));
-  return dot(n, n) > 0n && pose.every(matches);
+  try {
+    const [a, b, c] = pose.map(vector);
+    const n = cross(sub(b!, a!), sub(c!, a!));
+    const matches = (p: Point) => mesh.points.some(q => q.every((x, i) => x === p[i]));
+    return dot(n, n) > 0n && pose.every(matches);
+  } catch {
+    return false;
+  }
 }

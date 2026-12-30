@@ -75,6 +75,7 @@ test("reject stale frames, wrong landmarks, invalid geometry, missing or failed 
   }
   await refuse({ ...plan, parts: [{ ...part, pose: [[0, 0, -4], [5, 0, 0], [5, 0, 4]] }] }, [result], "pose");
   await refuse({ ...plan, parts: [{ ...part, pose: [[0, 0, 4], [0, 0, 4], [5, 0, 0]] }] }, [result], "pose");
+  await refuse({ ...plan, parts: [{ ...part, pose: [[NaN, 0, 4], [0, 0, 4], [5, 0, 0]] }] }, [result], "pose");
   await refuse(plan, [{ ...result, outputs: [{ ...output, data: new Blob([new ArrayBuffer(49161)]) }] }], "limit");
   await refuse(plan, [], "invalid-result");
   await refuse(plan, [{ ok: false, reason: "failed" }], "invalid-result");
@@ -122,6 +123,24 @@ test("reject either undersize pocket, coarse faceting, oversize, taper and an ob
   }
 });
 
+test("round absolute mouth and floor planes to float32 only within approved error", async () => {
+  const shifted = (sign: number) => {
+    const body = stock(sign);
+    body.xyz = body.xyz.map((x, i) => i % 3 === 2 ? 0.1 + (Math.abs(x) === 2 ? sign * 2.2 : x) : x);
+    return body;
+  };
+  const { plan, result } = await pair(shifted(1), shifted(-1));
+  for (const part of plan.parts) {
+    const sign = part.opening.inward[2];
+    const z = Math.fround(0.1 + sign * 4);
+    Object.assign(part, { pose: [[0, 0, z], [5, 0, Math.fround(0.1)], [5, 0, z]] });
+    Object.assign(part.opening, { mouth: [0, 0, 0.1], depthMm: 2.2 });
+  }
+  expect((await validateManufacturing(plan, [result])).ok).toBe(true);
+  Object.assign(plan.parts[1], { surfaceErrorMm: 0 });
+  await refuse(plan, [result], "opening");
+});
+
 test("uncertainty, ambiguous names and wrong axes cannot silently remove a feature check", async () => {
   const { plan, result } = await pair();
   const [a, b] = plan.parts;
@@ -133,6 +152,6 @@ test("uncertainty, ambiguous names and wrong axes cannot silently remove a featu
   }
   await refuse(plan, [{ ...result, outputs: result.outputs.slice(1) }], "outputs");
   await refuse({ ...plan, parts: [a, b, a] } as unknown as ManufacturingPlan, [result], "invalid-plan");
-  await refuse({ ...plan, parts: [a, { ...b, opening: undefined }] } as unknown as ManufacturingPlan, [result], "invalid-result");
+  await refuse({ ...plan, parts: [a, { ...b, opening: undefined }] } as unknown as ManufacturingPlan, [result], "invalid-plan");
   expect((await validateManufacturing(plan, [result])).ok).toBe(true);
 });

@@ -112,10 +112,27 @@ function inspectFace(profile: Profile, points: Vector[], depth: bigint, face: nu
   return addWall(profile, panel(points, xy, depth), maximum);
 }
 
-export function measureOpening(mesh: Mesh, opening: Opening): OpeningCheck | null {
+// Mesh coordinates round absolute planes, not a relative depth. Accept
+// that displacement only within independently approved surface error.
+function planes(opening: Opening, errorMm: number) {
   const axis = opening.inward.findIndex(x => x !== 0);
   const sign = BigInt(opening.inward[axis]!);
-  const origin = vector(opening.mouth), depth = vector([0, 0, opening.depthMm])[2];
+  const seat = opening.mouth[axis]!;
+  const floor = seat + opening.inward[axis]! * opening.depthMm;
+  const shift = (x: number) => Math.abs(x - Math.fround(x));
+  if (Math.max(shift(seat), shift(floor)) > errorMm) return;
+  const origin = vector(opening.mouth);
+  const [start, end] = vector([Math.fround(seat), Math.fround(floor), 0]);
+  origin[axis] = start;
+  const depth = sign * (end - start);
+  if (depth <= 0n) return;
+  return { axis, sign, origin, depth };
+}
+
+export function measureOpening(mesh: Mesh, opening: Opening): OpeningCheck | null {
+  const frame = planes(opening, mesh.errorMm);
+  if (!frame) return null;
+  const { axis, sign, origin, depth } = frame;
   const profile: Profile = {
     rim: new Set(), base: new Set(), next: new Map(), turns: 0, backed: false, diameter: Infinity, limitingFace: -1,
   };

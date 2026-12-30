@@ -73,8 +73,10 @@ const figure = { ...base, name: "figure/pocket", inward: [0, 0, 1] } as const;
 ```
 
 The mouth centres must coincide; inward directions must be opposing signed
-unit coordinate axes. The seat is the outermost plane. Use exact mesh plane
-coordinates for the mouth and axial depth to the flat floor. Dimensions,
+unit coordinate axes. The seat is the outermost plane. The axial mouth
+coordinate and absolute floor coordinate (`mouth + inward × depthMm`)
+are each rounded to float32 only within the approved surface error.
+Require distinct planes and a flat floor at that exact mesh depth. Dimensions,
 positive tolerances and errors are capped at 1,000,000 mm. The diameter
 tolerance is absolute, less than the target diameter and independent of the
 surface tolerance. Joined mode has no detachable interfaces.
