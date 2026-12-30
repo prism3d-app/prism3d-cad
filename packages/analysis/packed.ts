@@ -49,16 +49,21 @@ function fixedView(bytes: Uint8Array, length: number) {
     && (bytes.byteLength === 8 || bytes.byteLength === length);
 }
 
+function counts(header: Uint8Array, bytes: number) {
+  if (!fixedView(header, bytes)) return;
+  const view = new DataView(header.buffer, header.byteOffset, 8);
+  const vertices = view.getUint32(0, true), faces = view.getUint32(4, true);
+  if (!vertices || !faces || vertices > 3 * faces || 8 + 12 * (vertices + faces) !== bytes) return;
+  return { vertices, faces };
+}
+
 /** Check just the first eight bytes and the full source length before copying it. */
 export function admitInspection(header: Uint8Array, bytes: number, limits: InspectionLimits): Admission | Refused {
   const refused = budget(limits);
   if (refused) return refused;
-  if (!fixedView(header, bytes)) return { ok: false, reason: "invalid-mesh" };
-  const view = new DataView(header.buffer, header.byteOffset, 8);
-  const vertices = view.getUint32(0, true), faces = view.getUint32(4, true);
-  if (!vertices || !faces || vertices > 3 * faces || 8 + 12 * (vertices + faces) !== bytes) {
-    return { ok: false, reason: "invalid-mesh" };
-  }
+  const shape = counts(header, bytes);
+  if (!shape) return { ok: false, reason: "invalid-mesh" };
+  const { vertices, faces } = shape;
   // One edge and vertex incident ID per corner, plus at most two neighbour
   // links per corner. Over-subscribed edges form stars, not cliques.
   // Compact JSON: reserve fixed fields and one face ID (up to six
@@ -104,21 +109,27 @@ function unchanged(source: Uint8Array, snapshot: Uint8Array) {
   return true;
 }
 
+async function verifiedCopy(bytes: Uint8Array, expectedSha256: string) {
+  if (typeof expectedSha256 !== "string" || !/^[0-9a-f]{64}$/.test(expectedSha256)) return;
+  const snapshot = new Uint8Array(bytes);
+  if (await sha256(snapshot) !== expectedSha256) return;
+  return snapshot;
+}
+
+function snapshotLimits(requested: InspectionLimits) {
+  return Object.fromEntries(keys.map(k => [k, requested?.[k]])) as InspectionLimits;
+}
+
 /** Worker-side inspection of a placed mesh.xyz32.tri32.v1 byte view. */
 export async function inspectPackedMesh(
   bytes: Uint8Array, errorMm: number, requested: InspectionLimits, expectedSha256: string,
 ): Promise<PackedInspection> {
-  const limits = Object.fromEntries(keys.map(k => [k, requested?.[k]])) as InspectionLimits;
+  const limits = snapshotLimits(requested);
   const admission = admitInspection(bytes, bytes?.byteLength, limits);
   if (!admission.ok) return admission;
   if (!Number.isFinite(errorMm) || errorMm < 0 || errorMm > 1e6) return { ok: false, reason: "invalid-mesh" };
-  if (typeof expectedSha256 !== "string" || !/^[0-9a-f]{64}$/.test(expectedSha256)) {
-    return { ok: false, reason: "source-mismatch" };
-  }
-  const snapshot = new Uint8Array(bytes);
-  if (await sha256(snapshot) !== expectedSha256 || !unchanged(bytes, snapshot)) {
-    return { ok: false, reason: "source-mismatch" };
-  }
+  const snapshot = await verifiedCopy(bytes, expectedSha256);
+  if (!snapshot || !unchanged(bytes, snapshot)) return { ok: false, reason: "source-mismatch" };
   try {
     return inspect(snapshot, errorMm, limits, admission);
   } catch (error) {

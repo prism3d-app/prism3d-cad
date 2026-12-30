@@ -7,9 +7,11 @@ function profile(t: number, organic: boolean) {
 }
 
 export function loft(organic: boolean) {
-  const sides = organic ? 100 : 50, rings = organic ? 500 : 100;
+  const { sides, rings, height } = organic
+    ? { sides: 100, rings: 500, height: 36 }
+    : { sides: 50, rings: 100, height: 24 };
   const vertices = sides * rings + 2, faces = sides * rings * 2;
-  const height = organic ? 36 : 24, step = height / (rings - 1);
+  const step = height / (rings - 1);
   const bytes = new Uint8Array(8 + 12 * (vertices + faces));
   const view = new DataView(bytes.buffer);
   view.setUint32(0, vertices, true);
