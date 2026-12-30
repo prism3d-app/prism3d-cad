@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 import { evidenceFailures } from "@prism3d/cad/qualification";
 import { checkTopology, readMesh, signedVolume } from "../../packages/qualification/mesh.ts";
 import { boundaryCases, cases } from "./cases.mjs";
+import { consumer, evaluate } from "./consumer.mjs";
 import { checkedBytes, lockedDigest, peakMemory } from "./verify.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -38,35 +39,6 @@ function nativeResults() {
   return results;
 }
 
-async function consumer(browser) {
-  const page = await browser.newPage({ offline: true });
-  const origin = "https://boolean.invalid";
-  await page.route(`${origin}/`, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
-  for (const [name, body] of [["boolean.js", caller], ["boolean-worker.js", worker], ["boolean.wasm", wasm]]) {
-    const contentType = name.endsWith(".js") ? "text/javascript" : "application/wasm";
-    await page.route(`${origin}/${name}`, route => route.fulfill({ contentType, body }));
-  }
-  await page.goto(`${origin}/`);
-  return page;
-}
-
-async function evaluate(page, test) {
-  const example = {
-    operation: test.operation,
-    stockId: test.stockId,
-    part: new Uint8Array(test.part),
-    tool: new Uint8Array(test.local?.bytes ?? test.tool),
-    placement: test.local?.placement ?? { space: "design", units: "mm" },
-  };
-  const result = await page.evaluate(async ({ pins, example }) => {
-    const { exercise } = await import("/boolean.js");
-    return exercise(pins, example);
-  }, { pins, example });
-  assert.equal(result.unchanged, true);
-  assert.equal(result.reason, test.reason, `${test.operation}: ${result.reason ?? "accepted"}`);
-  return result;
-}
-
 function closedBody(bytes, expectedEuler = 2) {
   const { points, indices } = readMesh(bytes, 262144);
   assert.equal(checkTopology(points.length, indices), expectedEuler);
@@ -86,7 +58,8 @@ async function recess(page) {
   assert.equal(stocks.length, 2);
   for (const stock of stocks) {
     assert.equal(stock.id, "bin");
-    const result = await evaluate(page, { operation: "difference", stockId: stock.id, part: stock.bytes, tool });
+    const test = { operation: "difference", stockId: stock.id, part: stock.bytes, tool };
+    const result = await evaluate(page, test, pins, "manifold");
     const { volumeMm3 } = closedBody(Buffer.from(result.bytes));
     // Regular octagon of circumradius 5 mm cut 1.5 mm into the floor.
     const removed = stock.volumeMm3 - volumeMm3;
@@ -151,9 +124,9 @@ const [primary] = positive;
 const browser = await chromium.launch();
 let result;
 try {
-  const page = await consumer(browser);
+  const page = await consumer(browser, { caller, worker, wasm });
   for (const entry of batch.filter(item => item.native && !item.test.local)) {
-    const actual = await evaluate(page, entry.test);
+    const actual = await evaluate(page, entry.test, pins, "manifold");
     const bytes = Buffer.from(actual.bytes);
     assert.ok(bytes.equals(entry.native));
     const { volumeMm3, boundsErrorMm } = inspect(bytes, entry.test);
@@ -161,10 +134,10 @@ try {
     console.log("Connected cut", { volumeMm3, euler: entry.test.euler });
   }
   for (const { test: control } of batch.filter(entry => !entry.native)) {
-    const refusal = await evaluate(page, control);
+    const refusal = await evaluate(page, control, pins, "manifold");
     console.log(control.operation, refusal.reason);
   }
-  result = await evaluate(page, primary.test);
+  result = await evaluate(page, primary.test, pins, "manifold");
   if (primary.test.operation === "difference") await recess(page);
 } finally {
   await browser.close();

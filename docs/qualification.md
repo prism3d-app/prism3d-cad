@@ -62,3 +62,9 @@ it reports unknown memory and any platform differences, not an isolated run.
 in separate containers. These `boolean-fixture` reports require their **own**
 successful recovery observations and an empty gap list, not the probe's three
 expected gaps. They cover only the listed workloads, not all CAD designs.
+
+After the Manifold build, `bun run test:clipper2` applies this same
+evidence gate to [independent prismatic Booleans](../engines/clipper2/README.md).
+Compare closed surfaces across a native build and both browser providers
+by their oriented planar boundaries, not triangle order. The operation's
+fresh cgroup includes both browser comparisons and recovery attempts.

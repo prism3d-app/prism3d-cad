@@ -1,6 +1,7 @@
 import type { Pins, Placement, Recipe, Result, Source } from "@prism3d/cad";
 import { bindAdapter } from "@prism3d/cad/adapter";
 import { manifoldAdapter, meshFormat } from "@prism3d/cad/manifold";
+import { clipper2Adapter } from "@prism3d/cad/clipper2";
 
 async function digest(blob: Blob) {
   const hash = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
@@ -39,7 +40,9 @@ function recovery(refused: Result, interrupted: Result, retry: Result) {
   };
 }
 
-export async function exercise(pins: Pins, { operation, part, tool, placement, stockId = "stock" }: Example) {
+export async function exercise(
+  pins: Pins, { operation, part, tool, placement, stockId = "stock" }: Example, provider: "manifold" | "clipper2",
+) {
   const stock = new Blob([part]);
   const cutter = new Blob([tool]);
   const stockInput = await source(stockId, stock, { space: "design", units: "mm" });
@@ -51,7 +54,8 @@ export async function exercise(pins: Pins, { operation, part, tool, placement, s
   const limits = { maxInputBytes: 131072, maxOutputBytes: 262144, maxWorkingBytes: 33554432, timeoutMs: 10000 };
   const grant = new AbortController();
   let cancelOnLoad = false;
-  const adapter = manifoldAdapter(pins, () => workerForFixture(() => {
+  const create = provider === "clipper2" ? clipper2Adapter : manifoldAdapter;
+  const adapter = create(pins, () => workerForFixture(() => {
     if (cancelOnLoad) client.cancel();
   }));
   const client = bindAdapter(adapter, limits, grant.signal);
