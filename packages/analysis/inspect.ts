@@ -1,5 +1,6 @@
-import { boxDistanceSquared, design, dot, scale, triangles, type Mesh, type Triangle } from "./geometry.ts";
+import { design, dot, scale, triangles, type Mesh, type Triangle } from "./geometry.ts";
 import { intersects } from "./distance.ts";
+import { visitOverlaps } from "./overlap.ts";
 
 export type Defect =
   | { kind: "open-edge" | "non-manifold-edge" | "winding"; edge: [number, number]; faces: number[] }
@@ -66,10 +67,17 @@ function groups(ids: number[], neighbors: Set<number>[]) {
 }
 
 function checkIntersections(faces: Triangle[], defects: Defect[]) {
-  for (const a of faces) {
-    for (let i = a.face + 1; i < faces.length; i++) {
-      if (boxDistanceSquared(a, faces[i]!)) continue;
-      if (intersects(a, faces[i]!)) defects.push({ kind: "self-intersection", faces: [a.face, i] });
+  // Sweep order is spatial. Report only actual defects, in source face order.
+  const hits: number[][] = [];
+  visitOverlaps(faces, (a, b) => {
+    if (!intersects(a, b)) return;
+    const first = Math.min(a.face, b.face);
+    (hits[first] ??= []).push(Math.max(a.face, b.face));
+  });
+  for (const [first, others] of hits.entries()) {
+    if (!others) continue;
+    for (const second of others.sort((a, b) => a - b)) {
+      defects.push({ kind: "self-intersection", faces: [first, second] });
     }
   }
 }

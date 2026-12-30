@@ -1,4 +1,4 @@
-import { clearance, deviation, inspectMesh, printability, sectionMesh, type Mesh } from "@prism3d/cad/analysis";
+import { clearance, deviation, inspectMesh, printability, sectionMesh, type Mesh, type Point } from "@prism3d/cad/analysis";
 import { createPrimitive, editRegion, refineRegion, selectRegion } from "@prism3d/cad/polygon";
 import { Evaluator, type Recipe } from "@prism3d/cad";
 import { validateManufacturing, type ManufacturingPlan } from "@prism3d/cad/manufacturing";
@@ -143,6 +143,24 @@ function split() {
   return [first, second].map(piece => inspectMesh(piece.mesh).volumeMm3);
 }
 
+// 256 independent closed tetrahedra. All X/Y bounds coincide; only Z
+// separates them. Each shell contributes six candidate face pairs.
+function inspectStack() {
+  const points: Point[] = [], indices: number[] = [];
+  for (let i = 0; i < 256; i++) {
+    const z = 2 * ((i * 73) % 256);
+    const start = points.length;
+    points.push([0, 0, z], [1, 0, z], [0, 1, z], [0, 0, z + 1]);
+    for (const id of [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3]) indices.push(start + id);
+  }
+  const start = performance.now();
+  const { components, defects, volumeMm3 } = inspectMesh({ ...patch, points, indices });
+  return {
+    elapsedMs: performance.now() - start, volumeMm3, shells: components.length, defects: defects.length,
+    detached: defects.every(d => d.kind === "disconnected" && d.faces.length === 4),
+  };
+}
+
 self.onmessage = async () => {
   const reference: Mesh = { ...patch, points: [[0, 0, 1], [2, 0, 1], [0, 2, 1]] };
   const report = inspectMesh(patch);
@@ -150,6 +168,7 @@ self.onmessage = async () => {
   const advice = printability("miniature", fin, { nozzleMm: 0.4 });
   const cut = sectionMesh(patch, { origin: [1, 0, 0], normal: [1, 0, 0] });
   self.postMessage({
+    stack: inspectStack(),
     mount: measuredMount(),
     scan: scan(),
     wallMm: advice.findings.find(f => f.kind === "thin-wall")?.value,
