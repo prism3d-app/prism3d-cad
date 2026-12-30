@@ -73,9 +73,18 @@ test("find interior piercings, unindexed contacts and coplanar crossings, includ
   }
   const fold = mesh([...floor.points, [3, 4, 0]], [0, 1, 2, 1, 0, 3]);
   expect(inspectMesh(fold).defects).toContainEqual({ kind: "self-intersection", faces: [0, 1] });
-  const closedCrossing = mesh([...floor.points, [1, 1, 0]], [...tetra.indices]);
-  expect(inspectMesh(closedCrossing).volumeMm3).toBeNull();
   expect(inspectMesh(combine(floor, move(floor, 0, 0, 1e-10))).defects.some(d => d.kind === "self-intersection")).toBe(false);
+});
+
+test("a folded octahedron has paired edges and positive algebraic volume but no solid volume", () => {
+  const octahedron = mesh([[0, 0, 2], [0, 0, -2], [1, 0, 0], [0, 1, 0], [-1, 0, 0], [0, -1, 0]], [
+    0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 2, 1, 3, 2, 1, 4, 3, 1, 5, 4, 1, 2, 5,
+  ]);
+  expect(inspectMesh(octahedron).volumeMm3).toBeCloseTo(8 / 3, 12);
+  const folded = inspectMesh({ ...octahedron, points: [[1.5, 0, -1], ...octahedron.points.slice(1)] });
+  expect(folded.volumeMm3).toBeNull();
+  expect(folded.defects.length).toBeGreaterThan(0);
+  expect(folded.defects.every(d => d.kind === "self-intersection")).toBe(true);
 });
 
 test("nearest point may be inside a facet, on an edge, or at an endpoint", () => {
@@ -127,6 +136,9 @@ test("plane sections locate transverse segments but never promise a loop or a so
   expect(sectionMesh(floor, plane)).toMatchObject({ segments: [], complete: true });
   const coplanar = sectionMesh(tetra, { ...plane, origin: [0, 0, 0] });
   expect(coplanar).toMatchObject({ complete: false, ambiguousFaces: [0, 1, 2, 3], segments: [] });
+  const sliver = mesh([[1, 1, 0], [2, 1, 1], [1, 2, 1]]);
+  const collapsed = sectionMesh(sliver, { ...plane, origin: [0, 0, 1e-20] });
+  expect(collapsed).toMatchObject({ complete: false, ambiguousFaces: [0], segments: [] });
   expect(() => sectionMesh(tetra, { ...plane, normal: [0, 0, 0] })).toThrow(RangeError);
 });
 

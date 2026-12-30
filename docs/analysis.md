@@ -39,7 +39,8 @@ correspondence or persistent feature.
 - `sectionMesh(mesh, {origin, normal})` intersects a plane with each face.
   The nonzero normal need not be normalized. `segments` give design-space
   `start`, `end` and `face`, without ordering or stitching. A plane touching
-  even one vertex leaves that face in `ambiguousFaces`, not in the segments;
+  even one vertex or a segment whose ends round to the same point leaves
+  that face in `ambiguousFaces`, not in the segments;
   `complete: false` means do not measure the partial cut as a full section.
   `complete: true` need not mean closed or nonempty. Inspect topology first.
   `errorMm` bounds endpoint rounding. A surface displacement alone cannot

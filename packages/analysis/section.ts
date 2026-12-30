@@ -32,7 +32,10 @@ export function sectionMesh(mesh: Mesh, plane: Plane) {
       const a = heights[i]!, b = heights[(i + 1) % 3]!;
       if (a * b < 0n) ends.push(crossing(start, end, a, b));
     });
-    if (ends.length) segments.push({ face, start: ends[0]!, end: ends[1]! });
+    if (!ends.length) continue;
+    const start = ends[0]!, end = ends[1]!;
+    if (start.every((x, i) => x === end[i])) ambiguousFaces.push(face);
+    else segments.push({ face, start, end });
   }
   return {
     ...design, segments, ambiguousFaces, complete: !ambiguousFaces.length,

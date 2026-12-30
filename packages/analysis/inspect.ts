@@ -46,20 +46,21 @@ function checkEdges(edges: Map<string, Incidence>, count: number, defects: Defec
   return neighbors;
 }
 
-// Restrict the same traversal to one vertex's incident faces to detect a
-// pinched vertex even if the fans connect elsewhere on the surface.
+function connected(id: number, remaining: Set<number>, neighbors: Set<number>[]) {
+  const group = [id];
+  for (const face of group) {
+    for (const next of neighbors[face]!) {
+      if (remaining.delete(next)) group.push(next);
+    }
+  }
+  return group;
+}
+
 function groups(ids: number[], neighbors: Set<number>[]) {
   const remaining = new Set(ids);
   const result: number[][] = [];
   for (const id of ids) {
-    if (!remaining.delete(id)) continue;
-    const group = [id];
-    for (const face of group) {
-      for (const next of neighbors[face]!) {
-        if (remaining.delete(next)) group.push(next);
-      }
-    }
-    result.push(group);
+    if (remaining.delete(id)) result.push(connected(id, remaining, neighbors));
   }
   return result;
 }
@@ -73,25 +74,31 @@ function checkIntersections(faces: Triangle[], defects: Defect[]) {
   }
 }
 
-/** Only a single embedded, outward-oriented closed shell gets a mesh volume. */
-export function inspectMesh(mesh: Mesh) {
-  const faces = triangles(mesh);
-  const defects: Defect[] = [];
+function topology(faces: Triangle[], defects: Defect[]) {
   const { edges, vertices } = incidence(faces);
   const neighbors = checkEdges(edges, faces.length, defects);
+  // Restrict the same traversal to one vertex's incident faces to detect a
+  // pinched vertex even if the fans connect elsewhere on the surface.
   for (const [vertex, incident] of vertices) {
     if (groups(incident, neighbors).length > 1) {
       defects.push({ kind: "non-manifold-vertex", vertex, faces: incident });
     }
   }
-  const ids = faces.map(f => f.face);
-  const components = groups(ids, neighbors);
+  const components = groups(faces.map(f => f.face), neighbors);
   if (components.length > 1) {
-    for (const faces of components) defects.push({ kind: "disconnected", faces });
+    for (const group of components) defects.push({ kind: "disconnected", faces: group });
   }
+  return components;
+}
+
+/** Only a single embedded, outward-oriented closed shell gets a mesh volume. */
+export function inspectMesh(mesh: Mesh) {
+  const faces = triangles(mesh);
+  const defects: Defect[] = [];
+  const components = topology(faces, defects);
   checkIntersections(faces, defects);
   const sum = faces.reduce((s, f) => s + dot(f.corners[0]!, f.normal), 0n);
-  if (!defects.length && sum <= 0n) defects.push({ kind: "inverted", faces: ids });
+  if (!defects.length && sum <= 0n) defects.push({ kind: "inverted", faces: components[0]! });
   const volumeMm3 = defects.length ? null : Number(sum) / scale ** 3 / 6;
   return {
     ...design, components, defects, volumeMm3,
