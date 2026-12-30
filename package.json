@@ -9,6 +9,7 @@
     "packages/analysis/*.ts",
     "packages/evaluation/*.ts",
     "packages/polygon/*.ts",
+    "packages/sculpt/*.ts",
     "packages/qualification/index.ts",
     "packages/qualification/bore.ts",
     "packages/qualification/evidence.ts",
@@ -24,6 +25,7 @@
     "./planegcs": "./packages/evaluation/planegcs.ts",
     "./manifold": "./packages/evaluation/manifold.ts",
     "./polygon": "./packages/polygon/index.ts",
+    "./sculpt": "./packages/sculpt/index.ts",
     "./qualification": "./packages/qualification/index.ts"
   },
   "scripts": {
