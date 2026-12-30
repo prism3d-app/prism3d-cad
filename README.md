@@ -66,6 +66,8 @@ Use `@prism3d/cad/analysis` for [located mesh diagnostics, sections and
 bounded comparisons](docs/analysis.md) in design millimetres. It works on
 placed triangles, not a provider handle. Open patches can still be compared;
 they do not get a volume.
+The same API offers [non-blocking print advice](docs/analysis.md#non-blocking-print-advice),
+including which checks need additional assumptions.
 
 Use `@prism3d/cad/comparison` to [compare an isolated candidate](docs/comparison.md)
 with an adopted mesh operation. Only the caller can change the design.

@@ -54,6 +54,7 @@ try {
       xyz: "[-8,18,31]", digest: "4b1a9c4bedf9d573c8b56d5c8485d68bf09c66ac039afbe7168a6ee4cd8c8569", original: "[1,2,3]",
     });
     assert.deepEqual(replies.analysis, {
+      wallMm: 0.25, unavailable: ["build-volume", "overhang", "small-gap"],
       detail: { counts: [3, 1, 3], lost: null, bound: 0, restored: [0, 1, 2] },
       polygon: { refused: true, before: 2400, point: [-7, -5, 14], seat: [-10, -8, 0], oldTop: null, original: 8 },
       volume: null, defects: ["open-edge", "open-edge", "open-edge"], distance: 1,

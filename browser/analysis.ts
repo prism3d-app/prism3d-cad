@@ -1,4 +1,4 @@
-import { clearance, deviation, inspectMesh, sectionMesh, type Mesh } from "@prism3d/cad/analysis";
+import { clearance, deviation, inspectMesh, printability, sectionMesh, type Mesh } from "@prism3d/cad/analysis";
 import { createPrimitive, editRegion, refineRegion, selectRegion } from "@prism3d/cad/polygon";
 
 const patch: Mesh = {
@@ -47,8 +47,12 @@ function editTip() {
 self.onmessage = () => {
   const reference: Mesh = { ...patch, points: [[0, 0, 1], [2, 0, 1], [0, 2, 1]] };
   const report = inspectMesh(patch);
+  const fin = createPrimitive({ kind: "box", sizeMm: [0.25, 2, 8] });
+  const advice = printability("miniature", fin, { nozzleMm: 0.4 });
   const cut = sectionMesh(patch, { origin: [1, 0, 0], normal: [1, 0, 0] });
   self.postMessage({
+    wallMm: advice.findings.find(f => f.kind === "thin-wall")?.value,
+    unavailable: advice.unavailable.map(check => check.kind).sort(),
     detail: refinePatch(),
     polygon: editTip(),
     volume: report.volumeMm3, defects: report.defects.map(d => d.kind),
