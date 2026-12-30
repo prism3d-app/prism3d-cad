@@ -114,8 +114,8 @@ counts on their exact supporting line. Also check independent volumes
 (0.001 mm³ tolerance), bounds and thin wall (0.0001 mm), retained corners,
 winding, one component, no intersections and expected Euler characteristic.
 Negative cases exercise disjoint, point/edge/face contact, split, empty,
-open and inverted inputs. Additional candidate-only controls cover off-grid
-input and intersection, plus the nested cavity discrepancy tracked in
+open and inverted inputs. Additional candidate-only controls cover a flat
+four-vertex mesh, off-grid input and intersection, plus the nested cavity discrepancy tracked in
 [#72](https://github.com/prism3d-app/prism3d-cad/issues/72).
 
 | Case | Expected mm³ | Clipper2 / Manifold triangles |
@@ -129,11 +129,11 @@ input and intersection, plus the nested cavity discrepancy tracked in
 | Through cut, 1/64 mm wall | 48 | 32 / 32 |
 | Blind difference | 56 | 44 / 28 |
 
-One Linux ARM64 run on Chromium 161.0.8219.4 measured 9.2–15.7 ms
-per successful Clipper2 retry versus 10.8–13.7 ms for Manifold, including
+One Linux ARM64 run on Chromium 161.0.8219.4 measured 9.6–17.5 ms
+per successful Clipper2 retry versus 10.5–13.7 ms for Manifold, including
 worker startup and copies. The Clipper2 WASM was 105,836 bytes. A fresh
-1 GiB no-swap cgroup **per operation** peaked at 578,129,920 bytes for
-union, 208,637,952 for difference and 197,599,232 for intersection.
+1 GiB no-swap cgroup **per operation** peaked at 579,104,768 bytes for
+union, 212,332,544 for difference and 197,152,768 for intersection.
 This includes Node, Chromium, both providers and failed attempts, not
 just one kernel. [Evidence records](run.mjs) check exact target and
 fixture pins, input/output sizes, 10 s invocation limit, peak, cancellation

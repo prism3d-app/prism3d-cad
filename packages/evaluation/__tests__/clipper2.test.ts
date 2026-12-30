@@ -28,10 +28,14 @@ test("negotiate whole prism pairs, not tilted frames, arbitrary rotations or gri
   const c = Math.SQRT1_2;
   for (const transform of [
     [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0],
+    [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0],
+    [1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0],
+    [1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0],
     [c, -c, 0, 0, c, c, 0, 0, 0, 0, 1, 0],
     [1, 0, 0, 0.01, 0, 1, 0, 0, 0, 0, 1, 0],
   ] as const) {
     const recipe = { ...request.recipe, inputs: [stock, { ...tool, transform }] };
+    expect(adapter.requirements(recipe)).toBeNull();
     expect(await client.evaluate(JSON.stringify(recipe), [])).toEqual({ ok: false, reason: "unsupported" });
     expect(await runClipper2({ ...request, recipe }, new Blob())).toMatchObject({ ok: false, reason: "unsupported" });
   }

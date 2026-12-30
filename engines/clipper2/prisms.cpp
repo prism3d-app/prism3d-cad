@@ -140,7 +140,7 @@ int decode(const uint8_t* data, unsigned size, Prism& p) {
   uint32_t n, count;
   std::memcpy(&n, data, 4);
   std::memcpy(&count, data + 4, 4);
-  if (n < 4 || size != 8 + 12 * (uint64_t(n) + count)) return Invalid;
+  if (n < 6 || size != 8 + 12 * (uint64_t(n) + count)) return Invalid;
   if (n > 128 || count > 252) return Limit;
   std::vector<Vertex> points(n);
   if (int error = readPoints(data + 8, points, p)) return error;

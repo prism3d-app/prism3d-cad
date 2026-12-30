@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { runClipper2, meshFormat } from "@prism3d/cad/clipper2";
 import { checked, digest, references } from "./verify.mjs";
 import { inspect } from "./compare.mjs";
-import { box } from "../manifold/cases.mjs";
+import { box, prism } from "../manifold/cases.mjs";
 
 const wasm = new Blob([checked("prisms.wasm")]);
 const pins = { engine: digest("prisms.wasm"), adapter: "a".repeat(64), extension: "b".repeat(64) };
@@ -37,4 +37,10 @@ test("refuse a valid tapered frustum rather than silently taking its bounding pr
   part.writeFloatLE(1, 8 + 12 * 4);
   const result = await run({ part, tool: box(1, 1, -1, 2, 2, 6), operation: "difference" });
   expect(result.reason).toBe("unsupported");
+});
+
+test("a six-vertex triangular prism is the smallest supported shape", async () => {
+  const part = prism([[0, 0], [4, 0], [0, 4]], 0, 2);
+  const result = await run({ part, tool: box(-1, -1, -1, 6, 6, 4), operation: "intersection" });
+  expect(result.ok).toBe(true);
 });

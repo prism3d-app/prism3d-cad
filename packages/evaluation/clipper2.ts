@@ -4,14 +4,21 @@ import type { Pins, Reply } from "./protocol";
 
 export { meshFormat, type BooleanRequest } from "./boolean";
 
+const rotations = [
+  [1, 0, 0, 0, 1, 0, 0, 0, 1],
+  [0, -1, 0, 1, 0, 0, 0, 0, 1],
+  [-1, 0, 0, 0, -1, 0, 0, 0, 1],
+  [0, 1, 0, -1, 0, 0, 0, 0, 1],
+];
+
 const prisms: MeshDomain = {
   placementErrorMm: 1e-6,
   accepts(source) {
     if (source.space === "design") return true;
-    const m = source.transform;
-    // Exact quarter-turns about Z and bounded grid translations only.
-    return m[10] === 1 && m.every((x, i) =>
-      i % 4 === 3 ? Math.abs(x) <= 256 && Number.isInteger(x * 4096) : [-1, 0, 1].includes(x));
+    const [a, b, c, x, d, e, f, y, g, h, i, z] = source.transform;
+    const block = [a, b, c, d, e, f, g, h, i];
+    return rotations.some(turn => turn.every((v, j) => v === block[j]))
+      && [x, y, z].every(v => Math.abs(v) <= 256 && Number.isInteger(v * 4096));
   },
   check(bytes, output) {
     const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
