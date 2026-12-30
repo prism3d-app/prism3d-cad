@@ -91,6 +91,10 @@ Use `@prism3d/cad/sculpt` to [preview a masked brush stroke or stamp](docs/sculp
 on a selected region. The packed browser check cancels a preview, refuses
 an over-budget refinement and retries on an unchanged miniature.
 
+Use `@prism3d/cad/protection` to [check a named seat or blind pocket](docs/protection.md)
+against the original surface and an independent clearance gauge. Check
+again after every edit, even when the sculpt mask was preserved.
+
 ## Qualification reference
 
 For a regular polygon inscribed in a 6.2 mm circle, the largest centred
