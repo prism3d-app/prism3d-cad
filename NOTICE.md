@@ -30,3 +30,9 @@ facilities of the Open CASCADE Technology software (LGPL-2.1-only with
 OCCT exception 1.0), the `occt-wasm` wrapper (MIT or Apache-2.0) and
 RapidJSON (see upstream notices). No third-party source, engine binary
 or generated loader from those tests is included in the SDK.
+
+The independent [Solidcore reference](engines/solidcore/README.md#source-and-notices)
+builds Solidcore (Copyright 2026 The solidcore contributors), a Rust port
+of SMLib and SM_API from USD BRep (Copyright 2020–2026 NVIDIA CORPORATION
+& AFFILIATES), under Apache-2.0. Neither kernel nor dependencies are
+included in this package. Preserve the upstream NOTICE with any copy.
