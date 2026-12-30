@@ -6,10 +6,10 @@ import { planeGcsAdapter, runPlaneGcs, sketchFormat, solutionFormat } from "@pri
 import { cases, nativeRequests } from "./cases.mjs";
 
 const hash = bytes => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
-const wasm = readFileSync("target/planegcs/axial.wasm");
+const wasm = readFileSync("target/planegcs/solver.wasm");
 const pins = { engine: hash(wasm), adapter: "1".repeat(64), extension: "2".repeat(64) };
 const lock = readFileSync("engines/planegcs/artifacts.sha256", "utf8").split("\n");
-expect(lock.filter(line => line.endsWith("  axial.wasm"))).toEqual([`${pins.engine}  axial.wasm`]);
+expect(lock.filter(line => line.endsWith("  solver.wasm"))).toEqual([`${pins.engine}  solver.wasm`]);
 const approved = new Blob([wasm]);
 const limits = { maxInputBytes: 32768, maxOutputBytes: 8192, maxWorkingBytes: 33554432, timeoutMs: 5000 };
 
@@ -18,9 +18,9 @@ test("native comparison and browser matrix use the reviewed request stream", () 
   expect(inputs).toContain(`${hash(nativeRequests())}  requests.bin`);
 });
 
-function evaluate(client, { points, constraints, parameters }, translation) {
-  const source = JSON.stringify({ points, constraints, translation });
-  const references = [...points, ...constraints].map(([id]) => id);
+function evaluate(client, { points, lines, constraints, parameters }, translation) {
+  const source = JSON.stringify({ points, lines, constraints, translation });
+  const references = [...points, ...lines ?? [], ...constraints].map(([id]) => id);
   if (translation) references.push(translation[0]);
   const recipe = {
     protocol: 1, operation: "sketch.solve", version: 1, pins, parameters, toleranceMm: 1e-7,

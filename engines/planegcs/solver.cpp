@@ -1,0 +1,171 @@
+#include "GCS.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+// Private bridge: 16 XY points, 64 constraints. Indices are coordinate
+// offsets. Line endpoints always start at an even offset.
+namespace {
+enum Kind { Scalar, Length, Direction, Parallel, Perpendicular, Equal, Angle, Gap };
+struct Rule { double kind, a, b, c, d, value; };
+static_assert(sizeof(Rule) == 6 * sizeof(double));
+double xy[32], conflicts[64];
+Rule rows[64];
+constexpr int failure = -65;
+
+bool inRange(double value) {
+    return std::abs(value) <= 10000;
+}
+
+bool validCounts(int count, int size) {
+    return count >= 2 && count <= 32 && count % 2 == 0 && size >= 1 && size <= 64;
+}
+
+bool validIndex(double index, int count) {
+    return index >= 0 && index < count && index == std::floor(index);
+}
+
+bool scalar(GCS::System& system, Rule& rule, int tag, int count) {
+    const double to = rule.a, from = rule.b;
+    double& offset = rule.value;
+    if (!validIndex(to, count) || !inRange(offset)) return false;
+    double* target = xy + static_cast<int>(to);
+    if (from == -1) {
+        system.addConstraintEqual(target, &offset, tag);
+        return true;
+    }
+    if (!validIndex(from, count)) return false;
+    const int source = static_cast<int>(from);
+    if (from == to || source % 2 != static_cast<int>(to) % 2) return false;
+    if (offset == 0) system.addConstraintEqual(xy + source, target, tag);
+    else system.addConstraintDifference(xy + source, target, &offset, tag);
+    return true;
+}
+
+bool line(GCS::Line& result, double a, double b, int count) {
+    if (!validIndex(a, count) || !validIndex(b, count)) return false;
+    const int i = static_cast<int>(a), j = static_cast<int>(b);
+    if (i % 2 || j % 2 || i == j) return false;
+    result.p1 = GCS::Point(xy + i, xy + i + 1);
+    result.p2 = GCS::Point(xy + j, xy + j + 1);
+    return std::hypot(xy[i] - xy[j], xy[i+1] - xy[j+1]) > 1e-6;
+}
+
+bool pair(GCS::System& system, GCS::VEC_pD& unknowns, GCS::Line& first,
+          GCS::Line& second, Rule& rule, int tag) {
+    switch (static_cast<int>(rule.kind)) {
+    case Parallel: system.addConstraintParallel(first, second, tag); break;
+    case Perpendicular: system.addConstraintPerpendicular(first, second, tag); break;
+    case Equal:
+        // Two distances, one shared unknown. Never fix the authored length.
+        unknowns.push_back(&rule.value);
+        system.addConstraintEqualLength(first, second, &rule.value, tag);
+        break;
+    case Angle: system.addConstraintL2LAngle(first, second, &rule.value, tag); break;
+    case Gap:
+        system.addConstraintParallel(first, second, tag);
+        system.addConstraintP2LDistance(second.p1, first, &rule.value, tag);
+        break;
+    default: return false;
+    }
+    return true;
+}
+
+bool add(GCS::System& system, GCS::VEC_pD& unknowns, int index, int count) {
+    Rule& rule = rows[index];
+    const int tag = index + 1;
+    if (!validIndex(rule.kind, Gap + 1) || !std::isfinite(rule.value)) return false;
+    if (rule.kind == Scalar) return scalar(system, rule, tag, count);
+    GCS::Line first, second;
+    if (!line(first, rule.a, rule.b, count)) return false;
+    if (rule.kind == Length) system.addConstraintP2PDistance(first.p1, first.p2, &rule.value, tag);
+    else if (rule.kind == Direction) system.addConstraintP2PAngle(first.p1, first.p2, &rule.value, tag);
+    else {
+        if (!line(second, rule.c, rule.d, count)) return false;
+        return pair(system, unknowns, first, second, rule, tag);
+    }
+    return true;
+}
+
+bool axisConflict(const Rule& bearing, const Rule& other) {
+    if (other.value != 0 || other.b < 0) return false;
+    const int axis = static_cast<int>(other.a) % 2;
+    const double a = other.a - axis, b = other.b - axis;
+    if (std::min(a, b) != std::min(bearing.a, bearing.b)) return false;
+    if (std::max(a, b) != std::max(bearing.a, bearing.b)) return false;
+    return std::abs(axis ? std::sin(bearing.value) : std::cos(bearing.value)) > 1e-9;
+}
+
+// PlaneGCS can return no tags for two competing directions, or only the
+// axis tag when a driving direction is incompatible with that axis.
+bool incompatible(const Rule& bearing, const Rule& other) {
+    if (other.kind == Scalar) return axisConflict(bearing, other);
+    if (other.kind != Direction || bearing.a != other.a || bearing.b != other.b) return false;
+    return std::abs(std::remainder(bearing.value - other.value, 2 * std::acos(-1.0))) > 1e-9;
+}
+
+bool conflictingDirections(int size) {
+    for (int i = 0; i < size; ++i) {
+        if (rows[i].kind != Direction) continue;
+        for (int j = 0; j < size; ++j) {
+            if (!incompatible(rows[i], rows[j])) continue;
+            conflicts[0] = std::min(i, j) + 1;
+            conflicts[1] = std::max(i, j) + 1;
+            return true;
+        }
+    }
+    return false;
+}
+
+int evaluate(GCS::System& system, int count) {
+    system.initSolution();
+    GCS::VEC_I ids;
+    system.getConflicting(ids);
+    if (!ids.empty()) {
+        if (ids.size() > 64) return failure;
+        std::copy(ids.begin(), ids.end(), conflicts);
+        return -static_cast<int>(ids.size());
+    }
+    if (system.dofsNumber() < 0 || system.solve() != GCS::Success) return failure;
+    system.applySolution();
+    if (!std::all_of(xy, xy + count, inRange)) return failure;
+    return system.dofsNumber();
+}
+}
+
+extern "C" double* coordinates() { return xy; }
+extern "C" Rule* constraints() { return rows; }
+extern "C" double* tags() { return conflicts; }
+
+// Nonnegative: remaining DOF. Negative: negated conflict count, or -65 on failure.
+extern "C" int solve(int count, int size) {
+    if (!validCounts(count, size) || !std::all_of(xy, xy + count, inRange)) return failure;
+    GCS::VEC_pD unknowns;
+    for (int i = 0; i < count; ++i) unknowns.push_back(xy + i);
+    GCS::System system;
+    for (int i = 0; i < size; ++i) if (!add(system, unknowns, i, count)) return failure;
+    if (conflictingDirections(size)) return -2;
+    system.declareUnknowns(unknowns);
+    return evaluate(system, count);
+}
+
+#ifndef __EMSCRIPTEN__
+static bool writeResult(int result, int count) {
+    if (result == failure) return false;
+    if (std::fwrite(&result, sizeof(result), 1, stdout) != 1) return false;
+    const size_t length = result < 0 ? -result : count;
+    return std::fwrite(result < 0 ? conflicts : xy, sizeof(double), length, stdout) == length;
+}
+
+int main() {
+    int count;
+    while ((count = std::fgetc(stdin)) != EOF) {
+        const int size = std::fgetc(stdin);
+        if (!validCounts(count, size)) return 1;
+        if (std::fread(xy, sizeof(double), count, stdin) != static_cast<size_t>(count)) return 1;
+        if (std::fread(rows, sizeof(rows[0]), size, stdin) != static_cast<size_t>(size)) return 1;
+        if (!writeResult(solve(count, size), count)) return 1;
+    }
+    return std::ferror(stdin) ? 1 : 0;
+}
+#endif

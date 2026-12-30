@@ -25,7 +25,7 @@ test("admit only bounded design-mm sketches before reading a source or opening a
     { inputs: [local] }, { operation: "other" }, { version: 2 }, { toleranceMm: 1e-8 },
     { parameters: { w: -10001 } }, { outputs: [{ id: "solution", representation: sketchFormat }] },
   ]) expect(await client.evaluate(JSON.stringify({ ...recipe, ...change }), [])).toEqual({ ok: false, reason: "unsupported" });
-  for (const change of [{ bytes: 32769 }, { references: Array.from({ length: 82 }, (_, i) => `id-${i}`) }]) {
+  for (const change of [{ bytes: 32769 }, { references: Array.from({ length: 98 }, (_, i) => `id-${i}`) }]) {
     const request = { ...recipe, inputs: [{ ...input, ...change }] };
     expect(await client.evaluate(JSON.stringify(request), [])).toEqual({ ok: false, reason: "limit" });
   }
@@ -69,4 +69,52 @@ test("use only requested identities for missing and ambiguous sketch repairs", a
   expect(await run({ ...line, points: [...line.points, line.points[0]] })).toEqual({
     ...refused, reason: "ambiguous-reference", inputId: input.id, reference: "a",
   });
+});
+
+const chain: Sketch = {
+  points: [["a", 0, 0], ["b", 2, 0], ["c", 2, 2]],
+  lines: [["ab", "a", "b"], ["bc", "b", "c"]],
+  constraints: [["turn", "angle", "ab", "bc", "degrees"]],
+};
+const chainSource = { ...input, references: ["a", "b", "c", "ab", "bc", "turn"] };
+
+test("refuse ambiguous, degenerate and unknown line picks before loading PlaneGCS", async () => {
+  const change = { inputs: [chainSource], parameters: { degrees: 90 } };
+  const unsupported = { ...refused, reason: "unsupported" } as const;
+  for (const patch of [
+    { lines: [] }, { lines: Array(17).fill(chain.lines![0]) },
+    { lines: [["ab", "a", "missing"], ["bc", "b", "c"]] },
+    { lines: [["ab", "a", "b"], ["bc", "b", "a"]] },
+    { points: [["a", 0, 0], ["b", 0, 0], ["c", 2, 2]] },
+    { points: [["a", 0, 0], ["b", 2, 0], ["c", 4, 0]] },
+    { constraints: [["turn", "angle", "ab", "ab", "degrees"]] },
+    { constraints: [["turn", "angle", "ghost", "ab", "degrees"]] },
+    { constraints: [["turn", "angle", "ab", "ghost", "degrees"]] },
+    { constraints: [["turn", "gap", "ab", "bc", "degrees"]] },
+  ]) expect(await run({ ...chain, ...patch }, change)).toEqual(unsupported);
+  for (const degrees of [-1, 0, 180, 360]) {
+    expect(await run(chain, { ...change, parameters: { degrees } })).toEqual(unsupported);
+  }
+  expect(await run({ ...chain, lines: [["ab", "a", "b"], ["ab", "b", "c"]] }, change)).toEqual({
+    ...refused, reason: "ambiguous-reference", inputId: input.id, reference: "ab",
+  });
+  expect(await run(chain, change)).toEqual({ ...refused, reason: "unavailable" });
+});
+
+test("reject nonpositive lengths and gaps with no well-defined side", async () => {
+  const source = { ...chainSource, references: [...chainSource.references, "d"] };
+  const sketch = {
+    ...chain, points: [...chain.points, ["d", 2, -2]], lines: [["ab", "a", "b"], ["bc", "c", "d"]],
+  };
+  const change = { inputs: [source], parameters: { distance: 4 } };
+  const gap = { ...sketch, constraints: [["turn", "gap", "ab", "bc", "distance"]] };
+  const unsupported = { ...refused, reason: "unsupported" } as const;
+  expect(await run(gap, change)).toEqual(unsupported);
+  const parallel = { ...gap, points: [...chain.points, ["d", 0, 2]] };
+  for (const distance of [-1, 0, 1e-6]) {
+    const params = { ...change, parameters: { distance } };
+    expect(await run(parallel, params)).toEqual(unsupported);
+    expect(await run({ ...sketch, constraints: [["turn", "length", "ab", "distance"]] }, params)).toEqual(unsupported);
+  }
+  expect(await run(parallel, change)).toEqual({ ...refused, reason: "unavailable" });
 });

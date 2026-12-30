@@ -15,7 +15,7 @@ export function consumer(pins: Pins) {
   }, grant.signal);
   return async (sketch: Sketch, parameters: Recipe["parameters"]) => {
     const source = new Blob([JSON.stringify(sketch)]);
-    const references = [...sketch.points, ...sketch.constraints].map(([id]) => id);
+    const references = [...sketch.points, ...sketch.lines ?? [], ...sketch.constraints].map(([id]) => id);
     if (sketch.translation) references.push(sketch.translation[0]);
     const sha256 = await digest(source);
     const recipe: Recipe = {
