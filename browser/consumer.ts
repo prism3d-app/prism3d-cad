@@ -33,7 +33,8 @@ async function exercise() {
   const refused = await client.evaluate(JSON.stringify({ ...recipe, version: 2 }), [input]);
   const result = await client.evaluate(JSON.stringify(recipe), [input]);
   if (!result.ok) throw new Error(result.reason);
-  const output = result.outputs[0]!;
+  const output = result.outputs.find(port => port.id === "mount");
+  if (!output) throw new Error("Missing mount");
   return {
     capability: operations[0]!.operation, refused: !refused.ok && refused.reason, calls,
     id: output.id, xyz: await output.data.text(), digest: output.sha256, original: await input.text(),

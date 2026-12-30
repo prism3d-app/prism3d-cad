@@ -117,7 +117,8 @@ test("comparison and executor mutations cannot rewrite adopted provenance or und
   expect(candidate.provenance.recipeSha256).not.toBe(original.provenance.recipeSha256);
   expect(original.provenance.recipe.toleranceMm).toBe(0.01);
   expect(await body.text()).toBe("body");
-  expect(await original.outputs[0]!.data.text()).toBe("part");
+  const output = original.outputs.find(port => port.id === joined.id);
+  expect(await output?.data.text()).toBe("part");
 });
 
 test("repair outcomes identify only requested references; exceptions and withdrawal never return bytes", async () => {
