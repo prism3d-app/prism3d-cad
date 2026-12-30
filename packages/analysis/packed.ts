@@ -1,6 +1,6 @@
 import { readMesh } from "../qualification/mesh.ts";
 import { sha256 } from "../evaluation/protocol.ts";
-import { design, triangles } from "./geometry.ts";
+import { design, triangles, validSurfaceError } from "./geometry.ts";
 import { inspectFaces, type inspectMesh } from "./inspect.ts";
 
 const vertices = 60_000, faces = 100_000;
@@ -127,7 +127,7 @@ export async function inspectPackedMesh(
   const limits = snapshotLimits(requested);
   const admission = admitInspection(bytes, bytes?.byteLength, limits);
   if (!admission.ok) return admission;
-  if (!Number.isFinite(errorMm) || errorMm < 0 || errorMm > 1e6) return { ok: false, reason: "invalid-mesh" };
+  if (!validSurfaceError(errorMm)) return { ok: false, reason: "invalid-mesh" };
   const snapshot = await verifiedCopy(bytes, expectedSha256);
   if (!snapshot || !unchanged(bytes, snapshot)) return { ok: false, reason: "source-mismatch" };
   try {

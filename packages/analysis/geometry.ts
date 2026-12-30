@@ -79,11 +79,15 @@ export function boxDistanceSquared(a: Triangle, b: Triangle) {
   return sum;
 }
 
+export function validSurfaceError(errorMm: number) {
+  return Number.isFinite(errorMm) && errorMm >= 0 && errorMm <= 1e6;
+}
+
 function checkFrame(mesh: Mesh) {
   if (mesh.space !== "design" || mesh.units !== "mm" || "transform" in mesh) {
     throw new RangeError("Expected design millimetres");
   }
-  if (!Number.isFinite(mesh.errorMm) || mesh.errorMm < 0 || mesh.errorMm > 1e6) {
+  if (!validSurfaceError(mesh.errorMm)) {
     throw new RangeError("Invalid surface error");
   }
 }
