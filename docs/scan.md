@@ -78,3 +78,55 @@ has a missing centre sample, an outlier and overlapping translated and rotated
 mm/cm views. It checks the reconstructed handle against independent profile
 dimensions. Negative cases include a missing strip face, conflicting scale,
 noise, a thin station and a failed budget followed by a successful retry.
+
+## Fit two measured mounting bores
+
+`fitMount` from `@prism3d/cad/scan` returns a **proposal**, not an edit.
+Keep the grip, the original measurements and the editable mount separate.
+The calibrated mounting plane must be parallel to design XY and both
+cylinders must be along the same signed Z direction. Select each bore's
+near and far rims explicitly. Never assign them by order, radius or
+nearest centre. No automatic conversion of a scan or arbitrary-axis fitting.
+
+```ts
+const proposal = fitMount({
+  space: "design", units: "mm", toleranceMm: 0.05,
+  plane: seatSamples,
+  holes: [
+    { name: "mount/left", near: leftTop, far: leftBottom },
+    { name: "mount/right", near: rightTop, far: rightBottom, confirmedDiameterMm: 4.2 },
+  ],
+  spacing: { fixed: "mount/left", confirmedMm: 14 },
+});
+```
+
+- Each list contains at most 512 `Witness` records: `observation` ID,
+  original nonnegative sample `index` and registered `point` in design mm.
+  The caller must supply measured samples with verified provenance, not
+  inferred patches. Do not reuse a witness across selections. The operation
+  does not read files, infer units or establish authenticity.
+- Fit the seat's mean Z from at least three non-collinear points. Fit
+  each rim by centred circle least squares and mean radial distance.
+  Require at least six samples per rim, a well-conditioned spread, no
+  angular gap of 120° or more, and two distinct stations. Corresponding
+  centres and radii must agree within the supplied tolerance. Return the
+  shared centre, cylinder diameter, axis and depth. Confidence describes
+  sample coverage, not a probability. Check `maxResidualMm` and the
+  individual named witness residuals before considering a proposal.
+- `fitted` and `spacingMm` always report measurements. `sketch` and
+  `proposedSpacingMm` include any explicit confirmations, each labelled
+  `fitted` or `confirmed`. A spacing edit leaves the chosen centre fixed
+  and moves its mate along the measured baseline. The returned sketch
+  circles and depths can drive editable cuts. `deviation` is the distance
+  from each selected point to its proposed circular rim; unmeasured surface
+  error remains unknown. No claim of wall thickness or print readiness.
+- A confirmation never rescues missing evidence. Refusals name a region:
+  `insufficient` for inadequate coverage, `ambiguous` for a non-unique
+  pairing or incompatible rims, `residual` for excessive fit error,
+  `interference` for overlapping proposed cuts, or `invalid-input` for
+  bad selection data. Preserve the prior design and request correction.
+
+Run `bun test packages/scan/__tests__/fit.test.ts` and `bun run test:browser`.
+The original example fits two holes 12 mm apart, confirms 14 mm spacing,
+and verifies that order, grip geometry and measured observation provenance
+remain independent of that change.

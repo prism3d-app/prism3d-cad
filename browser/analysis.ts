@@ -5,7 +5,22 @@ import { validateManufacturing, type ManufacturingPlan } from "@prism3d/cad/manu
 import { meshFormat } from "@prism3d/cad/manifold";
 import { checkInterface, type InterfacePlan } from "@prism3d/cad/protection";
 import { splitKeyed } from "@prism3d/cad/attachments";
-import { reconstructHandle, type HandlePlan, type Observation } from "@prism3d/cad/scan";
+import { fitMount, reconstructHandle, type HandlePlan, type Observation, type Witness } from "@prism3d/cad/scan";
+
+function measuredMount() {
+  const ring = (observation: string, x: number, z: number): Witness[] =>
+    Array.from({ length: 8 }, (_, index) => {
+      const angle = index * Math.PI / 4;
+      return { observation, index, point: [x + Math.cos(angle), Math.sin(angle), z] };
+    });
+  const hole = (name: string, x: number) => ({ name, near: ring(`${name}/top`, x, 4), far: ring(`${name}/bottom`, x, 0) });
+  const fit = fitMount({
+    space: "design", units: "mm", toleranceMm: 0.01, plane: ring("seat", 0, 4),
+    holes: [hole("right", 4), hole("left", -4)], spacing: { fixed: "left", confirmedMm: 10 },
+  });
+  if (!fit.ok) throw new Error(fit.reason);
+  return { original: Math.round(fit.spacingMm), proposed: fit.proposedSpacingMm, fixed: fit.sketch.find(c => c.name === "left")?.center[0] };
+}
 
 function scan() {
   const plan: HandlePlan = {
@@ -135,6 +150,7 @@ self.onmessage = async () => {
   const advice = printability("miniature", fin, { nozzleMm: 0.4 });
   const cut = sectionMesh(patch, { origin: [1, 0, 0], normal: [1, 0, 0] });
   self.postMessage({
+    mount: measuredMount(),
     scan: scan(),
     wallMm: advice.findings.find(f => f.kind === "thin-wall")?.value,
     unavailable: advice.unavailable.map(check => check.kind).sort(),

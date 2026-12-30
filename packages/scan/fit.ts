@@ -31,22 +31,29 @@ class Refusal {
   constructor(readonly reason: Reason, readonly region: string) {}
 }
 
+function validPoint(point: Point) {
+  return Array.isArray(point) && point.length === 3 && Array.from(point).every(n => Number.isFinite(n) && Math.abs(n) <= 1e6);
+}
+
 function checkGroup(samples: readonly Witness[], seen: Set<string>, region: string) {
   if (!Array.isArray(samples) || samples.length > 512) throw new Refusal("invalid-input", region);
   for (const { observation, index, point } of samples) {
     if (!identifier(observation) || !Number.isSafeInteger(index) || index < 0) throw new Refusal("invalid-input", region);
-    if (!Array.isArray(point) || point.length !== 3 || !Array.from(point).every(n => Number.isFinite(n) && Math.abs(n) <= 1e6)) {
-      throw new Refusal("invalid-input", region);
-    }
+    if (!validPoint(point)) throw new Refusal("invalid-input", region);
     const key = `${observation}#${index}`;
     if (seen.has(key)) throw new Refusal("ambiguous", region);
     seen.add(key);
   }
 }
 
-function validate({ space, units, toleranceMm, plane, holes, spacing }: MountSelection) {
+function checkFrame({ space, units, toleranceMm, holes }: MountSelection) {
   if (space !== "design" || units !== "mm" || !finite(toleranceMm)) throw new Refusal("invalid-input", "mount");
   if (holes.length !== 2 || holes[0].name === holes[1].name) throw new Refusal("ambiguous", "mount");
+}
+
+function validate(selection: MountSelection) {
+  checkFrame(selection);
+  const { plane, holes, spacing } = selection;
   if (spacing && (!finite(spacing.confirmedMm) || !holes.some(h => h.name === spacing.fixed))) {
     throw new Refusal("invalid-input", "spacing");
   }
@@ -92,7 +99,7 @@ function fitPlane(data: readonly Witness[], tolerance: number) {
   const z = average(data, 2);
   const residualMm = data.map(s => s.point[2] - z);
   if (residualMm.some(r => Math.abs(r) > tolerance)) throw new Refusal("residual", "plane");
-  return { z, normal: [0, 0, 1] as const, residualMm, samples: data };
+  return { z, normal: [0, 0, 1] as const, residualMm, samples: data, maxResidualMm: Math.max(...residualMm.map(Math.abs)) };
 }
 
 function rim(data: readonly Witness[], tolerance: number, name: string) {
@@ -139,23 +146,18 @@ function deviation(region: Region, [x, y, z]: Point, radius: number, farZ: numbe
 function propose(selection: MountSelection) {
   const { plane, holes, spacing, toleranceMm } = selection;
   const seat = fitPlane(plane, toleranceMm);
-  const [a, b] = [fitBore(holes[0], seat.z, toleranceMm), fitBore(holes[1], seat.z, toleranceMm)] as const;
+  const a = fitBore(holes[0], seat.z, toleranceMm), b = fitBore(holes[1], seat.z, toleranceMm);
   const dx = b.center[0] - a.center[0], dy = b.center[1] - a.center[1];
   const spacingMm = Math.hypot(dx, dy);
   if (a.axis[2] !== b.axis[2] || spacingMm <= (a.diameterMm + b.diameterMm) / 2 + 2 * toleranceMm) {
     throw new Refusal("ambiguous", "spacing");
   }
   const requested = spacing?.confirmedMm ?? spacingMm;
-  const sketch = [a, b].map((fit, i) => {
-    const region = holes[i]!;
-    const shift = fit.name === spacing?.fixed ? 0 : (i ? 1 : -1) * (requested - spacingMm) / spacingMm;
-    const center: Point = [fit.center[0] + dx * shift, fit.center[1] + dy * shift, seat.z];
-    const diameterMm = region.confirmedDiameterMm ?? fit.diameterMm;
-    const farZ = seat.z + fit.depthMm * fit.axis[2];
-    return { name: fit.name, center, diameterMm, axis: fit.axis, depthMm: fit.depthMm,
-      diameterSource: region.confirmedDiameterMm === undefined ? "fitted" : "confirmed",
-      deviation: deviation(region, center, diameterMm / 2, farZ) };
-  });
+  const change = (requested - spacingMm) / spacingMm;
+  const sketch = [
+    circle(a, holes[0], spacing?.fixed === b.name ? -change : 0, dx, dy),
+    circle(b, holes[1], spacing?.fixed === a.name ? change : 0, dx, dy),
+  ];
   if (requested <= (sketch[0]!.diameterMm + sketch[1]!.diameterMm) / 2 + 2 * toleranceMm) {
     throw new Refusal("interference", "spacing");
   }
@@ -163,6 +165,17 @@ function propose(selection: MountSelection) {
     ...design, toleranceMm, seat, fitted: [a, b], spacingMm, sketch,
     proposedSpacingMm: requested, spacingSource: spacing ? "confirmed" : "fitted", unmeasuredErrorMm: null,
   };
+}
+
+function circle(fit: ReturnType<typeof fitBore>, region: Region, shift: number, dx: number, dy: number) {
+  const [x, y, z] = fit.center;
+  const center: Point = [x + dx * shift, y + dy * shift, z];
+  if (!validPoint(center)) throw new Refusal("invalid-input", region.name);
+  const diameterMm = region.confirmedDiameterMm ?? fit.diameterMm;
+  const farZ = z + fit.depthMm * fit.axis[2];
+  return { name: fit.name, center, diameterMm, axis: fit.axis, depthMm: fit.depthMm,
+    diameterSource: region.confirmedDiameterMm === undefined ? "fitted" : "confirmed",
+    deviation: deviation(region, center, diameterMm / 2, farZ) };
 }
 
 /** Fit selected measured rims only. No geometry or document state is adopted. */
