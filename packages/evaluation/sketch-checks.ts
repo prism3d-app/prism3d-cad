@@ -1,6 +1,6 @@
 import { Kind, minimumMm, segment, signedGap, type Row } from "./line";
 import { guideError, guideGradients } from "./contact";
-import type { Problem } from "./sketch";
+import { errorMm, type Problem } from "./sketch";
 
 // Compare angular errors as transverse distances, with a one mm lever
 // minimum so a tiny segment cannot pass with an arbitrary orientation.
@@ -95,6 +95,6 @@ export function measure(problem: Problem, xy: Float64Array, dof: number) {
   for (const { radius } of problem.rounds.values()) if (xy[radius]! <= minimumMm) return;
   const error = Math.max(...problem.rows.map((rule, i) =>
     rule[0] >= Kind.Target ? guideError(problem, xy, i) : residual(rule, xy, problem.xy)));
-  if (!Number.isFinite(error) || dof !== degrees(xy, problem.rows)) return;
+  if (!(error <= errorMm) || dof !== degrees(xy, problem.rows)) return;
   return error;
 }

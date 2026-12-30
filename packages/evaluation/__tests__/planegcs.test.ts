@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { bindAdapter } from "@prism3d/cad/adapter";
-import { planeGcsAdapter, runPlaneGcs, sketchFormat, solutionFormat, type Sketch } from "@prism3d/cad/planegcs";
+import { planeGcsAdapter, runPlaneGcs, sketchFormat, sketchReferences, solutionFormat, type Sketch } from "@prism3d/cad/planegcs";
 import type { Recipe, Source } from "@prism3d/cad";
 
 const pins = { engine: "1".repeat(64), adapter: "2".repeat(64), extension: "3".repeat(64) };
@@ -120,4 +120,34 @@ test("reject nonpositive lengths and gaps with no well-defined side", async () =
     expect(await run({ ...sketch, constraints: [["turn", "length", "ab", "distance"]] }, params)).toEqual(unsupported);
   }
   expect(await run(parallel, change)).toEqual({ ...refused, reason: "unavailable" });
+});
+
+const orbit: Sketch = {
+  points: [["p", 5, 0]], rounds: [["rim", "p", 2, 120, 90]],
+  guides: [["pin", "arc", 0, 0, 3, -90, 180]],
+  constraints: [["size", "radius", "rim", "r"], ["contact", "external", "rim", "pin"]],
+};
+
+test("validate round sizes, directed sweeps and guide types before engine access", async () => {
+  const references = sketchReferences(orbit);
+  expect(references).toEqual(["p", "rim", "pin", "size", "contact"]);
+  const change = { inputs: [{ ...input, references }], parameters: { r: 2 } };
+  const unsupported = { ...refused, reason: "unsupported" } as const;
+  for (const patch of [
+    { rounds: [["rim", "p", 0]] }, { rounds: [["rim", "p", 2, 0, 360]] },
+    { rounds: [["rim", "p", 2, 0, 0]] }, { rounds: [["rim", "lost", 2]] },
+    { rounds: Array(9).fill(orbit.rounds![0]) }, { guides: Array(17).fill(orbit.guides![0]) },
+    { guides: [["pin", "circle", 0, 0, -3]] }, { guides: [["pin", "arc", 0, 0, 3, 0, -360]] },
+    { guides: [["pin", "line", 1, 0, 1, 0]] }, { guides: [["pin", "ellipse", 0, 0, 4]] },
+    { points: [["p", 0, 0]] },
+  ]) expect(await run({ ...orbit, ...patch }, change)).toEqual(unsupported);
+  for (const rule of [
+    ["contact", "external", "rim", "lost"], ["contact", "concentric", "lost", "pin"],
+    ["contact", "midpoint", "p", "pin"], ["contact", "tangent", "rim", "pin", "internal"],
+    ["contact", "tangent", "rim", "pin", "left"], ["contact", "touching", "rim", "pin"],
+    ["contact", "external", "lost", "pin"], ["contact", "touching", "p", "pin"],
+    ["contact", "symmetric", "p", "pin", "lost"],
+  ]) expect(await run({ ...orbit, constraints: [orbit.constraints[0], rule] }, change)).toEqual(unsupported);
+  expect(await run(orbit, { ...change, parameters: { r: -1 } })).toEqual(unsupported);
+  expect(await run(orbit, change)).toEqual({ ...refused, reason: "unavailable" });
 });

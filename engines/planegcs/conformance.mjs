@@ -162,3 +162,19 @@ test("a circular drag checks both directed sweeps and keeps the solved radius", 
     points: [["p", 0, 5]], radii: [["rim", 2]], displacement: [-5, 5],
   });
 });
+
+test("two distinct fixed contacts block rigid motion without discarding either guide", async () => {
+  const client = createClient(new AbortController(), () => {});
+  const orbit = guideCases[7];
+  for (const [guide, rule] of [
+    [["part", "circle", 5, 5, 3], ["second", "external", "rim", "part"]],
+    [["part", "line", 0, -2, 10, -2], ["second", "tangent", "rim", "part", "left"]],
+  ]) {
+    const example = {
+      ...orbit, points: [["p", 5, 0]], guides: [...orbit.guides, guide], constraints: [...orbit.constraints, rule],
+    };
+    expect((await evaluate(client, example, ["move", "project", 2, 3])).ok).toBe(false);
+    const result = await evaluate(client, example);
+    expect(JSON.parse(await result.outputs[0].data.text()).freedom).toEqual({ across: false, up: false, internal: 0 });
+  }
+});

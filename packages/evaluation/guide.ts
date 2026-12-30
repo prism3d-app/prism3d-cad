@@ -63,7 +63,7 @@ function pointRule(rule: Guided, geometry: Geometry, fixed: Guide): Row | undefi
   if (rule[1] !== "symmetric") return;
   const axis = geometry.guides.get(rule[4]);
   if (axis?.[1] !== "line") return;
-  const u = segment(axis.slice(2) as number[], 0, 2)!;
+  const u = segment([axis[2], axis[3], axis[4], axis[5]], 0, 2)!;
   const distance = u.x * (y - axis[3]) - u.y * (x - axis[2]);
   return target(index, x + 2 * u.y * distance, y - 2 * u.x * distance);
 }
@@ -97,14 +97,16 @@ function tangent(geometry: Geometry, moving: string, fixed: Guide, side: string)
   return;
 }
 
+function dimension(geometry: Geometry, moving: string, radius: number): Row | undefined {
+  const round = geometry.rounds.get(moving);
+  if (!round || radius <= minimumMm) return;
+  return [Kind.Radius, round.center, round.radius, 0, 0, radius];
+}
+
 export function guideRow(rule: Guided, geometry: Geometry, value: number): Row | undefined {
   const [, kind, moving, id] = rule;
-  if (kind === "radius" || kind === "diameter") {
-    const round = geometry.rounds.get(moving);
-    const radius = kind === "diameter" ? value / 2 : value;
-    if (!round || radius <= minimumMm) return;
-    return [Kind.Radius, round.center, round.radius, 0, 0, radius];
-  }
+  if (kind === "radius") return dimension(geometry, moving, value);
+  if (kind === "diameter") return dimension(geometry, moving, value / 2);
   const fixed = geometry.guides.get(id);
   if (!fixed) return;
   if (kind === "tangent") return tangent(geometry, moving, fixed, rule[4]);

@@ -69,6 +69,7 @@ function trajectory(problem: Problem, xy: Float64Array) {
 export function position(problem: Problem, xy: Float64Array, dof: number) {
   const { path, rules } = trajectory(problem, xy);
   const available = freedom(path, dof);
+  if (available.internal < 0) return;
   const move = problem.sketch.translation;
   if (!move) return { freedom: available, displacement: [0, 0] as const };
   const [id, mode, dx, dy] = move;

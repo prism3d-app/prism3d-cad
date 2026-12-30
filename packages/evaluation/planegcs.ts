@@ -65,14 +65,14 @@ async function bridge(approved: Blob, expected: string) {
 
 function solution(problem: Problem, xy: Float64Array, dof: number): SolvedSketch | { conflict: string[] } | undefined {
   const initial = measure(problem, xy, dof);
-  if (initial === undefined || initial > errorMm) return;
+  if (initial === undefined) return;
   const motion = position(problem, xy, dof);
   if (!motion) return;
   if (motion.conflict) return { conflict: motion.conflict };
   for (let i = 0; i < problem.sketch.points.length * 2; i++) xy[i] = xy[i]! + motion.displacement[i % 2]!;
   if (!xy.every(inRange)) return;
-  const maxResidualMm = measure(problem, xy, dof);
-  if (maxResidualMm === undefined || maxResidualMm > errorMm) return;
+  const maxResidualMm = problem.sketch.translation ? measure(problem, xy, dof) : initial;
+  if (maxResidualMm === undefined) return;
   return {
     ...motion, maxResidualMm,
     points: problem.sketch.points.map(([id], i) => [id, xy[i * 2]!, xy[i * 2 + 1]!]),
