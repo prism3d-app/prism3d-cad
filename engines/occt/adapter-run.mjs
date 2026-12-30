@@ -43,6 +43,16 @@ function compare({ brackets, edits, pair }) {
   check(edits.imported, 19200, bounds);
   check(edits.drilled, 19200 - 3 * Math.PI * 9 * 4, bounds);
   assert.deepEqual(edits.drilled.bores, [10, 20, 30].map(x => ({ x, y: 12, radius: 3, depth: 4 })));
+  assert.equal(edits.mounts.length, 2);
+  for (const [i, mount] of edits.mounts.entries()) {
+    check(mount, 19200 - 2 * Math.PI * 4 * 4, bounds);
+    // Circle fits use floating point, unlike the exact integer pattern above.
+    assert.equal(mount.bores.length, 2);
+    for (const [j, bore] of mount.bores.entries()) {
+      const expectedX = j === 0 ? 10 : 22 + 2 * i;
+      assert.ok(Math.hypot(bore.x - expectedX, bore.y - 12, bore.radius - 2, bore.depth - 4) < 1e-6);
+    }
+  }
   check(pair.a, 19200, bounds);
   check(pair.b, 19200, [0, 0, 0, 24, 40, 20]);
   check(pair.cut, 16 * 24 * 20, [24, 0, 0, 40, 24, 20]);
