@@ -101,6 +101,15 @@ An executor must echo `id` and `recipeSha256` on every reply:
   For `missing-reference`, `ambiguous-reference` or
   `split-reference` also return the requested `inputId` and `reference`.
   Refuse rather than silently remapping. No refusal returns partial bodies.
+- For `sketch.solve` version 1 only, an executor that can identify conflicting
+  constraints may reply with `{ok: false, reason: "constraint-conflict",
+  inputId, references: ["anchor", "width"]}` plus the invocation identity.
+  The evaluator copies **1–64 distinct** references requested on that input,
+  or reports `invalid-result`. The adapter must map solver tags to actual
+  constraint IDs; the evaluator checks scope, not the mathematical cause.
+  The set need not be minimal. Use `failed` rather than inventing IDs when
+  the cause cannot be located. Keep the previous sketch on any refusal.
+  This diagnostic does not advertise an installed solver.
 - The client also reports `invalid-request`, `source-mismatch`, `stale`,
   `missing-input`, `invalid-result`, `cancelled` or `timeout`. A host exception yields `failed`.
   Retry with a new invocation, never another provider behind the user's back.
