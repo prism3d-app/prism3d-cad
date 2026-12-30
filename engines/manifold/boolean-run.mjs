@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { evidenceFailures } from "@prism3d/cad/qualification";
 import { checkTopology, readMesh, signedVolume } from "../../packages/qualification/mesh.ts";
-import { cases } from "./cases.mjs";
+import { boundaryCases, cases } from "./cases.mjs";
 import { checkedBytes, lockedDigest, peakMemory } from "./verify.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -23,7 +23,7 @@ function nativeResults() {
   const bytes = checkedBytes("native.results", asset("native.results"));
   const errors = ["invalid-mesh", "disjoint", "contact-only", "empty-result", "disconnected-result"];
   let offset = 0;
-  const results = cases.map(test => {
+  const results = [...cases, ...boundaryCases].map(test => {
     const size = bytes.readInt32LE(offset);
     offset += 4;
     if (test.reason) {
@@ -69,7 +69,7 @@ async function evaluate(page, test) {
 
 function closedBody(bytes) {
   const { points, indices } = readMesh(bytes, 262144);
-  assert.equal(checkTopology(points.length, indices), 2);
+  assert.equal(checkTopology(points.length, indices), test.euler ?? 2);
   let volumeMm3 = 0;
   for (let i = 0; i < indices.length; i += 3) {
     volumeMm3 += signedVolume(points[indices[i]], points[indices[i + 1]], points[indices[i + 2]]);
@@ -99,13 +99,20 @@ function inspect(bytes, test) {
   const axes = [0, 1, 2].map(axis => points.map(p => p[axis]));
   const bounds = [...axes.map(a => Math.min(...a)), ...axes.map(a => Math.max(...a))];
   const boundsErrorMm = Math.max(...bounds.map((value, i) => Math.abs(value - test.bounds[i])));
+  checkCorners(points, test);
+  return { volumeMm3, boundsErrorMm };
+}
+
+function checkCorners(points, test) {
   // The far clipped corner is outside the tool. Intersection retains the
   // two corners of the tool's inner edge instead.
-  const retained = test.operation === "intersection" ? [[1, 1], [1, 2]] : [[4, 2], [3, 3]];
+  const retained = test.euler !== undefined ? [[0, 0], [4, 4]]
+    : test.operation === "intersection" ? [[1, 1], [1, 2]] : [[4, 2], [3, 3]];
   for (const [x, y] of retained) {
-    for (const z of [0, 2]) assert.ok(points.some(p => p[0] === x && p[1] === y && p[2] === z));
+    for (const z of [0, test.euler !== undefined ? 4 : 2]) {
+      assert.ok(points.some(p => p[0] === x && p[1] === y && p[2] === z));
+    }
   }
-  return { volumeMm3, boundsErrorMm };
 }
 
 async function report(test, native, result, browser) {
@@ -138,13 +145,21 @@ async function report(test, native, result, browser) {
 }
 
 const batch = nativeResults().filter(({ test }) => test.operation === process.argv[2]);
-const positive = batch.filter(entry => entry.native);
+const positive = batch.filter(entry => entry.native && entry.test.local);
 assert.equal(positive.length, 1);
 const [{ test, native }] = positive;
 const browser = await chromium.launch();
 let result;
 try {
   const page = await consumer(browser);
+  for (const entry of batch.filter(item => item.native && !item.test.local)) {
+    const actual = await evaluate(page, entry.test);
+    const bytes = Buffer.from(actual.bytes);
+    assert.ok(bytes.equals(entry.native));
+    const { volumeMm3, boundsErrorMm } = inspect(bytes, entry.test);
+    assert.ok(Math.abs(volumeMm3 - entry.test.volume) < 0.001 && boundsErrorMm < 0.0001);
+    console.log("Connected cut", { volumeMm3, euler: entry.test.euler });
+  }
   for (const { test: control } of batch.filter(entry => !entry.native)) {
     const refusal = await evaluate(page, control);
     console.log(control.operation, refusal.reason);

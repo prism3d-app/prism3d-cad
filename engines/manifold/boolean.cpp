@@ -6,7 +6,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <set>
+#include <map>
+#include <numeric>
+#include <vector>
 
 namespace {
 using manifold::Manifold;
@@ -18,13 +20,45 @@ uint8_t left[inputLimit], right[inputLimit], output[outputLimit];
 enum Failure { Invalid = -1, Disjoint = -2, Contact = -3, Empty = -4,
                Disconnected = -5, Limit = -6, Failed = -7 };
 
-bool validFaces(const MeshGL& mesh) {
-  std::set<std::pair<uint32_t, uint32_t>> edges;
+// Manifold::Decompose groups nested voids with the enclosing solid. This
+// adapter instead promises one edge-connected triangle boundary, including
+// for subtraction. Count face components using the same edges we validate.
+class Boundaries {
+  std::vector<uint32_t> parent;
+  uint32_t components;
+
+  uint32_t root(uint32_t face) {
+    while (parent[face] != face) {
+      parent[face] = parent[parent[face]];
+      face = parent[face];
+    }
+    return face;
+  }
+
+ public:
+  explicit Boundaries(uint32_t count) : parent(count), components(count) {
+    std::iota(parent.begin(), parent.end(), 0);
+  }
+
+  void join(uint32_t a, uint32_t b) {
+    const auto x = root(a), y = root(b);
+    if (x == y) return;
+    parent[x] = y;
+    --components;
+  }
+
+  bool single() const { return components == 1; }
+};
+
+using Edges = std::map<std::pair<uint32_t, uint32_t>, uint32_t>;
+
+bool indexFaces(const MeshGL& mesh, Edges& edges) {
   for (size_t i = 0; i < mesh.triVerts.size(); i += 3) {
     const auto* face = mesh.triVerts.data() + i;
     for (int j = 0; j < 3; ++j) {
       if (face[j] >= mesh.NumVert()) return false;
-      if (!edges.emplace(face[j], face[(j + 1) % 3]).second) return false;
+      const auto edge = std::make_pair(face[j], face[(j + 1) % 3]);
+      if (!edges.emplace(edge, i / 3).second) return false;
     }
     const auto point = [&](int j) {
       const float* p = mesh.vertProperties.data() + 3 * face[j];
@@ -33,10 +67,19 @@ bool validFaces(const MeshGL& mesh) {
     const auto n = la::cross(point(1) - point(0), point(2) - point(0));
     if (la::dot(n, n) == 0) return false;
   }
-  for (const auto& edge : edges) {
-    if (!edges.count({edge.second, edge.first})) return false;
-  }
   return true;
+}
+
+int validate(const MeshGL& mesh) {
+  Edges edges;
+  if (!indexFaces(mesh, edges)) return Invalid;
+  Boundaries boundaries(mesh.NumTri());
+  for (const auto& [edge, face] : edges) {
+    const auto reverse = edges.find({edge.second, edge.first});
+    if (reverse == edges.end()) return Invalid;
+    boundaries.join(face, reverse->second);
+  }
+  return boundaries.single() ? 0 : Disconnected;
 }
 
 bool inDomain(float value) {
@@ -55,7 +98,7 @@ bool readMesh(const uint8_t* data, uint32_t size, MeshGL& mesh) {
   std::memcpy(mesh.vertProperties.data(), data + 8, 12 * vertices);
   std::memcpy(mesh.triVerts.data(), data + 8 + 12 * vertices, 12 * triangles);
   return std::all_of(mesh.vertProperties.begin(), mesh.vertProperties.end(), inDomain) &&
-         validFaces(mesh);
+         validate(mesh) == 0;
 }
 
 bool decode(const uint8_t* data, uint32_t size, Manifold& body) {
@@ -64,15 +107,16 @@ bool decode(const uint8_t* data, uint32_t size, Manifold& body) {
   body = Manifold(mesh);
   return body.Status() == Manifold::Error::NoError &&
          body.NumVert() == mesh.NumVert() && body.NumTri() == mesh.NumTri() &&
-         body.Volume() > 0 && body.Decompose().size() == 1;
+         body.Volume() > 0;
 }
 
 int writeMesh(const MeshGL& mesh) {
   const uint32_t counts[] = {mesh.NumVert(), mesh.NumTri()};
   const auto size = 8 + 12 * (uint64_t(counts[0]) + counts[1]);
   if (size > outputLimit) return Limit;
-  if (mesh.numProp != 3 || !mesh.mergeFromVert.empty() || !validFaces(mesh))
-    return Failed;
+  if (mesh.numProp != 3 || !mesh.mergeFromVert.empty()) return Failed;
+  const int status = validate(mesh);
+  if (status != 0) return status == Disconnected ? Disconnected : Failed;
   for (const float v : mesh.vertProperties) {
     if (!std::isfinite(v)) return Failed;
   }
@@ -85,7 +129,6 @@ int writeMesh(const MeshGL& mesh) {
 int encode(const Manifold& body) {
   if (body.Status() != Manifold::Error::NoError) return Failed;
   if (body.IsEmpty()) return Empty;
-  if (body.Decompose().size() != 1) return Disconnected;
   if (!(body.Volume() > 0)) return Failed;
   if (body.NumVert() + body.NumTri() > (outputLimit - 8) / 12) return Limit;
   return writeMesh(body.GetMeshGL());

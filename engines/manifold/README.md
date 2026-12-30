@@ -87,6 +87,9 @@ revocation checks or a package loader. No production access is granted.
   and face contact. `empty-result` and `disconnected-result` are refusals,
   including a difference that splits the stock or yields separate nested
   boundaries. Keep multipart designs as independent bodies instead.
+  The bridge counts triangle components across paired edges on both input
+  and output. Manifold 4.0's `Decompose()` alone is insufficient: it groups
+  enclosed negative-volume boundaries with the surrounding material.
 
 ### Evidence and limits
 
@@ -100,6 +103,11 @@ these **same indexed inputs**; changing the triangulation can change bytes.
 Negative cases include a gap, point and face contact, empty intersection,
 a split, missing face and reversed winding. The Bun bridge tests also cover
 invalid indices, collapsed faces, duplicate edges and out-of-range coordinates.
+An independent boundary regression subtracts a 1 mm cube wholly inside a
+4 mm cube. Refuse its two boundaries without returning bytes. With a tool
+that reaches the top, require a 63 mm³ blind pocket (Euler characteristic
+2); when it cuts through, require 60 mm³ and Euler characteristic 0. Both
+connected cases must preserve outer corners and match the native bytes.
 
 Each operation runs in its own fresh 1 GiB no-swap measurement container.
 The [runner](boolean-run.mjs) verifies rejection before opening a worker for

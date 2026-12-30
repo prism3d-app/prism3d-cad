@@ -8,7 +8,7 @@ work=$(mktemp -d "$PWD/target/build.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/input" "$work/out"
 cp engines/manifold/compile.sh engines/manifold/probe.cpp engines/manifold/boolean.cpp engines/manifold/*.sha256 "$work/input/"
-node --input-type=module -e 'import { nativeRequests } from "./engines/manifold/cases.mjs"; process.stdout.write(nativeRequests())' \
+node --input-type=module -e 'import { nativeRequests, cases, boundaryCases } from "./engines/manifold/cases.mjs"; process.stdout.write(nativeRequests([...cases, ...boundaryCases]))' \
     > "$work/input/requests.bin"
 curl -fsSL --retry 3 --proto '=https' "https://codeload.github.com/elalish/manifold/tar.gz/$commit" \
     -o "$work/input/manifold.tar.gz"
