@@ -33,17 +33,21 @@ function evaluate(client, { points, constraints, parameters }, translation) {
   return client.evaluate(JSON.stringify(recipe), [new Blob([source])]);
 }
 
-test("the pinned worker refuses conflicts, retries from the same source and disposes each session", async () => {
-  let disposed = 0;
-  const grant = new AbortController();
+function createClient(grant, dispose) {
   const adapter = planeGcsAdapter(pins, () => ({
     async postMessage(request) {
       const data = await runPlaneGcs(structuredClone(request), approved);
       this.onmessage({ data });
     },
-    terminate() { disposed++; },
+    terminate: dispose,
   }));
-  const client = bindAdapter(adapter, limits, grant.signal);
+  return bindAdapter(adapter, limits, grant.signal);
+}
+
+test("the pinned worker refuses conflicts, retries from the same source and disposes each session", async () => {
+  let disposed = 0;
+  const grant = new AbortController();
+  const client = createClient(grant, () => { disposed++; });
   for (const example of cases) {
     const result = await evaluate(client, example);
     if (example.conflict) {
@@ -57,20 +61,19 @@ test("the pinned worker refuses conflicts, retries from the same source and disp
   expect(await evaluate(client, vertical, ["goal", "exact", 7, 2])).toEqual({
     ok: false, reason: "constraint-conflict", inputId: "profile", references: ["goal", "anchor-x"],
   });
+  expect(await evaluate(client, cases[2], ["goal", "exact", 0, 2])).toEqual({
+    ok: false, reason: "constraint-conflict", inputId: "profile", references: ["goal", "anchor-y"],
+  });
   expect(await evaluate(client, free, ["goal", "project", 10000, 0])).toEqual({ ok: false, reason: "failed" });
   const retry = await evaluate(client, vertical, ["goal", "project", 7, 2]);
   expect(JSON.parse(await retry.outputs[0].data.text()).displacement).toEqual([0, 2]);
   grant.abort();
   expect(await evaluate(client, free)).toEqual({ ok: false, reason: "withdrawn" });
-  expect(disposed).toBe(cases.length + 3);
+  expect(disposed).toBe(cases.length + 4);
 });
 
 test("a single horizontal constraint preserves three freedoms and a free line translates", async () => {
-  const solver = planeGcsAdapter(pins, () => ({
-    async postMessage(request) { this.onmessage({ data: await runPlaneGcs(request, approved) }); },
-    terminate() {},
-  }));
-  const client = bindAdapter(solver, limits, new AbortController().signal);
+  const client = createClient(new AbortController(), () => {});
   const result = await evaluate(client, {
     points: [["p", 1, 3], ["q", 7, 3]], constraints: [["axis", "horizontal", "p", "q"]], parameters: {},
   }, ["drag", "exact", 2, -1]);

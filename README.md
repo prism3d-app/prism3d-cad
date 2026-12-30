@@ -6,8 +6,9 @@ without replacing either source. The caller owns the editable design.
 
 **Current scope:** a [versioned evaluation client](docs/evaluation.md),
 an analytical reference, [mesh measurements](docs/analysis.md),
-an offline browser consumer and a bounded
-[Manifold Boolean adapter](engines/manifold/README.md#two-operand-adapter).
+an offline browser consumer, a bounded
+[Manifold Boolean adapter](engines/manifold/README.md#two-operand-adapter)
+and a [PlaneGCS axial sketch adapter](engines/planegcs/README.md#solve-an-axial-sketch).
 No engine ships with the SDK. The [`private` flag](package.json) prevents
 accidental publication of this public source project.
 
@@ -36,9 +37,10 @@ consumer exercises union, difference and intersection in disposable workers.
 See [qualification evidence](docs/qualification.md) for the report and limits.
 
 `bun run test:planegcs` uses Linux ARM64 Docker and `curl` to rebuild a
-[fixed sketch probe](engines/planegcs/README.md). Compare native and
-browser dimensions and remaining freedom before and after anchoring a
-rectangle. This is a build check, not a public sketch solver or qualification.
+[fixed sketch probe and separate solver bridge](engines/planegcs/README.md).
+Compare native and browser dimensions, remaining freedom and conflicts.
+The packed consumer also exercises constrained translation. These are
+build and conformance checks, not qualification.
 
 ## Evaluate one operation
 
