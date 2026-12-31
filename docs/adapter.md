@@ -80,6 +80,9 @@ wire selection. An unsupported profile must never become a rectangle.
 The [cut and revolve variants](../engines/occt/README.md#cut-or-revolve-a-solved-profile)
 require a named blank or an explicitly directed sketch axis, respectively.
 Check the current revision at adoption; no B-rep or solve digest proves freshness.
+For [straight sweep and ruled loft](../engines/occt/README.md#sweep-or-loft-two-placed-solves),
+bind two independently solved sketches. Only the solution occurrence in
+each triple carries a frame. Keep the original solve bytes unchanged.
 For [one named prism edge](../engines/occt/README.md#finish-a-named-prism-edge),
 the two face origins are unordered. The line endpoints come in authored
 order from the same adopted sketch. Neither order comes from kernel numbering.
