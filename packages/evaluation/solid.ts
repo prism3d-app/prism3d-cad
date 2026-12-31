@@ -1,5 +1,7 @@
 import type { Failure, Recipe, Repair, Source } from "./protocol";
 import { constructProfile, finish, type FeatureKernel } from "./features";
+import { readProfile } from "./profile";
+import { checkWalls, type Profile } from "./profile-wire";
 
 type Point = { x: number; y: number; z: number };
 type Bounds = { xmin: number; ymin: number; zmin: number; xmax: number; ymax: number; zmax: number };
@@ -53,8 +55,25 @@ function oneResult(k: SolidKernel, result: number) {
 function extrude(k: SolidKernel, p: Params) {
   const x = p["lengthMm"]!, y = p["widthMm"]!;
   const points = [{ x: 0, y: 0, z: 0 }, { x, y: 0, z: 0 }, { x, y, z: 0 }, { x: 0, y, z: 0 }];
-  const edges = points.map((start, i) => k.makeLineEdge(start, points[(i + 1) % 4]!));
-  return k.extrude(k.makeFace(k.makeWire(edges)), 0, 0, p["heightMm"]!);
+  return prism(k, points.map((start, i) => ({ start, end: points[(i + 1) % 4]! })), p["heightMm"]!);
+}
+
+function prism(k: SolidKernel, sides: { start: Point; end: Point }[], depth: number) {
+  const edges = sides.map(({ start, end }) => k.makeLineEdge(start, end));
+  return k.extrude(k.makeFace(k.makeWire(edges)), 0, 0, depth);
+}
+
+function extrudeProfile(k: SolidKernel, profile: Profile, depth: number) {
+  let shape = single(k, prism(k, profile.edges, depth));
+  if (profile.hole) {
+    const { center, radius } = profile.hole;
+    const cylinder = k.translate(k.makeCylinder(radius, depth + 2), center.x, center.y, -1);
+    const result = cut(k, shape, cylinder);
+    if (typeof result !== "number") return result;
+    shape = result;
+  }
+  if (Math.abs(k.getVolume(shape) - profile.area * depth) > 0.001 || !checkWalls(k, shape, profile, depth)) return "failed";
+  return shape;
 }
 
 function enclosure(k: SolidKernel, p: Params) {
@@ -158,9 +177,17 @@ function edit(k: SolidKernel, recipe: Recipe, stock: number): Built {
   return body(source.id, oneResult(k, result));
 }
 
+async function fromSketch(k: SolidKernel, recipe: Recipe, sources: readonly Blob[]): Promise<Built> {
+  const checked = await readProfile(recipe, sources);
+  if (typeof checked === "string") return { ok: false, reason: checked };
+  if ("reason" in checked) return { ok: false, ...checked };
+  return body(recipe.outputs[0]!.id, extrudeProfile(k, checked, recipe.parameters["distanceMm"]!));
+}
+
 export async function buildSolid(k: SolidKernel, recipe: Recipe, sources: readonly Blob[]): Promise<Built> {
   const { operation, inputs } = recipe;
   const id = recipe.outputs[0]!.id;
+  if (operation === "solid.extrude-profile") return fromSketch(k, recipe, sources);
   if (inputs.length === 0) return construct(k, recipe);
   if (operation === "solid.import") return body(id, await imported(k, sources[0]!));
   const load = async (blob: Blob) => single(k, k.fromBREPBinary(new Uint8Array(await blob.arrayBuffer())));

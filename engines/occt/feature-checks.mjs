@@ -6,6 +6,8 @@ const rounded = length => length * (24 * 20 - (4 - Math.PI));
 
 // Derive the expected volume and six plane extrema without invoking OCCT.
 const controls = {
+  profile: [5 * (40 * 24 - 18 - Math.PI * 9), [0, 0, 0, 40, 24, 5]],
+  "profile-edit": [5 * (48 * 24 - 18 - Math.PI * 9), [0, 0, 0, 48, 24, 5]],
   revolve: [0.75 * Math.PI * (16 - 4) * 8, [-4, -4, 0, 4, 4, 8]],
   sweep: [4 * 4 * 8, [0, 0, 0, 4, 4, 8]],
   loft: [(16 + 8 + 4) * 8 / 3, [0, 0, 0, 4, 4, 8]],
@@ -41,7 +43,41 @@ export function checkReadback(native, browser) {
   }
 }
 
-export function compareFeatures({ bodies, flank, impossible, preserved }) {
+function checkOrigins(origins, length) {
+  const expected = {
+    front: [length / 2, 0], right: [length, 9], bevel: [length - 3, 21],
+    back: [(length - 6) / 2, 24], close: [0, 12], hole: [length - 12, 12],
+  };
+  assert.equal(origins.length, 6);
+  for (const [item, [x, y]] of Object.entries(expected)) {
+    const { center } = origins.find(origin => origin.step === "panel" && origin.item === item);
+    assert.ok(Math.hypot(center.x - x, center.y - y, center.z - 2.5) <= 1e-6, `panel/${item}`);
+  }
+}
+
+function checkProfile(profile, bodies) {
+  assert.equal(profile.preserved, true);
+  assert.equal(profile.distinct, true);
+  assert.deepEqual(profile.names, ["mount/1", "mount/1"]);
+  assert.notEqual(profile.solveDigests[0], profile.solveDigests[1]);
+  const selected = ["front", "right", "bevel", "back", "close", "hole"];
+  assert.deepEqual(profile.selections, [selected, selected]);
+  checkOrigins(profile.origins[0], 40);
+  checkOrigins(profile.origins[1], 48);
+  assert.deepEqual(profile.obsolete, { ok: false, reason: "stale" });
+  assert.deepEqual(profile.stale, { ok: false, reason: "unsupported" });
+  assert.deepEqual(profile.touching, { ok: false, reason: "invalid-feature", inputId: "profile/source", reference: "hole" });
+  for (const [name, x] of [["profile", 28], ["profile-edit", 36]]) {
+    const { bores, faces } = bodies[name].measurement;
+    assert.equal(faces, 8);
+    assert.equal(bores.length, 1);
+    const hole = bores[0];
+    assert.ok(Math.hypot(hole.x - x, hole.y - 12, hole.radius - 3, hole.depth - 5) < 1e-6);
+  }
+}
+
+export function compareFeatures({ bodies, profile, flank, impossible, preserved }) {
+  checkProfile(profile, bodies);
   assert.equal(preserved, true);
   assert.deepEqual(impossible, { ok: false, reason: "invalid-feature", inputId: "stock", reference: "stock/top-front" });
   assert.deepEqual(flank, [["out", "in"], ["in", "out"], ["out", "in"], ["in", "out"], ["out", "in"]]);

@@ -74,3 +74,6 @@ The [Solidcore adapter](../engines/solidcore/README.md#packed-adapter)
 uses the same lifecycle for independent exact brackets and single holes.
 The [OpenCascade candidate](../engines/occt/README.md#packed-solid-adapter)
 keeps solids in a versioned binary B-rep across disposable sessions.
+Its [solved-profile extrusion](../engines/occt/README.md#extrude-a-solved-profile)
+consumes the original sketch, a checked solve and the caller's directed
+wire selection. An unsupported profile must never become a rectangle.
