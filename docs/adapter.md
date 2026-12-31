@@ -86,3 +86,6 @@ order from the same adopted sketch. Neither order comes from kernel numbering.
 For [body occurrences and split halves](../engines/occt/occurrences.md),
 the producing feature owns the wire namespace. An omitted slot never
 renumbers a surviving copy. Mirror and pattern preserve the seed bytes.
+For [raised and recessed outlines](../engines/occt/outline.md), the caller
+resolves text and artwork to named polygons. The adapter never loads
+fonts, interprets SVG or infers the support from a face number.
