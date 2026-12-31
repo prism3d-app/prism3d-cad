@@ -20,17 +20,23 @@ function basis({ source, mask }: SculptJob, vertices: number, faces: number, sel
   return weights;
 }
 
+function drawSelection(job: SculptJob) {
+  const request = job.alternatives[0];
+  if (job.alternatives.length !== 1 || !request || !("stroke" in request)
+    || request.stroke.brush.kind !== "draw" || request.stroke.detail !== null) throw Error("Invalid Draw job");
+  return request.faces;
+}
+
 self.onmessage = async ({ data }: MessageEvent<SculptJob>) => {
   try {
     const admitted = admitPackedSculpt(data, { ...sculptLimits, maxMoveMm: 0.1 });
-    const request = data.alternatives[0];
-    if (!admitted.ok || data.alternatives.length !== 1 || !request || !("stroke" in request)
-      || request.stroke.brush.kind !== "draw" || request.stroke.detail !== null) throw Error("Invalid Draw job");
+    if (!admitted.ok) throw Error(admitted.reason);
+    const selection = drawSelection(data);
     // Recheck both private transfers against the already inspected revision.
     for (const item of [data.source, data.mask]) {
       if (await digest(item.bytes as Uint8Array<ArrayBuffer>) !== item.sha256) throw Error("Stale Draw input");
     }
-    const weights = basis(data, admitted.work.vertices, admitted.work.faces, request.faces);
+    const weights = basis(data, admitted.work.vertices, admitted.work.faces, selection);
     self.postMessage({ invocation: data.invocation, weights }, { transfer: [weights.buffer] });
   } catch {
     self.postMessage({ refused: true });

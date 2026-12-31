@@ -154,6 +154,14 @@ function observe(draw: ReturnType<typeof renderer>, points: Float32Array, focus:
 
 type Capture = ReturnType<typeof observe>;
 
+function responses(updates: number[], ages: number[], durationMs: number) {
+  const gaps = [...updates, durationMs].map((t, i) => t - (updates[i - 1] ?? 0));
+  return {
+    durationMs, changed: updates.length, firstMs: updates[0] ?? null,
+    longestGapMs: Math.max(...gaps), maxAgeMs: ages.length ? Math.max(...ages) : null,
+  };
+}
+
 async function motion(capture: Capture, current: () => boolean) {
   let submitted = 0, draws = 0, maxTraceErrorPx = 0;
   let previous = capture(0).edge;
@@ -177,10 +185,9 @@ async function motion(capture: Capture, current: () => boolean) {
       }
       previous = edge;
     }
-    const gaps = [...updates, durationMs].map((t, i) => t - (updates[i - 1] ?? 0));
-    return { samples, durationMs, maxTraceErrorPx, changed: updates.length, superseded: samples - draws,
-      firstMs: updates[0] ?? null, longestGapMs: Math.max(...gaps),
-      maxAgeMs: ages.length ? Math.max(...ages) : null, finalMs: performance.now() - start - durationMs, edge: previous };
+    const finalMs = performance.now() - start - durationMs;
+    return { samples, maxTraceErrorPx, superseded: samples - draws, finalMs, edge: previous,
+      ...responses(updates, ages, durationMs) };
   } finally {
     if (capture(0).displacement) throw Error("Stale Draw effect");
   }
@@ -206,16 +213,24 @@ function gesture(canvas: HTMLCanvasElement) {
   return { cancel, current: () => !controller.signal.aborted && canvas.isConnected && document.visibilityState === "visible" };
 }
 
+function verifyBasis(weights: Float32Array) {
+  // Only the interior chain of vertices may move. Adjacent vertices on
+  // partially selected triangles must stay fixed even with a zero mask.
+  for (let id = 0; id < weights.length; id++) {
+    const interior = id >= crest(125) && id <= crest(165) && (id - 2) % 100 === 0;
+    const weight = id === crest(145) ? 0.5 : 1;
+    if (weights[id] !== (interior && id !== crest(146) ? weight : 0)) throw Error("Wrong mask or boundary");
+  }
+}
+
 async function display(job: SculptJob, focus: [number, number], cancel = false) {
   const canvas = canvasForTrial(), scope = gesture(canvas);
   const start = performance.now();
   try {
     console.info("Preparing Draw basis");
     const weights = await prepare(job);
-    if (!scope.current() || weights[crest(145)] !== 0.5 || weights[crest(146)] !== 0) throw Error("Stale or wrong mask");
-    if (weights.some((w, id) => w !== 0 && (id < crest(125) || id > crest(165) || (id - 2) % 100 !== 0))) {
-      throw Error("Selection boundary moved");
-    }
+    if (!scope.current()) throw Error("Stale gesture");
+    verifyBasis(weights);
     const draw = renderer(canvas, job.source.bytes, weights, focus);
     try {
       const capture = observe(draw, view(job.source.bytes), focus);
