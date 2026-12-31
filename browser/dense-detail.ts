@@ -41,9 +41,8 @@ async function candidate(source: SculptJob, result: Checked): Promise<SculptJob>
 function verifyExterior(before: SculptJob, after: SculptJob) {
   const a = before.source.bytes, b = after.source.bytes;
   const offset = 8 + 12 * 49_902;
-  if (b.length !== a.length + 36 * slots.length || !before.mask.bytes.every((x, i) => x === after.mask.bytes[i])) {
-    throw new Error("Unexpected output size or mask");
-  }
+  if (b.length !== a.length + 36 * slots.length) throw new Error("Unexpected output size");
+  verifyMask(before.mask.bytes, after.mask.bytes);
   const changed = new Set(slots);
   for (let i = 8; i < a.length; i++) {
     if (changed.has(Math.floor((i - offset) / 12))) continue;
@@ -52,10 +51,17 @@ function verifyExterior(before: SculptJob, after: SculptJob) {
   const prior = new DataView(a.buffer, a.byteOffset + offset);
   const next = new DataView(b.buffer, b.byteOffset + offset + 12 * slots.length);
   slots.forEach((face, i) => verifySeam(prior, next, face, i));
-  const mask = after.mask.bytes;
-  if (mask.length !== before.mask.bytes.length + 4 * slots.length ||
-    new DataView(mask.buffer, mask.byteOffset).getFloat32(before.mask.bytes.length, true) !== Math.fround(1 / 6)) {
-    throw new Error("Wrong centre weight");
+}
+
+function verifyMask(before: Uint8Array, after: Uint8Array) {
+  if (after.length !== before.length + 4 * slots.length || !before.every((x, i) => x === after[i])) {
+    throw new Error("Changed original mask");
+  }
+  const view = new DataView(after.buffer, after.byteOffset + before.length);
+  for (let i = 0; i < slots.length; i++) {
+    // The half-weight corner on the seam belongs to the first and last fan.
+    const expected = i === 0 || i === slots.length - 1 ? Math.fround(1 / 6) : 0;
+    if (view.getFloat32(4 * i, true) !== expected) throw new Error("Wrong centre weight");
   }
 }
 

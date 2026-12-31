@@ -38,7 +38,7 @@ generation. Use distinct invocation IDs even for retries. IDs use the
 SDK identifier syntax. Use nonnegative safe integers for generation and
 unique alternative ordinals. `faces` must be nonempty, strictly increasing
 source triangle IDs. Use the [brush and falloff rules](sculpt.md#stroke-rules)
-with `detail: null`. Draw, grab, inflate, deflate, smooth, flatten and
+with `detail: null` or [one adaptive pass](#fan-edits). Draw, grab, inflate, deflate, smooth, flatten and
 signed curved stamps use the same displacement code as `sculpt`.
 
 Preflight checks the aggregate request, header, mask length, digest
@@ -72,13 +72,15 @@ reply, combine alternatives or apply one alternative to another.
   and verify every candidate byte against the expected replacements,
   including header, exterior positions and all triangle indices. Check
   the returned `candidate.sha256` against the binary `candidate.bytes`.
-  The original mask stays unchanged. This is a geometry candidate only.
+  A topology job also returns `candidate.mask` with `bytes` and `sha256`;
+  bind the verified mask to the new mesh digest and generation. A position-only
+  job leaves the original mask unchanged. This is a geometry candidate only.
 
 The local path considers the complete incident star of each selected
 vertex and fixes stars crossing the selection boundary. After rounding,
-each changed face must retain positive normal agreement with its original
-and the signed volume must remain positive. Since connectivity and all
-other triangles are unchanged, only changed/changed and changed/unchanged
+each brush-displaced face must retain positive normal agreement with its
+pre-stroke triangle and the signed volume must remain positive. Since the
+fan boundary and all other triangles are unchanged, only changed/changed and changed/unchanged
 pairs can introduce intersections. Sweep the former, then query the
 original bounding tree for each new face, ignoring obsolete entries for
 changed faces. Use closed boxes and exact intersection predicates, including
@@ -92,6 +94,67 @@ ambiguous or out of budget, discard it. On cancellation, timeout or loss
 of authority terminate the worker, discard late replies and retry only
 from unchanged retained inputs. The host owns one explicit undoable
 adoption, undo data, drafts and persistence.
+
+## Fan edits
+
+Instead of `stroke`, a `PackedEdit` can supply `detail`. Select the
+original slot(s), not all three children of a fan. For example, on a
+source with 49,902 vertices and 99,800 faces:
+
+```ts
+const split = { ordinal: 1, faces: [290], detail: { kind: "subdivide", maxDeviationMm: 0.00001 } } as const;
+// A separate job, after validating and binding the split result as a new source:
+const inverse = { ordinal: 2, faces: [290],
+  detail: { kind: "simplify", centres: [49902], maxDeviationMm: 0.002 } } as const;
+```
+
+`subdivide` splits each selection. `adaptive` additionally takes
+`splitAboveMm2` and splits only triangles strictly above the threshold.
+Alternatively, `stroke.detail: { splitAboveMm2, maxDeviationMm }` performs
+this pass before evaluating the brush on the resulting selection. A
+standalone pass without any eligible faces refuses as `empty`. A brush
+may move original points without adding a fan. Masks constrain movement,
+not subdivision. The full incident star must still be selected.
+
+### Atomic patch grammar
+
+Verify the binding and entire patch before displaying any change. Use
+`affectedFaces` in the original frame and `affectedAfter` in the result
+frame. `sizeBefore` and `sizeAfter` give full design-mm extrema. No
+exterior record moves to a different index. The index buffer's **byte
+offset** changes when vertex count changes.
+
+- `correspondence: "split"`: `fans` in increasing `slot` order each
+  replace one face `(a,b,c) = rim` by `(a,b,m)` at that slot. Append
+  `centre: m` with its final `point` and `weight` (the float32 mean of
+  original corner weights). Append `(b,c,m)` and `(c,a,m)` at `tail`
+  in that order. Centres and face pairs must be consecutive from the
+  old counts. `positions` can replace other retained vertices but never
+  writes an appended centre twice.
+- `correspondence: "collapse"`: `centres` must exactly identify a
+  consecutive suffix of vertices. Require the corresponding suffix of
+  face pairs, exact oriented child indices, a complete three-face star
+  with **no outside incidence**, surviving rim vertices and the original
+  interpolated centre weight. Restore the rim triangle in each selected
+  slot and truncate those two suffixes and the matching mask suffix.
+  Reject instead of compacting, guessing a fan or discarding a changed
+  weight. The `point` and `weight` in a removed fan describe its old centre.
+- Invalidate **all** replaced or removed face references, even when a
+  slot is reused. The explicit slot ↔ child triple is a reselection
+  option, not inherited paint. Collapse also invalidates the centre
+  vertex, its weight and all three centre-to-rim edges. Split creates
+  those records afresh. All others, including the rim edges, retain their
+  IDs. Reject malformed counts, duplicate/conflicting writes or stale
+  lineage rather than applying a prefix.
+
+`maxDeviationMm` bounds the detail pass, not intentional brush motion.
+The [fan projection proof](polygon.md#adjust-detail-without-shifting-the-boundary)
+uses the **stored float32** centre. Its maximum across all fans bounds
+both directions (`refinementUpperMm`). Matching barycentric coordinates
+on corresponding displaced triangles adds at most the largest stored
+vertex motion plus arithmetic allowance (`motionUpperMm`). The sum is
+`deviationUpperMm` for the whole operation. The host must still compare
+the actual rebuilt geometry, mask, seam and named interface evidence.
 
 ## Limits and recovery
 
@@ -113,10 +176,23 @@ full candidate bytes before rebuilding. A selection that fits a preview
 may not fit a rebuild. `work` counts full inspection pairs separately
 from local traversal; `reportBytes` is the reservation, not heap usage.
 
+For each detail request select `n` slots. Reserve growth `g = n` for
+subdivision or adaptive editing (including adaptive strokes), `g = 0`
+for simplification. Check input plus `g` vertices, `2g` faces and `40g`
+bytes (12 XYZ, 24 indices and 4 mask bytes per fan) **per alternative**,
+never against another alternative's output. Add `1024 + 512n` metadata
+bytes to the existing reservation **for each** detail request. A cold
+detail job also reserves the full original mask plus `40g` bytes for
+growth. No credit for prospective removals. Charge all requests against
+one selection, collision and reply budget. Even an adaptive request that
+might split nothing must fit worst-case growth. A 100,000-face source
+can simplify but cannot grow. No default geometry ceiling is raised.
+
 `ok: false` returns a `reason`, not a partial candidate. Check `limit`
 for an invalid or exhausted budget; `source-mismatch` means the payload
 failed verification. Correct `invalid-job`, `selection`, `mask`, `stroke`
-or `depth` before retrying. `budget` covers excessive motion; `empty`
+or `depth` before retrying. `lineage` means the explicit fan reference
+cannot be proven. `budget` covers excessive motion or deviation; `empty`
 means nothing moved at stored resolution. For `surface`, check the source
 and proposed geometry, brush direction and position. Unexpected worker
 failure is not acceptance.
@@ -134,6 +210,14 @@ fully masked neighbour by zero (0.000001 mm witness tolerance). Compare
 the draw to a complete fresh rebuild with **zero byte differences**.
 Small fixtures compare every mode to the whole-mesh path and reject a
 locally upright fan that pierces the remote bottom.
+
+The [detail case](../browser/dense-detail.ts) refuses growth on the
+100,000-face fixture. A 499-ring variant starts at 99,800 faces and
+compares 100 explicit subdivisions with a masked adaptive draw. The
+result reaches exactly 100,000 faces. Verify each fan's shared seam,
+original XYZ/index bytes and new weights, compare sparse and full
+results, then simplify the 100 tail fans on the new source. Require
+exact restoration of the original mesh **and** mask digests.
 
 Three more cold rebuilds each use a fresh container, browser and worker
 under the same 1 GiB, no-swap cap. Check the candidate digest on every
