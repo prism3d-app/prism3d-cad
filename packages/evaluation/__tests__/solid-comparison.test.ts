@@ -32,7 +32,8 @@ async function side(representation: SolidEvidence["representation"], holes: bool
   const json = JSON.stringify(recipe, null, 2);
   const receipt = await client.evaluate(json, holes ? [stock] : []);
   if (!receipt.ok) throw Error(receipt.reason);
-  const port = receipt.outputs[0]!;
+  const port = receipt.outputs.find(output => output.id === id);
+  if (!port) throw Error(`Missing named fixture output ${id}`);
   return {
     pins, readerSha256, json, representation, receipt, elapsedMs: 5,
     stock: holes ? { data: stock, revisionSha256: digest("blank"), ...size } : null,
