@@ -23,6 +23,10 @@ export function lengthMm({ n, d }: Squared) {
   return Math.sqrt(Number(n / d)) / scale;
 }
 
+function planeHeight(p: Vector, face: Triangle) {
+  return dot(face.normal, sub(p, face.corners[0]!));
+}
+
 function insideProjection(p: Vector, face: Triangle) {
   return face.edges.every(edge => dot(edge.inward, sub(p, edge.start)) >= 0n);
 }
@@ -37,7 +41,7 @@ function pointEdge(p: Vector, { start, end, direction }: Edge): Squared {
 
 export function pointFace(p: Vector, face: Triangle): Squared {
   if (insideProjection(p, face)) {
-    const height = dot(face.normal, sub(p, face.corners[0]!));
+    const height = planeHeight(p, face);
     return { n: height * height, d: dot(face.normal, face.normal) };
   }
   return face.edges.map(edge => pointEdge(p, edge)).reduce((a, b) => nearer(a, b) ? a : b);
@@ -57,10 +61,8 @@ function skew(a: Edge, b: Edge): Squared | undefined {
   return { n: h * h, d };
 }
 
-function pierces(edge: Edge, face: Triangle) {
-  const a = dot(face.normal, sub(edge.start, face.corners[0]!));
-  const b = dot(face.normal, sub(edge.end, face.corners[0]!));
-  if (a * b >= 0n) return false;
+function pierces(edge: Edge, face: Triangle, a = planeHeight(edge.start, face), b = planeHeight(edge.end, face)) {
+  if (a === 0n || b === 0n || (a > 0n) === (b > 0n)) return false;
   // Test the plane crossing against all three inward half-spaces without
   // dividing. Both interpolation weights are positive.
   return face.edges.every(({ start, inward }) => {
@@ -69,34 +71,43 @@ function pierces(edge: Edge, face: Triangle) {
   });
 }
 
-function directedContact(a: Triangle, b: Triangle) {
-  // Shared indexed vertices and edges are legal. An overlap beyond them
-  // still contains a non-shared corner, a piercing or a strict edge crossing.
-  return a.corners.some(p => !b.corners.includes(p) && !pointFace(p, b).n)
-    || a.edges.some(edge => pierces(edge, b));
+function directedContact(a: Triangle, b: Triangle, heights: bigint[]) {
+  // A corner can touch only in the plane. Reuse its signed height for
+  // both incident edges instead of computing distances to the triangle.
+  return a.corners.some((p, i) => heights[i] === 0n && !b.corners.includes(p) && insideProjection(p, b))
+    || a.edges.some((edge, i) => pierces(edge, b, heights[i]!, heights[(i + 1) % 3]!));
 }
 
 // Signed height is affine. If all non-shared corners lie strictly on one
 // side, only the shared vertex or edge can touch the plane. Shared means
 // the same indexed vector, never a different vertex at equal coordinates.
-function strictlyToOneSide(a: Triangle, plane: Triangle) {
-  let side = 0;
-  for (const p of a.corners) {
+function sectionHeights(a: Triangle, plane: Triangle) {
+  const heights = [0n, 0n, 0n];
+  let positive = false, negative = false, unsharedOnPlane = false;
+  for (let i = 0; i < 3; i++) {
+    const p = a.corners[i]!;
     if (plane.corners.includes(p)) continue;
-    const height = dot(plane.normal, sub(p, plane.corners[0]!));
-    if (height === 0n) return false;
-    const sign = height > 0n ? 1 : -1;
-    if (side !== 0 && side !== sign) return false;
-    side = sign;
+    const h = planeHeight(p, plane);
+    heights[i] = h;
+    if (h > 0n) positive = true;
+    else if (h < 0n) negative = true;
+    else unsharedOnPlane = true;
   }
-  // With no non-shared corner these are duplicate faces, not a legal join.
-  return side !== 0;
+  // A duplicate has neither sign and must reach the coplanar check.
+  if (!unsharedOnPlane && positive !== negative) return;
+  return heights;
 }
 
 export function intersects(a: Triangle, b: Triangle) {
-  if (strictlyToOneSide(a, b) || strictlyToOneSide(b, a)) return false;
+  const ab = sectionHeights(a, b);
+  if (!ab) return false;
+  const ba = sectionHeights(b, a);
+  if (!ba) return false;
+  if (directedContact(a, b, ab) || directedContact(b, a, ba)) return true;
+  // A strict edge crossing not already caught by a plane piercing needs
+  // both edges in both planes. Two nonparallel such edges imply one plane.
+  if (ab.some(h => h !== 0n)) return false;
   return a.corners.every(p => b.corners.includes(p))
-    || directedContact(a, b) || directedContact(b, a)
     || a.edges.some(e => b.edges.some(f => skew(e, f)?.n === 0n));
 }
 
