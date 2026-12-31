@@ -67,6 +67,10 @@ global wall-thickness analysis of unrelated stock.
 
 ## Open and hollow a freeform solid
 
+For a digest-bound opening on an irregular miniature, use
+[`hollowMiniature`](miniature.md). It checks stored float32 geometry and
+locates failures on the source. It does not silently replace `hollow`.
+
 `hollow(mesh, {axis, thicknessMm, toleranceMm, maxFaces})` removes a
 planar end cap, moves the retained skin's vertices radially toward the
 axis origin, reverses the inner skin and bridges the opening. The origin

@@ -1,3 +1,6 @@
+export {
+  hollowMiniature, miniatureLimits, type MiniatureLimits, type MiniatureRecipe, type MiniatureResult,
+} from "./miniature.ts";
 import { clearance } from "../analysis/distance.ts";
 import { roundingMm, type Mesh } from "../analysis/geometry.ts";
 import { circle, constructKey, makeFeature, opposite, positive, socketRadius } from "./feature.ts";
