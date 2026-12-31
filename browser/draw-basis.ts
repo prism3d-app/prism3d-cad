@@ -1,7 +1,8 @@
 import type { Point } from "@prism3d/cad/analysis";
-import type { Brush } from "@prism3d/cad/sculpt";
+import type { Brush, Stroke } from "@prism3d/cad/sculpt";
 
 export type Mode = Exclude<Brush["kind"], "stamp">;
+export type Tool = { brush: Exclude<Brush, { kind: "stamp" }>; symmetry: Stroke["symmetry"] };
 export type Basis = { weights: Float32Array; vectors: Float32Array | null };
 
 export function needsVectors(mode: Mode) {

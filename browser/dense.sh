@@ -16,14 +16,14 @@ trial() {
         --mount "type=bind,src=$PWD/browser/${2:-dense}-run.mjs,dst=/suite/runner.mjs,readonly" \
         --mount "type=bind,src=$PWD/browser/dense-summary.mjs,dst=/suite/dense-summary.mjs,readonly" \
         --mount "type=bind,src=$work,dst=/suite/target/dense,readonly" \
-        -w /suite "$image" node runner.mjs "$1" "${3:-}" "${4:-detail}"
+        -w /suite "$image" node runner.mjs "$1" "${3:-}" "${4:-detail}" "${5:-none}"
 }
 
 if [ "${1:-}" = "--draw" ]; then
     if [ "${2:-}" = "--local" ]; then
-        node browser/draw-run.mjs --local "$work" "${3:-draw}" "${4:-detail}"
+        node browser/draw-run.mjs --local "$work" "${3:-draw}" "${4:-detail}" "${5:-none}"
     else
-        trial --isolated draw "${2:-draw}" "${3:-detail}"
+        trial --isolated draw "${2:-draw}" "${3:-detail}" "${4:-none}"
     fi
 elif [ "${1:-}" = "--measure" ]; then
     for round in 1 2 3 4 5; do

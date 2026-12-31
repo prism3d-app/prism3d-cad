@@ -3,8 +3,8 @@ import { admitPackedSculpt, sculptLimits, type SculptJob, type StrokeRequest } f
 import { checkBytes, checked, input, retained, same } from "./dense-brush.ts";
 import { dispatch } from "./dense.ts";
 import { drawContext, height, renderer, scales, slots, width, type Camera, type Framing } from "./draw-render.ts";
-import { needsVectors, type Basis, type Mode } from "./draw-basis.ts";
-import { brushes, crest, flattenPlane, predictor, profile, radiusMm, verifyProfile } from "./draw-profile.ts";
+import { needsVectors, type Basis, type Mode, type Tool } from "./draw-basis.ts";
+import { brushes, crest, expectedWeight, flattenPlane, predictor, profile, radiusMm, shiftX, verifyProfile } from "./draw-profile.ts";
 
 // One identity-mapped occurrence of the original loft. Its +X meridian
 // is the visible right contour in the fixed XZ view. The nearest off-axis
@@ -13,10 +13,13 @@ const vertices = 50_002, faces = 100_000, samples = 300, intervalMs = 4;
 const durationMs = samples * intervalMs;
 const view = (bytes: Uint8Array) => new Float32Array(bytes.buffer, bytes.byteOffset + 8, vertices * 3);
 
-function selection(bytes: Uint8Array) {
+function selection(bytes: Uint8Array, symmetry: Tool["symmetry"]) {
   const points = view(bytes);
   const indices = new Uint32Array(bytes.buffer, points.byteOffset + points.byteLength);
   const region = new Set(Array.from({ length: 41 }, (_, i) => crest(125 + i)));
+  if (symmetry === "mirror-x") {
+    for (let ring = 133; ring <= 157; ring++) region.add(crest(ring, 1));
+  }
   const selected: number[] = [];
   for (let i = 0; i < indices.length; i += 3) {
     if (indices.subarray(i, i + 3).some(id => region.has(id))) selected.push(i / 3);
@@ -26,7 +29,7 @@ function selection(bytes: Uint8Array) {
 
 // Each synthetic input supplies a complete, fixed-size command. It changes
 // the end of this path; coalescing frames never removes dabs from a command.
-function pathAt(points: Float32Array, sample: number, mode: Mode): Point[] {
+function pathAt(points: Float32Array, sample: number, { brush, symmetry }: Tool): Point[] {
   return Array.from({ length: slots }, (_, i) => {
     const ring = 132 + 26 * (sample / samples) * (i / (slots - 1));
     const index = Math.floor(ring);
@@ -36,22 +39,26 @@ function pathAt(points: Float32Array, sample: number, mode: Mode): Point[] {
     };
     // All Flatten dabs lie on the same plane, so even an exact or near
     // tie cannot select a different projection along the normal.
-    return [mode === "flatten" ? flattenPlane : read(0), 0, read(2)];
+    const x = brush.kind === "flatten" ? flattenPlane(symmetry) : read(0);
+    // Leave a full extra radius of clearance between each dab and
+    // the mirror plane. No float32 tie-breaking across the plane.
+    if (symmetry === "mirror-x" && !(x > 2 * radiusMm)) throw Error("Ambiguous mirror path");
+    return [x, 0, read(2)];
   });
 }
 
-function command(job: SculptJob, mode: Mode): StrokeRequest {
-  return { ordinal: 0, faces: selection(job.source.bytes), stroke: {
-    brush: brushes[mode], radiusMm,
-    centresMm: pathAt(view(job.source.bytes), samples, mode), symmetry: "none", strength: 1, falloff: "linear", detail: null,
+export function command(job: SculptJob, tool: Tool): StrokeRequest {
+  return { ordinal: 0, faces: selection(job.source.bytes, tool.symmetry), stroke: {
+    ...tool, radiusMm,
+    centresMm: pathAt(view(job.source.bytes), samples, tool), strength: 1, falloff: "linear", detail: null,
   } };
 }
 
-function eligible(job: SculptJob, mode: Mode, protection: readonly string[] | null) {
+function eligible(job: SculptJob, tool: Tool, protection: readonly string[] | null) {
   if (!protection || protection.length || job.alternatives.length !== 1) return false;
   const admission = admitPackedSculpt(job, { ...sculptLimits, maxMoveMm: 0.1 });
   return admission.ok && admission.work.faces === faces && admission.work.vertices === vertices
-    && same(job.alternatives[0], command(job, mode));
+    && same(job.alternatives[0], command(job, tool));
 }
 
 async function inspectRevision(job: SculptJob) {
@@ -72,7 +79,7 @@ function validBasis({ weights, vectors }: Basis, mode: Mode) {
   return vectors instanceof Float32Array && vectors.length === 3 * vertices && vectors.every(Number.isFinite);
 }
 
-async function prepare(job: SculptJob, mode: Mode, canvas: HTMLCanvasElement) {
+async function prepare(job: SculptJob, { brush, symmetry }: Tool, canvas: HTMLCanvasElement) {
   const worker = new Worker("/draw-worker.js", { type: "module" });
   let timer: number | undefined;
   try {
@@ -84,7 +91,8 @@ async function prepare(job: SculptJob, mode: Mode, canvas: HTMLCanvasElement) {
       timer = window.setTimeout(() => reject(Error("Draw preparation timeout")), 90_000);
       worker.onerror = event => reject(Error(event.message));
       worker.onmessage = ({ data }) => {
-        if (data.invocation !== job.invocation || data.mode !== mode || !validBasis(data, mode)) {
+        if (data.invocation !== job.invocation || data.mode !== brush.kind
+          || data.symmetry !== symmetry || !validBasis(data, brush.kind)) {
           return reject(Error("Invalid display preparation"));
         }
         resolve(data);
@@ -135,11 +143,11 @@ function difference(a: Int32Array, b: Int32Array) {
   return maximum;
 }
 
-function observe(draw: ReturnType<typeof renderer>, points: Float32Array, camera: Camera, mode: Mode) {
+function observe(draw: ReturnType<typeof renderer>, points: Float32Array, camera: Camera, tool: Tool) {
   const start = performance.now();
   const pixels = new Uint8Array(width * 2 * height * 4);
   const path = new Float32Array(slots * 3);
-  const predict = predictor(points, brushes[mode], camera);
+  const predict = predictor(points, tool, camera);
   const ready = performance.now();
   draw.draw(path, radiusMm, 0);
   const submitted = performance.now();
@@ -154,14 +162,16 @@ function observe(draw: ReturnType<typeof renderer>, points: Float32Array, camera
     readbackMs: read - submitted, contourMs: compared - read,
   };
   function capture(sample: number) {
-    const centres = sample ? pathAt(points, sample, mode) : [];
+    const centres = sample ? pathAt(points, sample, tool) : [];
     if (sample) path.set(centres.flat());
     draw.draw(path, radiusMm, sample ? 1 : 0);
     draw.capture(pixels);
     const captured = performance.now();
     if (difference(reference, contour(pixels, 1, camera.framing))) throw Error("Changed shared occurrence");
     const edge = contour(pixels, 0, camera.framing);
-    if (difference(reference.subarray(height), edge.subarray(height))) throw Error("Changed opposite edge");
+    if (tool.symmetry === "none" && difference(reference.subarray(height), edge.subarray(height))) {
+      throw Error("Changed opposite edge");
+    }
     const error = difference(edge, predict(centres));
     return { edge, captured, displacement: difference(reference, edge), error };
   }
@@ -177,13 +187,13 @@ function longestGap(updates: number[]) {
 
 // Untimed control: even with an instantaneous draw at every input,
 // several successive descriptors can project to exactly the same pixels.
-export function projectionControl(points: Float32Array, camera: Camera, mode: Mode) {
-  const predict = predictor(points, brushes[mode], camera);
+export function projectionControl(points: Float32Array, camera: Camera, tool: Tool) {
+  const predict = predictor(points, tool, camera);
   const baseline = predict([]);
   let previous = baseline;
   const updates: number[] = [];
   for (let sample = 1; sample < samples; sample++) {
-    const edge = predict(pathAt(points, sample, mode));
+    const edge = predict(pathAt(points, sample, tool));
     if (difference(edge, baseline) && difference(edge, previous)) updates.push(sample * intervalMs);
     previous = edge;
   }
@@ -256,30 +266,31 @@ function gesture(canvas: HTMLCanvasElement) {
   return { cancel, current: () => !controller.signal.aborted && canvas.isConnected && document.visibilityState === "visible" };
 }
 
-function verifyBasis(weights: Float32Array) {
-  // Only the interior chain of vertices may move. Adjacent vertices on
+function verifyBasis(weights: Float32Array, symmetry: Tool["symmetry"]) {
+  // Only the selected interior chains may move. Adjacent vertices on
   // partially selected triangles must stay fixed even with a zero mask.
   for (let id = 0; id < weights.length; id++) {
-    const interior = id >= crest(125) && id <= crest(165) && (id - 2) % 100 === 0;
-    const weight = id === crest(145) ? 0.5 : 1;
-    if (weights[id] !== (interior && id !== crest(146) ? weight : 0)) throw Error("Wrong mask or boundary");
+    const ring = Math.floor((id - 2) / 100), slot = (id - 2) % 100;
+    const expected = slot === 0 ? expectedWeight(ring, 0)
+      : slot === 50 && symmetry === "mirror-x" ? expectedWeight(ring, 1) : 0;
+    if (weights[id] !== expected) throw Error("Wrong mask or boundary");
   }
 }
 
-async function display(job: SculptJob, camera: Camera, mode: Mode, cancel = false) {
+async function display(job: SculptJob, camera: Camera, tool: Tool, cancel = false) {
   const start = performance.now();
   const canvas = canvasForTrial(), scope = gesture(canvas);
   try {
-    console.info("Preparing brush basis", mode);
+    console.info("Preparing brush basis", tool.brush.kind);
     const preparing = performance.now();
-    const { basis, gl, copyMs, contextMs } = await prepare(job, mode, canvas);
+    const { basis, gl, copyMs, contextMs } = await prepare(job, tool, canvas);
     if (!scope.current()) throw Error("Stale gesture");
-    verifyBasis(basis.weights);
+    verifyBasis(basis.weights, tool.symmetry);
     const rendering = performance.now();
-    const draw = renderer(gl, job.source.bytes, basis, camera, brushes[mode], "display");
+    const draw = renderer(gl, job.source.bytes, basis, camera, tool, "display");
     try {
       const observing = performance.now();
-      const observation = observe(draw, view(job.source.bytes), camera, mode);
+      const observation = observe(draw, view(job.source.bytes), camera, tool);
       if (cancel) {
         const frame = observation.capture(samples / 2);
         if (frame.error > 1) throw Error("Wrong pre-cancel silhouette");
@@ -288,10 +299,12 @@ async function display(job: SculptJob, camera: Camera, mode: Mode, cancel = fals
         if (scope.current() || canvas.isConnected) throw Error("Stale drawing");
         return null;
       }
-      console.info("Rendering brush trace", mode);
+      console.info("Rendering brush trace", tool.brush.kind);
       const result = await motion(observation, scope.current, start);
+      const directPx = difference(observation.baseline.subarray(0, height), result.edge.subarray(0, height));
+      const reflectedPx = difference(observation.baseline.subarray(height), result.edge.subarray(height));
       return { ...result, device: draw.device, uploadBytes: draw.uploadBytes,
-        finalDisplacementPx: difference(observation.baseline, result.edge),
+        directPx, reflectedPx, finalDisplacementPx: Math.max(directPx, reflectedPx),
         drawnFaces: draw.drawnFaces, cullMs: draw.cullMs,
         copyMs, contextMs, workerMs: basis.workerMs, basisMs: rendering - preparing,
         rendererMs: observing - rendering, ...observation.timing };
@@ -303,7 +316,7 @@ async function display(job: SculptJob, camera: Camera, mode: Mode, cancel = fals
   }
 }
 
-async function reference(job: SculptJob, camera: Camera, mode: Mode) {
+async function reference(job: SculptJob, camera: Camera, tool: Tool) {
   const start = performance.now();
   console.info("Checking independent preview");
   const preview = await checked({ ...job, invocation: "checked-preview" });
@@ -314,15 +327,17 @@ async function reference(job: SculptJob, camera: Camera, mode: Mode) {
   const checkedMs = performance.now() - start;
   const points = view(job.source.bytes);
   const moved = cold.patches[0]!.positions.map(p => p.vertex);
-  verifyProfile(profile(points, brushes[mode]), pathAt(points, samples, mode), view(cold.candidate.bytes), moved);
+  verifyProfile(profile(points, tool), pathAt(points, samples, tool), view(cold.candidate.bytes), moved);
+  const reflected = moved.filter(id => points[3 * id]! < 0).length;
   const canvas = canvasForTrial();
   const draw = renderer(drawContext(canvas), cold.candidate.bytes,
-    { weights: new Float32Array(vertices), vectors: null }, camera, brushes[mode], "reference");
+    { weights: new Float32Array(vertices), vectors: null }, camera, tool, "reference");
   try {
     const pixels = new Uint8Array(width * 2 * height * 4);
     draw.draw(new Float32Array(slots * 3), radiusMm, 0);
     draw.capture(pixels);
-    return { edge: contour(pixels, 0, camera.framing), sha256, checkedMs, moved: moved.length, referenceFaces: draw.drawnFaces,
+    return { edge: contour(pixels, 0, camera.framing), sha256, checkedMs, moved: moved.length, reflected,
+      referenceFaces: draw.drawnFaces,
       preview: preview.evidence, rebuild: cold.evidence };
   } finally {
     draw.release();
@@ -330,36 +345,43 @@ async function reference(job: SculptJob, camera: Camera, mode: Mode) {
   }
 }
 
-function fixture(source: SculptJob, mode: Mode) {
-  if (!Object.hasOwn(brushes, mode)) throw Error("Unknown brush");
-  const job = { ...source, invocation: `${mode}/display`, alternatives: [command(source, mode)] };
-  if (!eligible(job, mode, []) || eligible(job, mode, null) || eligible(job, mode, ["protected"])) {
+function fixture(source: SculptJob, tool: Tool) {
+  const job = { ...source, invocation: `${tool.brush.kind}/display`, alternatives: [command(source, tool)] };
+  if (!eligible(job, tool, []) || eligible(job, tool, null) || eligible(job, tool, ["protected"])) {
     throw Error("Unexpected protection admission");
   }
-  const wrong = mode === "draw" ? "grab" : "draw";
-  if (eligible(source, mode, []) || eligible(job, wrong, [])) throw Error("Unexpected brush admission");
+  const wrong = tool.brush.kind === "draw" ? brushes.grab : brushes.draw;
+  if (eligible(source, tool, []) || eligible(job, { ...tool, brush: wrong }, [])) throw Error("Unexpected brush admission");
   return job;
 }
 
-export async function exercise(mode: Mode, framing: Framing = "detail") {
+function trialTool(mode: Mode, framing: Framing, symmetry: Tool["symmetry"]): Tool {
+  if (!Object.hasOwn(brushes, mode)) throw Error("Unknown brush");
   if (!Object.hasOwn(scales, framing)) throw Error("Unknown framing");
-  const source = await input();
+  if (symmetry !== "none" && (symmetry !== "mirror-x" || framing !== "whole")) throw Error("Unsupported mirror view");
+  return { brush: brushes[mode], symmetry };
+}
+
+export async function exercise(mode: Mode, framing: Framing = "detail", symmetry: Tool["symmetry"] = "none") {
+  const tool = trialTool(mode, framing, symmetry);
+  const source = await input(500, shiftX(symmetry));
   const undo = retained(source);
-  const job = fixture(source, mode);
+  const job = fixture(source, tool);
   const points = view(source.source.bytes);
   const camera: Camera = { framing, focus: framing === "whole"
     ? [0, 18] : [points[3 * crest(145)]!, points[3 * crest(145) + 2]!] };
   const inspectionMs = await inspectRevision(job);
-  const cancelled = await display({ ...job, invocation: `${mode}/${framing}/cancel` }, camera, mode, true);
+  const invocation = `${mode}/${framing}/${symmetry}`;
+  const cancelled = await display({ ...job, invocation: `${invocation}/cancel` }, camera, tool, true);
   if (cancelled !== null) throw Error("Failed cancellation");
   const trials = [];
   for (let i = 0; i < 3; i++) {
-    const visual = await display({ ...job, invocation: `${mode}/${framing}/display/${i}` }, camera, mode);
+    const visual = await display({ ...job, invocation: `${invocation}/display/${i}` }, camera, tool);
     if (!visual) throw Error("Missing Draw trial");
     trials.push(visual);
   }
-  const { edge: checkedEdge, ...cold } = await reference(job, camera, mode);
+  const { edge: checkedEdge, ...cold } = await reference(job, camera, tool);
   const runs = trials.map(({ edge, ...trial }) => ({ ...trial, maxContourErrorPx: difference(edge, checkedEdge) }));
-  return { mode, inspectionMs, runs, ...cold, ...await undo(), faces, framing, pixelsPerMm: scales[framing],
-    projectionControl: projectionControl(points, camera, mode) };
+  return { mode, symmetry, inspectionMs, runs, ...cold, ...await undo(), faces, framing, pixelsPerMm: scales[framing],
+    projectionControl: projectionControl(points, camera, tool) };
 }

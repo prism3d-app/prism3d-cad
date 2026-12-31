@@ -96,3 +96,8 @@ jobs:
           for brush in draw grab inflate deflate smooth flatten; do
             bun run test:draw "$brush" whole
           done
+      - name: Check both sides of mirrored whole-model strokes
+        run: |
+          for brush in draw grab inflate deflate smooth flatten; do
+            bun run test:draw "$brush" whole mirror-x
+          done

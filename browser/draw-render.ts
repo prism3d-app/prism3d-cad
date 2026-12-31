@@ -1,7 +1,7 @@
 // Offline experiment, not a viewport extension or a shader supplied by an
 // engine. Fixed side view, identity placement and linear falloff.
 import type { Brush } from "@prism3d/cad/sculpt";
-import type { Basis } from "./draw-basis.ts";
+import { needsVectors, type Basis, type Tool } from "./draw-basis.ts";
 import fragment from "./draw.frag.glsl" with { type: "text" };
 import vertexBody from "./draw.vert.glsl" with { type: "text" };
 
@@ -87,7 +87,7 @@ export function displayIndices(
 }
 
 export function renderer(
-  gl: WebGL2RenderingContext, mesh: Uint8Array, { weights, vectors }: Basis, camera: Camera, brush: Brush,
+  gl: WebGL2RenderingContext, mesh: Uint8Array, { weights, vectors }: Basis, camera: Camera, { brush, symmetry }: Tool,
   pass: "display" | "reference",
 ) {
   const program = gl.createProgram();
@@ -114,6 +114,8 @@ export function renderer(
     if (vectors) upload(gl, buffers, vectors, 2, 3);
     upload(gl, buffers, indices);
     const scale = configure(gl, program, brush);
+    gl.uniform1i(gl.getUniformLocation(program, "mirrorX"), Number(symmetry === "mirror-x"));
+    gl.uniform1i(gl.getUniformLocation(program, "localVector"), Number(needsVectors(brush.kind)));
     gl.enable(gl.DEPTH_TEST);
     gl.clearColor(0.04, 0.08, 0.14, 1);
     gl.uniform2f(gl.getUniformLocation(program, "focus"), ...camera.focus);
