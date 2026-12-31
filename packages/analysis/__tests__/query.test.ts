@@ -271,6 +271,16 @@ test("precharge the full face scan and both kinds of output; exact budgets succe
   expect(await queryPackedMesh(source, query, initial.work)).toEqual(initial);
 });
 
+test("a dense cross-section at the segment ceiling succeeds; one more hit refuses the entire report", async () => {
+  const points: Point[] = [[0, 0, -1], [2, 0, 1], [0, 2, 1]];
+  const ids = Array.from({ length: 3 * queryLimits.segments }, (_, i) => i % 3);
+  const query = cut(horizontal(0));
+  const result = await accepted(pack(points, ids), query);
+  expect(result.work.segments).toBe(queryLimits.segments);
+  const over = pack(points, [...ids, 0, 1, 2]);
+  expect(await queryPackedMesh(over, query, queryLimits)).toEqual(limit("segments"));
+});
+
 test("reject invalid planes and stale geometry; snapshot both plane triples and budgets before hashing", async () => {
   for (const plane of [
     { origin: [1e7, 0, 0], normal: [1, 0, 0] }, { origin: [0, 0, 0], normal: [0, 0, 0] },
