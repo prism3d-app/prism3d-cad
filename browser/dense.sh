@@ -5,8 +5,10 @@ mkdir -p target
 work=$(mktemp -d "$PWD/target/dense.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 node --input-type=module -e 'import { packConsumer } from "./browser/pack.mjs";
-  const extra = process.argv[2] === "--draw" ? ["draw-trial.ts", "draw-worker.ts", "draw-render.ts"] : ["dense-detail.ts", "dense-pocket.ts"];
-  packConsumer(["dense.ts", "dense-worker.ts", "dense-fixtures.ts", "dense-brush.ts", ...extra], process.argv[1])' "$work" "${1:-}"
+  const draw = process.argv[2] === "--draw";
+  const extra = draw ? ["draw-trial.ts", "draw-worker.ts", "draw-render.ts"] : ["dense-detail.ts", "dense-pocket.ts"];
+  const assets = draw ? ["draw.vert.glsl", "draw.frag.glsl"] : [];
+  packConsumer(["dense.ts", "dense-worker.ts", "dense-fixtures.ts", "dense-brush.ts", ...extra], process.argv[1], assets)' "$work" "${1:-}"
 trial() {
     docker run --rm --init --platform linux/arm64 --network none \
         --memory=1g --memory-swap=1g --shm-size=256m \

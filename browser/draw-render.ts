@@ -1,33 +1,18 @@
 // Offline experiment, not a viewport extension or a shader supplied by an
 // engine. Fixed side view, identity placement, linear Draw along design +X.
+import fragment from "./draw.frag.glsl" with { type: "text" };
+import vertexBody from "./draw.vert.glsl" with { type: "text" };
+
 export const slots = 24;
 export const pixelsPerMm = 160;
 export const width = 256, height = 480;
 
+// Keep the shader's array size and projection in sync with the test oracle.
 const vertex = `#version 300 es
-layout(location=0) in vec3 source;
-layout(location=1) in float movable;
-uniform vec3 centres[${slots}];
-uniform float radius;
-uniform float amount;
-uniform vec2 focus;
-void main() {
-  vec3 p = source;
-  if (amount > 0.0 && movable > 0.0) {
-    float nearest = radius;
-    for (int i = 0; i < ${slots}; ++i) {
-      nearest = min(nearest, distance(source, centres[i]));
-    }
-    p.x += amount * movable * (1.0 - nearest / radius);
-  }
-  vec2 pixel = (p.xz - focus) * ${pixelsPerMm}.0;
-  gl_Position = vec4(pixel / vec2(${width / 2}.0, ${height / 2}.0), p.y / 16.0, 1.0);
-}`;
-
-const fragment = `#version 300 es
-precision highp float;
-out vec4 color;
-void main() { color = vec4(0.13, 0.72, 0.85, 1.0); }`;
+const int slots = ${slots};
+const float pixelsPerMm = ${pixelsPerMm}.0;
+const vec2 halfSize = vec2(${width / 2}.0, ${height / 2}.0);
+${vertexBody}`;
 
 function shader(gl: WebGL2RenderingContext, program: WebGLProgram, type: number, text: string) {
   const stage = gl.createShader(type);

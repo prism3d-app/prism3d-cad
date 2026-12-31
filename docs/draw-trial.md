@@ -43,7 +43,7 @@ measurement on a physical graphics device.
    refuse the experiment; a mask cannot authorize a protected stroke.
 3. Draw two copies in one WebGL2 canvas using the same position, weight
    and index buffers. Only the left copy receives the temporary effect.
-   The [fixed vertex shader](../browser/draw-render.ts) uses design +X,
+   The [fixed vertex shader](../browser/draw.vert.glsl) uses design +X,
    0.08 mm height, 0.35 mm radius, linear falloff, no mirroring and no
    topology changes. Each frame uses the nearest of 24 centres on the
    **original** mesh. No displaced coordinates return from the viewport.
