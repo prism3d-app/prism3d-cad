@@ -143,9 +143,9 @@ Preparation breakdown, in milliseconds:
   unmodified draw submission (`drawMs`), synchronous pixel readback
   (`readbackMs`) and contour comparison (`contourMs`). These are elapsed
   times on the host, not GPU timers. Readback also waits for queued
-  rendering, so it does not isolate transfer cost. Both occurrences must match. Reuse
-  that contour for the first change comparison; still check the other
-  occurrence on every frame and draw again to verify clearing.
+  rendering, so it does not isolate transfer cost. Both occurrences must
+  match. Reuse that contour for the first change comparison; still check
+  the other occurrence on every frame and draw again to verify clearing.
 
 `longestGapMs` includes silence at
 both ends, `maxAgeMs` starts at the scheduled time of the displayed sample,

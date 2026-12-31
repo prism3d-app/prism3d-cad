@@ -75,9 +75,10 @@ export function displayIndices(
     const a = indices[i]!, b = indices[i + 1]!, c = indices[i + 2]!;
     // Only a common outside half-space excludes the whole triangle.
     if (outside[a]! & outside[b]! & outside[c]!) continue;
-    kept[count++] = a;
-    kept[count++] = b;
-    kept[count++] = c;
+    kept[count] = a;
+    kept[count + 1] = b;
+    kept[count + 2] = c;
+    count += 3;
   }
   return kept.subarray(0, count);
 }
