@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { inspectMesh, type Defect, type Mesh, type Point } from "@prism3d/cad/analysis";
 import { faceGap, intersects } from "../distance.ts";
-import { boxDistanceSquared, triangles } from "../geometry.ts";
+import { boxDistanceSquared, triangle, triangles, type Triangle } from "../geometry.ts";
 import { visitOverlaps } from "../overlap.ts";
 
 // Exhaustive control: no spatial ordering or candidate filtering in the
@@ -31,13 +31,67 @@ function independent(points: Point[]): Mesh {
   return { space: "design", units: "mm", errorMm: 0, points, indices: points.map((_, i) => i) };
 }
 
+// Count intervals directly, without ranks. Sort only on the winning axis
+// and check the exact sequence, including which operand comes first.
+function checkSweep(faces: Triangle[]) {
+  const counts = [0, 0, 0];
+  for (const [i, a] of faces.entries()) {
+    for (const b of faces.slice(i + 1)) {
+      a.box.forEach(({ min, max }, axis) => {
+        if (min <= b.box[axis]!.max && max >= b.box[axis]!.min) counts[axis] = counts[axis]! + 1;
+      });
+    }
+  }
+  const pairs = Math.min(...counts), axis = counts.indexOf(pairs);
+  const sorted = [...faces].sort((a, b) => Number(a.box[axis]!.min - b.box[axis]!.min));
+  const expected: number[][] = [];
+  for (const [i, a] of sorted.entries()) {
+    for (const b of sorted.slice(i + 1)) {
+      if (!boxDistanceSquared(a, b)) expected.push([a.face, b.face]);
+    }
+  }
+  const actual: number[][] = [];
+  const charges: number[] = [];
+  visitOverlaps(faces, (a, b) => actual.push([a.face, b.face]), n => charges.push(n));
+  expect(charges).toEqual([pairs]);
+  expect(actual).toEqual(expected);
+}
+
+test("nested intervals, equal endpoints and sparse face IDs preserve the exact sweep order", () => {
+  // The one-unit gaps at this magnitude disappear in a binary64 conversion.
+  const offset = 1n << 160n;
+  const faces = [[4, 6], [0, 9], [4, 4], [7, 8], [1, 4], [0, 3], [4, 7]].map(([a, b], i) => {
+    const low = offset + BigInt(a!), high = offset + BigInt(b!);
+    return triangle([[low, 0n, 0n], [high, 2n, 0n], [low, 0n, 2n]], [0, 1, 2], 1000 - 7 * i);
+  });
+  checkSweep(faces);
+  checkSweep([...faces].reverse());
+  checkSweep(faces.slice(2, 4));
+  // All axes tie on pair count; X starts differ while Y and Z starts tie.
+  checkSweep(faces.slice(0, 3));
+  checkSweep([]);
+});
+
+test("a projected count wider than uint32 is charged before any pair visit", () => {
+  const face = triangles(independent([[0, 0, 0], [0, 1, 0], [1, 0, 0]]))[0]!;
+  const faces = Array<Triangle>(100_000).fill(face);
+  let projected = 0;
+  expect(() => visitOverlaps(faces, () => { throw Error("visited"); }, pairs => {
+    projected = pairs;
+    throw Error("over budget");
+  })).toThrow("over budget");
+  expect(projected).toBe(4_999_950_000);
+});
+
 test("shuffled sheets retain exact endpoint contacts and reject even subnormal gaps on each axis", () => {
   const tiny = 2 ** -149;
   const points = [4, 0, tiny, 1, -4, 0, -tiny, 4].flatMap((z): Point[] =>
     [[-2, 1, z], [1, -2, z], [2, 2, z]]);
   points.push([2, 2, 1], [3, 3, 4], [2, 3, 4], [0, 0, -4], [0, 0, 4], [3, 0, 4]);
   for (let i = 0; i < 3; i++) {
-    compare(independent(points));
+    const mesh = independent(points);
+    compare(mesh);
+    checkSweep(triangles(mesh));
     for (const [j, [x, y, z]] of points.entries()) points[j] = [z, x, y];
   }
 });

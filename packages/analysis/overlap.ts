@@ -4,47 +4,54 @@ function compare(a: bigint, b: bigint) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-// Count projected pairs without enumerating them. A box ending exactly
-// at the next start is still active: a single point can be a defect.
+// Sort exact endpoints once. For each interval, [start, stop) runs
+// from its own start rank through the last start tied with or below
+// its maximum. Use input slots, not face IDs (a sculpt may pass a subset).
 function projection(faces: Triangle[], axis: number) {
-  const ordered = [...faces].sort((a, b) => compare(a.box[axis]!.min, b.box[axis]!.min));
-  const ends = faces.map(face => face.box[axis]!.max).sort(compare);
-  let expired = 0, pairs = 0;
-  for (const [i, face] of ordered.entries()) {
-    while (ends[expired]! < face.box[axis]!.min) expired++;
-    pairs += i - expired;
+  const bounds = faces.map(face => face.box[axis]!);
+  const order = faces.map((_, i) => i).sort((a, b) => compare(bounds[a]!.min, bounds[b]!.min));
+  const ends = [...order].sort((a, b) => compare(bounds[a]!.max, bounds[b]!.max));
+  const start = new Uint32Array(faces.length), stop = new Uint32Array(faces.length);
+  for (let i = 0; i < order.length; i++) start[order[i]!] = i;
+  let next = 0, pairs = 0;
+  for (const id of ends) {
+    while (next < order.length && bounds[order[next]!]!.min <= bounds[id]!.max) next++;
+    stop[id] = next;
+    // Charge only later starts. Each unordered pair belongs to one interval.
+    pairs += next - start[id]! - 1;
   }
-  return { axis, ordered, pairs };
+  return { order, start, stop, pairs };
 }
 
-// Choose the least crowded projection, including for flat sheets and
-// stacks that all have identical bounds on the other two axes.
-function sweep(faces: Triangle[]) {
-  let best = projection(faces, 0);
-  for (let axis = 1; axis < 3 && best.pairs; axis++) {
-    const candidate = projection(faces, axis);
-    if (candidate.pairs < best.pairs) best = candidate;
-  }
-  return best;
-}
+type Projection = ReturnType<typeof projection>;
 
-function overlaps(a: Triangle, b: Triangle, axis: number) {
-  const x = a.box[axis]!, y = b.box[axis]!;
-  return x.min <= y.max && y.min <= x.max;
+function overlaps({ start, stop }: Projection, a: number, b: number) {
+  return start[a]! < stop[b]! && start[b]! < stop[a]!;
 }
 
 /** Visit each overlapping pair of closed boxes once, without storing the pairs. */
 export function visitOverlaps(
   faces: Triangle[], visit: (a: Triangle, b: Triangle) => void, admit?: (pairs: number) => void,
 ) {
-  const { axis, ordered, pairs } = sweep(faces);
+  const axes: Projection[] = [];
+  for (let axis = 0; axis < 3; axis++) {
+    const projected = projection(faces, axis);
+    if (!projected.pairs) {
+      admit?.(0);
+      return;
+    }
+    axes.push(projected);
+  }
+  // Stable sort retains the original axis tie-break and face visit order.
+  axes.sort((a, b) => a.pairs - b.pairs);
+  const { order, stop, pairs } = axes[0]!;
+  const u = axes[1]!, v = axes[2]!;
   admit?.(pairs);
-  const u = (axis + 1) % 3, v = (axis + 2) % 3;
-  for (const [i, a] of ordered.entries()) {
-    for (let j = i + 1; j < ordered.length; j++) {
-      const b = ordered[j]!;
-      if (b.box[axis]!.min > a.box[axis]!.max) break;
-      if (overlaps(a, b, u) && overlaps(a, b, v)) visit(a, b);
+  for (let i = 0; i < order.length; i++) {
+    const a = order[i]!;
+    for (let j = i + 1; j < stop[a]!; j++) {
+      const b = order[j]!;
+      if (overlaps(u, a, b) && overlaps(v, a, b)) visit(faces[a]!, faces[b]!);
     }
   }
 }
