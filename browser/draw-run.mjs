@@ -6,7 +6,9 @@ const local = process.argv[2] === "--local";
 const directory = local ? process.argv[3] : "target/dense";
 const mode = process.argv[local ? 4 : 3];
 const framing = process.argv[local ? 5 : 4] ?? "detail";
+const symmetry = process.argv[local ? 6 : 5] ?? "none";
 assert.ok(framing === "detail" || framing === "whole");
+assert.ok(symmetry === "none" || (symmetry === "mirror-x" && framing === "whole"));
 const memory = name => readFileSync(`/sys/fs/cgroup/memory.${name}`, "utf8").trim();
 
 function checkTiming(run) {
@@ -48,10 +50,11 @@ try {
     await page.route(`${origin}/${name}.js`, route => route.fulfill({ path: `${directory}/${name}.js` }));
   }
   await page.goto(`${origin}/`);
-  const result = await page.evaluate(async ([kind, view]) =>
-    (await import("/draw-trial.js")).exercise(kind, view), [mode, framing]);
+  const result = await page.evaluate(async ([kind, view, mirror]) =>
+    (await import("/draw-trial.js")).exercise(kind, view, mirror), [mode, framing, symmetry]);
   console.log(JSON.stringify({ browser: browser.version(), isolated: !local, ...result }));
   assert.equal(result.mode, mode);
+  assert.equal(result.symmetry, symmetry);
   assert.equal(result.framing, framing);
   assert.equal(result.pixelsPerMm, framing === "whole" ? 12 : 160);
   assert.equal(result.faces, 100_000);
@@ -59,12 +62,16 @@ try {
   assert.ok(result.projectionControl.changed > 1);
   // The offset plane puts the two outermost dabs beyond the end vertices'
   // brush radius. Every other mode follows the crest exactly.
-  assert.equal(result.moved, mode === "flatten" ? 32 : 34);
+  assert.equal(result.moved - result.reflected, mode === "flatten" ? 32 : 34);
+  assert.equal(result.reflected, symmetry === "mirror-x" ? 25 : 0);
   assert.equal(result.runs.length, 3);
   const vertexBytes = 50_002 * (["inflate", "deflate", "smooth"].includes(mode) ? 28 : 16);
   for (const run of result.runs) {
     assert.ok(run.changed > 1);
-    assert.ok(run.finalDisplacementPx > 0);
+    assert.ok(run.directPx > 0);
+    if (symmetry === "mirror-x") assert.ok(run.reflectedPx > 0);
+    else assert.equal(run.reflectedPx, 0);
+    assert.equal(run.finalDisplacementPx, Math.max(run.directPx, run.reflectedPx));
     if (framing === "whole") assert.equal(run.drawnFaces, result.faces);
     else assert.ok(run.drawnFaces > 0 && run.drawnFaces < result.faces);
     assert.equal(run.uploadBytes, vertexBytes + 12 * run.drawnFaces);

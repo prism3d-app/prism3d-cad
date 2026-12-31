@@ -19,6 +19,7 @@ bun install --frozen-lockfile --ignore-scripts
 for brush in draw grab inflate deflate smooth flatten; do
   bun run test:draw "$brush"
   bun run test:draw "$brush" whole
+  bun run test:draw "$brush" whole mirror-x
 done
 ```
 
@@ -30,8 +31,10 @@ proof of its cause. Do not run another dense suite concurrently.
 
 Each command starts a separate browser and container. Omitting the brush
 selects Draw. The default `detail` framing zooms in on the edited crest.
-`whole` shows the entire miniature, with the same commands and mask.
-`bun run test:draw --local smooth whole`, for example, uses installed Chromium without a container
+`whole` shows the entire miniature. Add `mirror-x` only to `whole`
+to exercise the separate two-sided fixture described below.
+`bun run test:draw --local smooth whole mirror-x`, for example, uses
+installed Chromium without a container
 and labels its output `isolated: false`. It cannot establish peak memory
 or compliance with the limit. Both modes permit SwiftShader only for this
 offline test and report the WebGL renderer. Software rendering is not a
@@ -58,7 +61,7 @@ measurement on a physical graphics device.
 3. Draw two copies in one WebGL2 canvas using the same position, weight
    and index buffers. Only the left copy receives the temporary effect.
    The [fixed vertex shader](../browser/draw.vert.glsl) uses a 0.35 mm
-   radius, unit strength, linear falloff, no mirroring and no topology
+   radius, unit strength, linear falloff and no topology
    changes. Each frame uses the nearest of 24 centres on the **original**
    mesh. No displaced coordinates return from the viewport.
    Cancel once with displacement visible, remove the canvas and retry
@@ -70,12 +73,12 @@ measurement on a physical graphics device.
    disabled and no display filtering (`referenceFaces`). Compare its
    entire visible contour with the last frame of every trace. The
    independent profile also checks all three stored coordinates on the
-   selected meridian to 0.000001 mm and rejects remote changes. No
+   selected meridians to 0.000001 mm and rejects remote changes. No
    display data enters the checked jobs.
 
 ## What differs by brush
 
-Both framings use the same region. Test one command at a time so
+Both unmirrored framings use the same region. Test one command at a time so
 the checked result for one brush cannot stand in for any other.
 
 | Brush | Motion before mask and falloff |
@@ -87,11 +90,45 @@ the checked result for one brush cannot stand in for any other.
 | Smooth | Offset to the mean of the unique neighbouring source vertices |
 | Flatten | Project onto the nearest dab's plane, normal +X |
 
-Flatten uses one common plane at X = 9.85 mm. Even if float rounding
+Unmirrored Flatten uses one common plane at X = 9.85 mm. Even if float rounding
 changes which dab wins, the projection plane is unchanged. This is **not**
 evidence for changing planes or general near-tie handling. The fixed
 movements keep this meridian visible; if it folds, the test refuses
 instead of comparing the wrong side of the miniature.
+
+## Mirrored strokes
+
+The original loft is asymmetric. Reflecting the original dabs across
+X = 0 would miss the opposite surface by more than the brush radius.
+For `whole mirror-x` only, translate the loft by −0.81 mm along X
+**before** hashing and inspection. This centres the two crests near
+ring 145 without making their neighbourhoods identical. The stroke
+follows the placed +X crest; the Flatten planes are at X = ±9.04 mm.
+The mask is bound to the placed source, not to the unshifted digest.
+
+Select complete stars on the +X crest at rings 125–165, but only
+133–157 on −X. The half mask at ring 145 and full mask at 146 stay
+on +X. Selection and mask do not propagate by symmetry. Every checked
+result must move exactly 25 −X vertices (`reflected`) in addition to
+the original 34 +X vertices (32 for Flatten). Both edges must show
+nonzero final displacement (`directPx`, `reflectedPx`), and the entire
+final silhouette must match the unfiltered stored result exactly.
+
+Every generated centre must have X greater than twice the radius.
+The direct and reflected envelopes therefore cannot overlap, even
+between centres. For a −X vertex, look up the nearest dab at its
+reflected position. Reflect the X component of Draw, Grab and the
+Flatten normal. Inflate, Deflate and Smooth instead use that vertex's
+own normal or neighbour offset. The independent profile reflects dab
+centres and computes both ordered neighbourhoods separately. When
+the flatter −X crest recedes, its fixed neighbours can become the
+visible boundary. Check their projected outline as well.
+
+This trial refuses mirrored detail views and ambiguous paths. It does
+not qualify overlapping influences or near-ties across the mirror
+plane. The [checked stroke rules](sculpt.md) remain authoritative.
+
+## Resource accounting
 
 The source has 50,002 vertices and one draw slot per vertex. A gesture
 transfers 2,000,040 bytes of mesh and mask data and returns 200,008 bytes
@@ -171,8 +208,9 @@ pixels/mm. The surface fills every row from the left border. The `whole`
 view is centred at (0, 18) mm at 12 pixels/mm. The 36 mm miniature
 occupies 432 rows with 24 blank rows at each end. Its left and right
 outlines follow slots 50 and 0 on each 100-sided ring. Read both ends
-of every occupied span, reject holes, and require the unedited left
-outline and the entire second occurrence to stay fixed.
+of every occupied span, reject holes, and require the entire second
+occurrence to stay fixed. Without mirroring the left outline of the
+edited occurrence must also stay fixed.
 
 An [independent profile](../browser/draw-profile.ts)
 derives the six ordered neighbours of each crest vertex from the loft
@@ -198,7 +236,7 @@ with the measured frame and silhouette gaps before attributing a pause
 to rendering. If the outline is too small to judge, use the detail view;
 do not increase the brush strength or count cursor motion as deformation.
 
-Other views, selection changes, occlusion, protected plans, mirroring,
+Other views, selection changes, general occlusion, protected plans,
 multiple active viewports, stamps and topology changes are not qualified.
 Live application work still needs its own approved design, authorization
 and invalidation tests. Keep the [checked protected path](packed-protection.md)

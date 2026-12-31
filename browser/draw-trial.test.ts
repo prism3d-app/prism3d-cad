@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
+import { input } from "./dense-brush.ts";
 import { loft } from "./dense-fixtures.ts";
-import { brushes, crest, predictor } from "./draw-profile.ts";
+import { brushes, crest, predictor, profile, radiusMm, shiftX } from "./draw-profile.ts";
 import { displayIndices, height, width, type Camera } from "./draw-render.ts";
-import { contour, projectionControl, responses } from "./draw-trial.ts";
+import { command, contour, exercise, projectionControl, responses } from "./draw-trial.ts";
 
 const whole: Camera = { framing: "whole", focus: [0, 18] };
 
@@ -29,7 +30,7 @@ test("a full 36 mm loft has 24 blank rows on each end and needs every triangle",
   const points = new Float32Array(bytes.buffer, 8, 3 * 50_002);
   const indices = new Uint32Array(bytes.buffer, 8 + points.byteLength);
   expect(displayIndices(points, indices, new Float32Array(50_002), whole)).toEqual(indices);
-  const outline = predictor(points, brushes.draw, whole)([]);
+  const outline = predictor(points, { brush: brushes.draw, symmetry: "none" }, whole)([]);
   for (let row = 0; row < height; row++) {
     const left = outline[height + row]!, right = outline[row]!;
     if (row < 24 || row >= height - 24) expect([left, right]).toEqual([0, 0]);
@@ -37,8 +38,8 @@ test("a full 36 mm loft has 24 blank rows on each end and needs every triangle",
   }
   const tip = 3 * crest(145);
   const detail: Camera = { framing: "detail", focus: [points[tip]!, points[tip + 2]!] };
-  const small = projectionControl(points, whole, "grab");
-  const large = projectionControl(points, detail, "grab");
+  const small = projectionControl(points, whole, { brush: brushes.grab, symmetry: "none" });
+  const large = projectionControl(points, detail, { brush: brushes.grab, symmetry: "none" });
   expect(small.changed).toBeLessThan(large.changed);
   expect(small.longestGapMs).toBeGreaterThan(large.longestGapMs);
 });
@@ -51,4 +52,47 @@ test("unchanged rasters do not end a gap in visible feedback", () => {
   expect(responses(frames, [200, 900], [4, 8])).toMatchObject({
     changed: 2, firstMs: 200, longestGapMs: 700, longestFrameGapMs: 20, maxAgeMs: 8,
   });
+});
+
+test("mirror placement reaches both crests without copying the selection or mask", async () => {
+  const original = await input();
+  const placed = await input(500, shiftX("mirror-x"));
+  expect(placed.source.sha256).not.toBe(original.source.sha256);
+  expect(placed.mask.sourceSha256).toBe(placed.source.sha256);
+  expect(placed.mask.sha256).toBe(original.mask.sha256);
+  const tool = { brush: brushes.grab, symmetry: "mirror-x" } as const;
+  const { faces, stroke } = command(placed, tool);
+  expect(stroke.symmetry).toBe("mirror-x");
+  const points = new Float32Array(placed.source.bytes.buffer, 8, 3 * 50_002);
+  const indices = new Uint32Array(points.buffer, 8 + points.byteLength);
+  const selected = new Set(faces);
+  const complete = (id: number) => indices.every((v, i) => v !== id || selected.has(Math.floor(i / 3)));
+  expect(complete(crest(132))).toBe(true);
+  expect(complete(crest(132, 1))).toBe(false);
+  expect(complete(crest(133, 1))).toBe(true);
+  const path = [...stroke.centresMm];
+  const [direct, reflected] = profile(points, tool);
+  const movement = (sample: typeof direct, ring: number) => {
+    const { id, position } = sample![ring - 123]!(path);
+    return position.map((x, i) => x - points[id * 3 + i]!);
+  };
+  expect(movement(reflected, 132)).toEqual([0, 0, 0]);
+  expect(movement(direct, 146)).toEqual([0, 0, 0]);
+  expect(movement(reflected, 146)[0]).toBeLessThan(-0.03);
+  expect(movement(reflected, 146)[2]).toBeGreaterThan(0);
+  expect(movement(direct, 145)[0]).toBeCloseTo(-movement(reflected, 145)[0]! / 2, 5);
+});
+
+test("mirror trial rejects a hidden side or ambiguous path, then accepts a separated retry", async () => {
+  await expect(exercise("draw", "detail", "mirror-x")).rejects.toThrow("Unsupported mirror view");
+  const job = await input(500, shiftX("mirror-x"));
+  const tool = { brush: brushes.draw, symmetry: "mirror-x" } as const;
+  const points = new Float32Array(job.source.bytes.buffer, 8, 3 * 50_002);
+  const i = 3 * crest(132), original = points[i]!;
+  for (const x of [0, -original, radiusMm, 1.99 * radiusMm]) {
+    points[i] = x;
+    expect(() => command(job, tool)).toThrow("Ambiguous mirror path");
+  }
+  points[i] = original;
+  expect(command(job, tool).stroke.centresMm.every(([x]) => x > 2 * radiusMm)).toBe(true);
 });

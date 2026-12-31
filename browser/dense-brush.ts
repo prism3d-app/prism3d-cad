@@ -38,8 +38,12 @@ function requests(bytes: Uint8Array<ArrayBuffer>): StrokeRequest[] {
   });
 }
 
-export async function input(rings = 500): Promise<SculptJob> {
+export async function input(rings = 500, shiftX = 0): Promise<SculptJob> {
   const { bytes } = loft(true, undefined, rings);
+  if (shiftX) {
+    const points = new Float32Array(bytes.buffer, 8, 3 * (2 + 100 * rings));
+    for (let i = 0; i < points.length; i += 3) points[i]! += shiftX;
+  }
   const sha256 = await digest(bytes);
   const weights = new Float32Array(2 + 100 * rings);
   weights[tip] = 0.5;

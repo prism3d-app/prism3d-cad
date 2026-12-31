@@ -26,7 +26,7 @@ function drawSelection(job: SculptJob) {
   const request = job.alternatives[0];
   if (job.alternatives.length !== 1 || !request || !("stroke" in request)
     || request.stroke.brush.kind === "stamp" || request.stroke.detail !== null) throw Error("Invalid display job");
-  return { faces: request.faces, mode: request.stroke.brush.kind };
+  return { faces: request.faces, mode: request.stroke.brush.kind, symmetry: request.stroke.symmetry };
 }
 
 self.onmessage = async ({ data }: MessageEvent<SculptJob>) => {
@@ -42,7 +42,9 @@ self.onmessage = async ({ data }: MessageEvent<SculptJob>) => {
     const { weights, vectors } = basis(data, admitted.work.vertices, admitted.work.faces, selection.faces, selection.mode);
     const workerMs = performance.now() - start;
     const transfer = vectors ? [weights.buffer, vectors.buffer] : [weights.buffer];
-    self.postMessage({ invocation: data.invocation, mode: selection.mode, weights, vectors, workerMs }, { transfer });
+    self.postMessage({
+      invocation: data.invocation, mode: selection.mode, symmetry: selection.symmetry, weights, vectors, workerMs,
+    }, { transfer });
   } catch {
     self.postMessage({ refused: true });
   }
