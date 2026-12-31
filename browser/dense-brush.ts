@@ -71,11 +71,16 @@ async function invoke(job: SculptJob, interrupt = false) {
 
 // JSON member order is not part of the SDK contract. Arrays (including
 // dab order, face IDs and ordinal order) must match exactly.
-function canonical(value: unknown) {
-  return JSON.stringify(value, (_, item) => {
-    if (!item || typeof item !== "object" || Array.isArray(item)) return item;
-    return Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]]));
-  });
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  return sameMembers(a as Record<string, unknown>, b as Record<string, unknown>);
+}
+
+function sameMembers(a: Record<string, unknown>, b: Record<string, unknown>) {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && same(a[key], b[key]));
 }
 
 async function checked(job: SculptJob) {
@@ -87,8 +92,8 @@ async function checked(job: SculptJob) {
   const expected = {
     ...identity, sourceSha256: source.sha256, maskSha256: mask.sha256, maskFormat: mask.format, maxMoveMm: limits.maxMoveMm,
   };
-  if (canonical(binding) !== canonical(expected)) throw new Error("Stale reply");
-  if (canonical(patches.map(p => p.request)) !== canonical(alternatives)) throw new Error("Wrong operation");
+  if (!same(binding, expected)) throw new Error("Stale reply");
+  if (!same(patches.map(p => p.request), alternatives)) throw new Error("Wrong operation");
   return { patches, candidate: result.candidate, evidence: { elapsedMs, copyMs, inspectionMs, replyBytes, work } };
 }
 
@@ -96,7 +101,7 @@ type Checked = Awaited<ReturnType<typeof checked>>;
 
 async function compare(job: SculptJob, patches: Checked["patches"], cold: Checked) {
   const candidate = cold.candidate;
-  if (!candidate || canonical(patches[0]) !== canonical(cold.patches[0])) throw new Error("Cold disagreement");
+  if (!candidate || !same(patches[0], cold.patches[0])) throw new Error("Cold disagreement");
   const expected = job.source.bytes.slice();
   const view = new DataView(expected.buffer);
   for (const { point, vertex } of patches[0]!.positions) {

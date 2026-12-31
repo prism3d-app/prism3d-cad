@@ -150,6 +150,12 @@ test("reject mismatched masks, stale views, malformed input and ambiguous source
   expect(admitPackedSculpt({ ...input, alternatives: [] }, limits).ok).toBe(false);
   const wrong = { ...input, version: "sculpt.v2" } as unknown as SculptJob;
   expect(admitPackedSculpt(wrong, limits).ok).toBe(false);
+  const unplaced = { ...input, source: { ...input.source, transform: [] } };
+  expect(admitPackedSculpt(unplaced, limits)).toEqual({ ok: false, reason: "invalid-job" });
+  const injected = { ...input, alternatives: [{ ...input.alternatives[0]!, patch: {} }] };
+  expect(admitPackedSculpt(injected, limits)).toEqual({ ok: false, reason: "invalid-job" });
+  const noMask = { ...input, mask: null } as unknown as SculptJob;
+  expect(admitPackedSculpt(noMask, limits)).toEqual({ ok: false, reason: "mask" });
   for (const faces of [[], [0, 0], [-1], [8], [1, 0], [0.5]]) {
     input.alternatives[0]!.faces = faces;
     expect(admitPackedSculpt(input, limits)).toEqual({ ok: false, reason: "selection" });

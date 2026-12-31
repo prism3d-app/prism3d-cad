@@ -4,7 +4,7 @@ import {
 import { intersects } from "../analysis/distance.ts";
 import { visitOverlaps } from "../analysis/overlap.ts";
 import { boxTargets, index } from "../analysis/spatial.ts";
-import { displaceAll, move } from "./displace.ts";
+import { displaceAll, move, vertexStars } from "./displace.ts";
 import type { Charge, Prepared, StrokeRequest } from "./job.ts";
 import { checkedStroke, SculptError } from "./stroke.ts";
 
@@ -33,16 +33,8 @@ function patch(source: Surface, request: StrokeRequest, positions: Position[], a
   return { request, before: counts, after: counts, positions, affectedFaces, correspondence: "identity" as const };
 }
 
-function stars(faces: Triangle[]) {
-  const incidence: Triangle[][] = [];
-  for (const face of faces) {
-    for (const id of face.ids) (incidence[id] ??= []).push(face);
-  }
-  return incidence;
-}
-
 function neighborhood(source: Surface) {
-  const incident = stars(source.faces);
+  const incident = vertexStars(source.faces);
   const tree = index(source.faces);
   const volume6 = source.faces.reduce((sum, face) => sum + dot(face.corners[0]!, face.normal), 0n);
   return { ...source, incident, tree, volume6 };

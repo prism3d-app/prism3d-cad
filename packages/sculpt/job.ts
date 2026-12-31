@@ -55,8 +55,8 @@ export function refuse(error: unknown): SculptRefusal {
 function binding(job: SculptJob, maxMoveMm: number) {
   const { version, space, units, invocation, body, generation, mode } = job;
   if (version !== "sculpt.v1" || space !== design.space || units !== design.units) throw new TypeError();
-  if (![invocation, body].every(identifier) || !Number.isSafeInteger(generation) || generation < 0 ||
-    (mode !== "preview" && mode !== "rebuild")) throw new TypeError();
+  if (![invocation, body].every(identifier) || !Number.isSafeInteger(generation) || generation < 0) throw new TypeError();
+  if (!["preview", "rebuild"].includes(mode)) throw new TypeError();
   return { version, space, units, invocation, body, generation, mode, maxMoveMm, maskFormat: job.mask.format,
     sourceSha256: job.source.sha256, maskSha256: job.mask.sha256 };
 }
@@ -68,7 +68,12 @@ function checkMask(mask: SculptJob["mask"], size: number) {
 }
 
 function inputs(job: SculptJob) {
+  if (!fields(job, ["version", "space", "units", "invocation", "body", "generation", "mode", "source", "mask", "alternatives"])) {
+    throw new TypeError();
+  }
   const { source, mask } = job;
+  if (!fields(source, ["bytes", "errorMm", "sha256"])) throw new TypeError();
+  if (!fields(mask, ["bytes", "format", "sha256", "sourceSha256"])) throw new SculptError("mask");
   const admission = admitInspection(source.bytes, source.bytes.byteLength, inspectionLimits);
   if (!admission.ok || source.errorMm !== 0) throw new SculptError("surface");
   checkMask(mask, 4 * admission.vertices);
@@ -118,6 +123,7 @@ function selection(faces: readonly number[], work: Work, charge: Charge) {
 }
 
 function prepareRequest(request: StrokeRequest, work: Work, charge: Charge, seen: Set<number>) {
+  if (!fields(request, ["ordinal", "faces", "stroke"])) throw new TypeError();
   const { ordinal, faces } = request;
   if (!Number.isSafeInteger(ordinal) || ordinal < 0 || seen.has(ordinal)) throw new TypeError();
   seen.add(ordinal);

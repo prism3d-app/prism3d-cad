@@ -1,5 +1,4 @@
 import { triangles, type Mesh, type Point, type Triangle } from "../analysis/geometry.ts";
-import { incidence } from "../analysis/inspect.ts";
 import { add, closest, dot, mirror, scale, SculptError, unit, type Brush, type Stroke } from "./stroke.ts";
 
 function vertexNormal(star: Triangle[]): Point {
@@ -60,6 +59,14 @@ export function move(local: Local, stroke: Stroke, mask: number) {
   return add(p, scale(delta, weight));
 }
 
+export function vertexStars(faces: Triangle[]) {
+  const stars: Triangle[][] = [];
+  for (const face of faces) {
+    for (const id of face.ids) (stars[id] ??= []).push(face);
+  }
+  return stars;
+}
+
 export function displace(mesh: Mesh, active: Set<number>, weights: readonly number[], stroke: Stroke) {
   return displaceAll(mesh, triangles(mesh), active, weights, stroke);
 }
@@ -67,11 +74,11 @@ export function displace(mesh: Mesh, active: Set<number>, weights: readonly numb
 export function displaceAll(
   mesh: Mesh, faces: Triangle[], active: Set<number>, weights: readonly number[], stroke: Stroke,
 ) {
-  const { vertices } = incidence(faces);
+  const stars = vertexStars(faces);
   return mesh.points.map((point, id) => {
-    const incident = vertices.get(id)!;
+    const star = stars[id]!;
     // A shared boundary vertex would move an unselected triangle.
-    if (weights[id] === 1 || !incident.every(i => active.has(i))) return point;
-    return move({ mesh, id, star: incident.map(i => faces[i]!) }, stroke, weights[id]!);
+    if (weights[id] === 1 || !star.every(f => active.has(f.face))) return point;
+    return move({ mesh, id, star }, stroke, weights[id]!);
   });
 }
