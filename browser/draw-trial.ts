@@ -264,22 +264,29 @@ async function reference(job: SculptJob, focus: [number, number], mode: Mode) {
   }
 }
 
-export async function exercise(mode: Mode) {
+function fixture(source: SculptJob, mode: Mode) {
   if (!Object.hasOwn(brushes, mode)) throw Error("Unknown brush");
+  const job = { ...source, invocation: `${mode}/display`, alternatives: [command(source, mode)] };
+  if (!eligible(job, mode, []) || eligible(job, mode, null) || eligible(job, mode, ["protected"])) {
+    throw Error("Unexpected protection admission");
+  }
+  const wrong = mode === "draw" ? "grab" : "draw";
+  if (eligible(source, mode, []) || eligible(job, wrong, [])) throw Error("Unexpected brush admission");
+  return job;
+}
+
+export async function exercise(mode: Mode) {
   const source = await input();
   const undo = retained(source);
-  const job = { ...source, invocation: "draw-display", alternatives: [command(source, mode)] };
-  if (!eligible(job, mode, []) || eligible(job, mode, null) || eligible(job, mode, ["protected"]) || eligible(source, mode, [])) {
-    throw Error("Unexpected Draw admission");
-  }
+  const job = fixture(source, mode);
   const points = view(source.source.bytes);
   const focus: [number, number] = [points[3 * crest(145)]!, points[3 * crest(145) + 2]!];
   const inspectionMs = await inspectRevision(job);
-  const cancelled = await display({ ...job, invocation: "draw-cancel" }, focus, mode, true);
+  const cancelled = await display({ ...job, invocation: `${mode}/cancel` }, focus, mode, true);
   if (cancelled !== null) throw Error("Failed cancellation");
   const trials = [];
   for (let i = 0; i < 3; i++) {
-    const visual = await display({ ...job, invocation: `draw-display/${i}` }, focus, mode);
+    const visual = await display({ ...job, invocation: `${mode}/display/${i}` }, focus, mode);
     if (!visual) throw Error("Missing Draw trial");
     trials.push(visual);
   }

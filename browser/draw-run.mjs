@@ -32,7 +32,7 @@ try {
   assert.equal(result.mode, mode);
   assert.equal(result.faces, 100_000);
   assert.ok(result.moved > 0);
-  if (mode === "draw") assert.equal(result.moved, 34);
+  if (mode !== "flatten") assert.equal(result.moved, 34);
   assert.equal(result.runs.length, 3);
   for (const run of result.runs) {
     assert.ok(run.changed > 1);
