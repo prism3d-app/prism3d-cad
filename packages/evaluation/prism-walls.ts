@@ -4,9 +4,8 @@ import type { PrismPick } from "./prism-selection";
 import type { Point, Profile } from "./profile-wire";
 import type { SolidKernel } from "./solid";
 
-interface WallKernel extends SectionReader {
+interface DraftKernel extends SectionReader {
   draft(shape: number, faces: number[], radians: number, direction: Point, plane: { normal: Point; origin: Point }): number;
-  shell(shape: number, faces: number[], thickness: number, tolerance: number, join: number): number;
 }
 
 function canRead(k: SolidKernel): k is SolidKernel & SectionReader {
@@ -14,7 +13,7 @@ function canRead(k: SolidKernel): k is SolidKernel & SectionReader {
     && "vertexPosition" in k && typeof k.vertexPosition === "function";
 }
 
-function canDraft(k: SolidKernel): k is SolidKernel & WallKernel {
+function canDraft(k: SolidKernel): k is SolidKernel & DraftKernel {
   return canRead(k) && "draft" in k && typeof k.draft === "function";
 }
 
@@ -30,7 +29,7 @@ export function shellPrism(k: SolidKernel, stock: number, cap: number, pick: Cap
   if (!canRead(k)) return "unsupported";
   const expected = shellSections(pick.profile, pick.depth, pick.cap === "start", thickness);
   if (!expected) return invalid(pick);
-  const result = (k as SolidKernel & WallKernel).shell(stock, [cap], thickness, 1e-6, 2);
+  const result = k.shell(stock, [cap], thickness, 1e-6, 2);
   return matchesSections(k, result, expected) ? result : "failed";
 }
 

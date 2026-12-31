@@ -20,7 +20,7 @@ export interface PrismSelection extends PrismReceipt {
 }
 
 export function isFinish(operation: string) {
-  return operation === "solid.fillet-profile" || operation === "solid.chamfer-profile";
+  return ["solid.fillet-profile", "solid.chamfer-profile", "solid.draft-profile"].includes(operation);
 }
 
 export function selectionAdmission({ inputs, outputs }: Recipe) {
