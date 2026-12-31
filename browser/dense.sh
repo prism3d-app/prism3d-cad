@@ -11,6 +11,7 @@ trial() {
         --memory=1g --memory-swap=1g --shm-size=256m \
         --mount "type=bind,src=$PWD/node_modules,dst=/suite/node_modules,readonly" \
         --mount "type=bind,src=$PWD/browser/dense-run.mjs,dst=/suite/dense-run.mjs,readonly" \
+        --mount "type=bind,src=$PWD/browser/dense-summary.mjs,dst=/suite/dense-summary.mjs,readonly" \
         --mount "type=bind,src=$work,dst=/suite/target/dense,readonly" \
         -w /suite "$image" node dense-run.mjs "$1"
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
+import { times } from "./dense-summary.mjs";
 
 const memory = name => Number(readFileSync(`/sys/fs/cgroup/memory.${name}`, "utf8"));
 assert.equal(memory("max"), 1024 ** 3);
@@ -9,12 +10,6 @@ assert.equal(`${process.platform}-${process.arch}`, "linux-arm64");
 const browser = await chromium.launch();
 const fixture = process.argv[2];
 const organic = fixture === "organic";
-
-function times(runs, key) {
-  const values = runs.map(run => run[key]).sort((a, b) => a - b);
-  const percentile = p => values[Math.ceil(values.length * p) - 1];
-  return { median: percentile(0.5), p95: percentile(0.95) };
-}
 
 async function closed(page) {
   const report = await page.evaluate(async organic => (await import("/dense.js")).exercise(organic, 5), organic);
@@ -134,6 +129,13 @@ async function coldBrush(page) {
   return cold;
 }
 
+function checkBrushBatch([, grab, inflate, deflate, smooth, flatten, raised, recessed]) {
+  assert.ok(Math.abs(grab[1] - 0.005) < 1e-6);
+  assert.ok(inflate[0] > 0 && deflate[0] < 0 && smooth[0] < 0 && flatten[0] > 0);
+  assert.ok(raised[0] > 0 && recessed[0] < 0);
+  for (const delta of [inflate, deflate, raised, recessed]) assert.ok(Math.abs(Math.hypot(...delta) - 0.005) < 1e-6);
+}
+
 async function brushes(page) {
   const single = fixture === "draw";
   const report = await page.evaluate(async one => (await import("/dense-brush.js")).brushes(one), single);
@@ -144,13 +146,9 @@ async function brushes(page) {
   assert.ok(report.evidence.sourceMs > 0 && report.evidence.indexMs > 0);
   assert.equal(report.evidence.recheckMs, 0);
   checkCold(report.cold, report.sha256);
-  const [draw, grab, inflate, deflate, smooth, flatten, raised, recessed] = report.changes;
+  const [draw] = report.changes;
   assert.ok(Math.abs(draw[2] - 0.01) < 1e-6 && Math.abs(report.mirroredZ - 0.02) < 1e-6);
-  if (single) return report;
-  assert.ok(Math.abs(grab[1] - 0.005) < 1e-6);
-  assert.ok(inflate[0] > 0 && deflate[0] < 0 && smooth[0] < 0 && flatten[0] > 0);
-  assert.ok(raised[0] > 0 && recessed[0] < 0);
-  for (const delta of [inflate, deflate, raised, recessed]) assert.ok(Math.abs(Math.hypot(...delta) - 0.005) < 1e-6);
+  if (!single) checkBrushBatch(report.changes);
   return report;
 }
 
