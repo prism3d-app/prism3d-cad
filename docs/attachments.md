@@ -52,6 +52,9 @@ are returned. Give the two results stable IDs in the caller's recipe.
   a complementary socket. Width and height follow the next two design
   coordinates cyclically (Y and Z for a cut along X). Keep the two
   meshes in place; do not apply the assembly pose again.
+- For stored float32 parts, use [a checked split against a build envelope](split.md).
+  It binds both output identities to the resolved cut and measures the entire
+  part, including the key, before returning either mesh.
 
 Both pin and key results measure the minimum separation of the new side
 and end triangles, not the intentionally coincident seating faces. Magnet

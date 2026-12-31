@@ -108,6 +108,16 @@ export function triangles(mesh: Mesh, faceLimit = maxFaces) {
   return faces;
 }
 
+/** Encode bounded, already placed geometry. Recheck the stored float32 mesh before adoption. */
+export function encodeMesh(points: readonly Point[], indices: readonly number[]): Uint8Array<ArrayBuffer> {
+  const view = new DataView(new ArrayBuffer(8 + 12 * points.length + 4 * indices.length));
+  view.setUint32(0, points.length, true);
+  view.setUint32(4, indices.length / 3, true);
+  points.flat().forEach((v, i) => view.setFloat32(8 + 4 * i, v, true));
+  indices.forEach((v, i) => view.setUint32(8 + 12 * points.length + 4 * i, v, true));
+  return new Uint8Array(view.buffer);
+}
+
 /** Decode a design-space mesh.xyz32.tri32.v1, not an unplaced source. */
 export function decodeMesh(bytes: Uint8Array, errorMm: number): Mesh {
   const mesh = { ...design, errorMm, ...readMesh(bytes, maxMeshBytes) };

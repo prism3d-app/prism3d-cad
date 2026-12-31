@@ -1,6 +1,6 @@
 import { clearance } from "../analysis/distance.ts";
-import { roundingMm, type Mesh, type Point } from "../analysis/geometry.ts";
-import { circle, makeFeature, positive, socketRadius } from "./feature.ts";
+import { roundingMm, type Mesh } from "../analysis/geometry.ts";
+import { circle, constructKey, makeFeature, opposite, positive, socketRadius } from "./feature.ts";
 import type { Axis } from "./seat.ts";
 
 export type { Axis } from "./seat.ts";
@@ -23,10 +23,6 @@ export interface Attachment extends Limits {
 export interface Key extends Limits {
   readonly widthMm: number;
   readonly heightMm: number;
-}
-
-function opposite({ name, origin, direction: [x, y, z] }: Axis): Axis {
-  return { name, origin, direction: [-x, -y, -z] };
 }
 
 type Feature = ReturnType<typeof makeFeature>;
@@ -59,18 +55,10 @@ export function attach(first: Mesh, second: Mesh, options: Attachment) {
   return pair(axis.name, a, b, gap, clearanceMm);
 }
 
-function rectangle(width: number, height: number, gap: number): Point[] {
-  const x = width / 2 + gap, y = height / 2 + gap;
-  return [[-x, -y, 0], [x, -y, 0], [x, y, 0], [-x, y, 0]];
-}
-
 /** Split at the transverse seat plane and add one rectangular male/female key. */
 export function splitKeyed(mesh: Mesh, options: Key) {
-  const { axis, widthMm, heightMm, depthMm, clearanceMm, minWallMm, maxFaces } = options;
-  positive(widthMm, heightMm, depthMm, clearanceMm, minWallMm);
-  const reserve = clearanceMm + 4 * roundingMm;
-  const key = rectangle(widthMm, heightMm, 0), socket = rectangle(widthMm, heightMm, reserve);
-  const a = makeFeature(mesh, axis, true, key, depthMm, minWallMm, maxFaces);
-  const b = makeFeature(mesh, opposite(axis), true, socket, -depthMm - reserve, minWallMm, maxFaces);
-  return pair(axis.name, a, b, fit(a, b), clearanceMm);
+  const { a, b } = constructKey(mesh, options);
+  return pair(options.axis.name, a, b, fit(a, b), options.clearanceMm);
 }
+
+export { splitForEnvelope, type SplitPlan, type SplitSource, type SplitResult } from "./split.ts";
