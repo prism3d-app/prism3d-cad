@@ -141,6 +141,22 @@ test("aggregate counts and both digest claims are checked before admission, no p
     .toEqual(limit("reportBytes"));
 });
 
+test("nonzero offsets, shared buffers and probe-list ceilings use the same worker admission", async () => {
+  const subarray = new Uint8Array(floor.bytes.length + 12).fill(0xff).subarray(7, -5);
+  subarray.set(floor.bytes);
+  const other = { ...floor, bytes: subarray };
+  const result = await accepted(floor, { kind: "clearance", other });
+  expect(result.report).toMatchObject({ faceA: 0, faceB: 0, distanceMm: 0 });
+  const shared = new Uint8Array(new SharedArrayBuffer(subarray.length));
+  shared.set(subarray);
+  expect(await queryPackedMesh(floor, { kind: "clearance", other: { ...other, bytes: shared } }, queryLimits))
+    .toEqual({ ok: false, reason: "invalid-mesh" });
+  const faces = Array<number>(queryLimits.probes).fill(0);
+  const probes = await accepted(floor, { kind: "probe", faces });
+  expect(probes.work.probes).toBe(queryLimits.probes);
+  expect(await queryPackedMesh(floor, { kind: "probe", faces: [...faces, 0] }, queryLimits)).toEqual(limit("probes"));
+});
+
 test("reject bad arguments, malformed geometry and hostile overlap, then retry", async () => {
   for (const query of [
     { kind: "nearest", point: [NaN, 0, 0] }, { kind: "unknown" },
@@ -169,6 +185,10 @@ test("mutation, view replacement and detachment during either digest cannot chan
   const pending = queryPackedMesh(floor, query, queryLimits);
   other.bytes = other.bytes.slice();
   expect(await pending).toEqual(stale);
+  const revised = queryPackedMesh(floor, query, queryLimits);
+  other.errorMm = 0.25;
+  expect(await revised).toEqual(stale);
+  other.errorMm = 0;
   const changed = queryPackedMesh(floor, query, queryLimits);
   other.bytes[12] = 3;
   expect(await changed).toEqual(stale);
