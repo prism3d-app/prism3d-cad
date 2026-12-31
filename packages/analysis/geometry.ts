@@ -69,7 +69,7 @@ function triangle(points: Vector[], ids: number[], face: number) {
 export type Triangle = ReturnType<typeof triangle>;
 export type Edge = Triangle["edges"][number];
 
-export function boxDistanceSquared(a: Triangle, b: Triangle) {
+export function boxDistanceSquared(a: Pick<Triangle, "box">, b: Pick<Triangle, "box">) {
   let sum = 0n;
   for (let i = 0; i < 3; i++) {
     const x = a.box[i]!, y = b.box[i]!;

@@ -47,6 +47,52 @@ async function strip(page) {
   return report;
 }
 
+function checkQueries(runs, shift) {
+  const [delta, gap, nearest, probes] = runs.map(run => run.result.report);
+  for (const direction of [delta.forward, delta.reverse]) {
+    assert.ok(direction.lowerMm <= shift && shift <= direction.upperMm);
+    assert.ok(direction.upperMm - direction.lowerMm <= 2.01e-8);
+  }
+  assert.equal(gap.distanceMm, shift);
+  assert.deepEqual([gap.faceA, gap.faceB], [0, 0]);
+  assert.equal(nearest.distanceMm, 1);
+  assert.equal(nearest.face, 0);
+  assert.equal(probes.samples.length, 8);
+  assert.equal(probes.samples[0].thickness.mm, 24);
+  assert.ok(Math.abs(probes.samples[1].thickness.mm - 16 * Math.cos(Math.PI / 50)) < 1e-5);
+  for (const { result, replyBytes } of runs) {
+    assert.ok(replyBytes <= result.work.reportBytes);
+    assert.ok(result.work.candidates < 1_000_000);
+  }
+}
+
+async function queries(page) {
+  const { runs, ...report } = await page.evaluate(async separated => (await import("/dense.js")).queries(separated),
+    fixture === "separated");
+  assert.deepEqual(report.refusal, { ok: false, reason: "limit", limit: "candidates" });
+  const results = runs.map(samples => {
+    assert.equal(samples.length, 5);
+    for (const sample of samples) assert.deepEqual(sample.result, samples[0].result);
+    return {
+      ...samples[0], elapsedMs: times(samples, "elapsedMs"), copyMs: times(samples, "copyMs"),
+      inspectionMs: times(samples, "inspectionMs"),
+    };
+  });
+  checkQueries(results, report.shift);
+  return { ...report, results };
+}
+
+function runFixture(page) {
+  switch (fixture) {
+    case "mechanical":
+    case "organic": return closed(page);
+    case "strip": return strip(page);
+    case "separated":
+    case "coincident": return queries(page);
+    default: throw new Error("Unknown dense fixture");
+  }
+}
+
 try {
   assert.equal(browser.version(), "161.0.8219.4");
   const page = await browser.newPage({ offline: true });
@@ -57,7 +103,7 @@ try {
   }
   await page.goto(`${origin}/`);
   const baselineBytes = memory("current");
-  const report = fixture === "strip" ? await strip(page) : await closed(page);
+  const report = await runFixture(page);
   const peakBytes = memory("peak");
   assert.ok(peakBytes > 0 && peakBytes < 1024 ** 3);
   console.log(JSON.stringify({ fixture, browser: browser.version(), baselineBytes, peakBytes, ...report }));

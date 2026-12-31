@@ -105,6 +105,10 @@ in a disposable worker. `bun run test:dense` measures the isolated Linux
 ARM64 Chromium workloads. This does not raise the default 1,024-face
 limit or enable dense editing, slicing or manufacturing.
 
+For nearest points, clearance, two-way deviation bounds or selected
+wall probes, use [indexed packed queries](docs/packed-queries.md). The
+query budget covers both inputs together, not each one separately.
+
 Use `@prism3d/cad/comparison` to [compare an isolated candidate](docs/comparison.md)
 with an adopted mesh operation. Only the caller can change the design.
 

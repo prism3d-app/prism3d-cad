@@ -91,9 +91,10 @@ quadratically many tests and diagnostics. Clearance and deviation have
 separate costs. Keep these synchronous routines in an isolated worker;
 the sweep does not change the face limit or provide cancellation.
 
-Only [packed inspection in a disposable worker](dense-inspection.md)
-offers a separate, opt-in budget for larger surfaces. A successful report
-does not admit that input to other operations.
+For larger surfaces use [packed inspection](dense-inspection.md) or
+[indexed packed queries](packed-queries.md) in a disposable worker.
+Each has its own opt-in limits. A successful report does not admit that
+input to other operations.
 
 Binary coordinates scale exactly to integers. Incidence, projection,
 intersection, nearest comparisons and signed volume sums use `bigint`

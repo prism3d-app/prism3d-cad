@@ -1,4 +1,7 @@
-import { admitInspection, decodeMesh, inspectionLimits, inspectMesh, type PackedInspection } from "@prism3d/cad/analysis";
+import {
+  admitInspection, admitPackedQuery, decodeMesh, inspectionLimits, inspectMesh, queryLimits,
+  type MeshQuery, type PackedInspection, type PackedQueryResult, type PackedSurface, type QueryLimits,
+} from "@prism3d/cad/analysis";
 import { loft, openStrip, overlap } from "./dense-fixtures.ts";
 
 async function digest(bytes: Uint8Array<ArrayBuffer>) {
@@ -6,22 +9,17 @@ async function digest(bytes: Uint8Array<ArrayBuffer>) {
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-interface Reply {
-  result: PackedInspection;
+interface Reply<T> {
+  result: T;
   inspectionMs: number;
   replyBytes: number;
 }
 
-async function invoke(source: Uint8Array<ArrayBuffer>, expected: string, interrupt: boolean) {
-  const admission = admitInspection(source.subarray(0, 8), source.length, inspectionLimits);
-  if (!admission.ok) throw new Error(`Unexpected preflight refusal: ${admission.reason}`);
-  const start = performance.now();
-  const bytes = source.slice();
-  const copyMs = performance.now() - start;
+async function dispatch<T>(job: unknown, buffers: ArrayBuffer[], interrupt: boolean) {
   const worker = new Worker("/dense-worker.js", { type: "module" });
   let timer: number | undefined, cancel: number | undefined;
   try {
-    const response = await new Promise<Reply | "cancelled">((resolve, reject) => {
+    return await new Promise<Reply<T> | "cancelled">((resolve, reject) => {
       timer = window.setTimeout(() => reject(new Error("Inspection timed out")), 30_000);
       worker.onerror = event => reject(new Error(event.message));
       worker.onmessage = ({ data }) => {
@@ -32,14 +30,24 @@ async function invoke(source: Uint8Array<ArrayBuffer>, expected: string, interru
         const { reply, inspectionMs } = data;
         resolve({ result: JSON.parse(new TextDecoder().decode(reply)), inspectionMs, replyBytes: reply.length });
       };
-      worker.postMessage({ bytes, digest: expected, limits: inspectionLimits }, [bytes.buffer]);
+      worker.postMessage(job, buffers);
     });
-    return { response, copyMs, elapsedMs: performance.now() - start };
   } finally {
     window.clearTimeout(timer);
     window.clearTimeout(cancel);
     worker.terminate();
   }
+}
+
+async function invoke(source: Uint8Array<ArrayBuffer>, expected: string, interrupt: boolean) {
+  const admission = admitInspection(source.subarray(0, 8), source.length, inspectionLimits);
+  if (!admission.ok) throw new Error(`Unexpected preflight refusal: ${admission.reason}`);
+  const start = performance.now();
+  const bytes = source.slice();
+  const copyMs = performance.now() - start;
+  const job = { bytes, digest: expected, limits: inspectionLimits };
+  const response = await dispatch<PackedInspection>(job, [bytes.buffer], interrupt);
+  return { response, copyMs, elapsedMs: performance.now() - start };
 }
 
 function capacity(faces: number, points = faces / 2 + 2) {
@@ -109,4 +117,66 @@ export async function vertexBoundary() {
   const { response, elapsedMs, copyMs } = await invoke(bytes, expected, false);
   if (response === "cancelled" || await digest(bytes) !== expected) throw new Error("Changed strip");
   return { admitted, elapsedMs, copyMs, ...response, oneAbove: capacity(99_990, 60_001) };
+}
+
+async function queryJob(source: PackedSurface, query: MeshQuery, interrupt = false, limits: QueryLimits = queryLimits) {
+  const admission = admitPackedQuery(source, query, limits);
+  if (!admission.ok) throw new Error("Unexpected aggregate refusal");
+  const start = performance.now();
+  const buffers: ArrayBuffer[] = [];
+  function transfer(surface: PackedSurface) {
+    const bytes = surface.bytes.slice();
+    buffers.push(bytes.buffer);
+    return { ...surface, bytes };
+  }
+  const job = {
+    source: transfer(source), limits,
+    query: "other" in query ? { ...query, other: transfer(query.other) } : query,
+  };
+  const copyMs = performance.now() - start;
+  const response = await dispatch<PackedQueryResult>(job, buffers, interrupt);
+  const elapsedMs = performance.now() - start;
+  for (const item of "other" in query ? [source, query.other] : [source]) {
+    if (await digest(item.bytes as Uint8Array<ArrayBuffer>) !== item.sha256) throw new Error("Changed input");
+  }
+  return { response, copyMs, elapsedMs };
+}
+
+async function packed(bytes: Uint8Array<ArrayBuffer>) {
+  return { bytes, errorMm: 0, sha256: await digest(bytes) };
+}
+
+async function querySamples(body: PackedSurface, query: MeshQuery) {
+  const samples = [];
+  for (let i = 0; i < 5; i++) {
+    const { response, copyMs, elapsedMs } = await queryJob(body, query);
+    if (response === "cancelled" || !response.result.ok) throw new Error(JSON.stringify(response));
+    samples.push({ ...response, copyMs, elapsedMs });
+  }
+  return samples;
+}
+
+export async function queries(separated: boolean) {
+  const shift = separated ? 1 / 128 : 0;
+  const source = await packed(openStrip(101, 51));
+  const other = await packed(openStrip(101, 51, shift));
+  const comparison = { kind: "deviation", other } as const;
+  const interrupted = await queryJob(source, comparison, true);
+  if (interrupted.response !== "cancelled") throw new Error("Expected cancellation");
+  const limited = await queryJob(source, comparison, false, { ...queryLimits, candidates: 1 });
+  if (limited.response === "cancelled") throw new Error("Expected refusal");
+  const runs = [];
+  const requests: MeshQuery[] = [
+    comparison, { kind: "clearance", other }, { kind: "nearest", point: [0, 0, -1] },
+    { kind: "probe", faces: [0, 1, 2, 3, 100, 1000, 5000, 9999] },
+  ];
+  const cylinder = await packed(loft(false, 8).bytes);
+  for (const query of requests) {
+    const body = query.kind === "probe" ? cylinder : source;
+    runs.push(await querySamples(body, query));
+  }
+  return {
+    runs, cancelMs: interrupted.elapsedMs, refusal: limited.response.result, shift,
+    digests: [source.sha256, other.sha256, cylinder.sha256],
+  };
 }

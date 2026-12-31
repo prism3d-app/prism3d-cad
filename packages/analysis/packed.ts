@@ -33,12 +33,10 @@ function over(limit: Resource): Refused {
   return { ok: false, reason: "limit", limit };
 }
 
-const keys = Object.keys(inspectionLimits) as Resource[];
-
-function budget(limits: InspectionLimits) {
-  for (const key of keys) {
+export function invalidBudget<K extends string>(limits: Record<K, number>, ceilings: Record<K, number>) {
+  for (const key of Object.keys(ceilings) as K[]) {
     const value = limits?.[key];
-    if (!Number.isSafeInteger(value) || value < 0 || value > inspectionLimits[key]) return over(key);
+    if (!Number.isSafeInteger(value) || value < 0 || value > ceilings[key]) return key;
   }
   return;
 }
@@ -49,7 +47,7 @@ function fixedView(bytes: Uint8Array, length: number) {
     && (bytes.byteLength === 8 || bytes.byteLength === length);
 }
 
-function counts(header: Uint8Array, bytes: number) {
+export function counts(header: Uint8Array, bytes: number) {
   if (!fixedView(header, bytes)) return;
   const view = new DataView(header.buffer, header.byteOffset, 8);
   const vertices = view.getUint32(0, true), faces = view.getUint32(4, true);
@@ -59,8 +57,8 @@ function counts(header: Uint8Array, bytes: number) {
 
 /** Check just the first eight bytes and the full source length before copying it. */
 export function admitInspection(header: Uint8Array, bytes: number, limits: InspectionLimits): Admission | Refused {
-  const refused = budget(limits);
-  if (refused) return refused;
+  const invalid = invalidBudget(limits, inspectionLimits);
+  if (invalid) return over(invalid);
   const shape = counts(header, bytes);
   if (!shape) return { ok: false, reason: "invalid-mesh" };
   const { vertices, faces } = shape;
@@ -75,10 +73,10 @@ export function admitInspection(header: Uint8Array, bytes: number, limits: Inspe
   return { ok: true, ...admission };
 }
 
-class Exhausted {
-  readonly limit: Resource;
+export class Exhausted<K extends string> {
+  readonly limit: K;
 
-  constructor(limit: Resource) {
+  constructor(limit: K) {
     this.limit = limit;
   }
 }
@@ -107,28 +105,33 @@ function inspect(bytes: Uint8Array, errorMm: number, limits: InspectionLimits, a
   return { ok: true, report, work };
 }
 
-function unchanged(source: Uint8Array, snapshot: Uint8Array) {
+export function unchanged(source: Uint8Array, snapshot: Uint8Array) {
   if (source.byteLength !== snapshot.byteLength) return false;
   for (let i = 0; i < snapshot.length; i++) if (source[i] !== snapshot[i]) return false;
   return true;
 }
 
-async function verifiedCopy(bytes: Uint8Array, expectedSha256: string) {
-  if (typeof expectedSha256 !== "string" || !/^[0-9a-f]{64}$/.test(expectedSha256)) return;
+export function validDigest(expected: string) {
+  return typeof expected === "string" && /^[0-9a-f]{64}$/.test(expected);
+}
+
+export async function verifiedCopy(bytes: Uint8Array, expectedSha256: string) {
+  if (!validDigest(expectedSha256)) return;
   const snapshot = new Uint8Array(bytes);
   if (await sha256(snapshot) !== expectedSha256) return;
   return snapshot;
 }
 
-function snapshotLimits(requested: InspectionLimits) {
-  return Object.fromEntries(keys.map(k => [k, requested?.[k]])) as InspectionLimits;
+export function snapshotLimits<K extends string>(requested: Record<K, number>, ceilings: Record<K, number>) {
+  const keys = Object.keys(ceilings) as K[];
+  return Object.fromEntries(keys.map(k => [k, requested?.[k]])) as Record<K, number>;
 }
 
 /** Worker-side inspection of a placed mesh.xyz32.tri32.v1 byte view. */
 export async function inspectPackedMesh(
   bytes: Uint8Array, errorMm: number, requested: InspectionLimits, expectedSha256: string,
 ): Promise<PackedInspection> {
-  const limits = snapshotLimits(requested);
+  const limits = snapshotLimits(requested, inspectionLimits);
   const admission = admitInspection(bytes, bytes?.byteLength, limits);
   if (!admission.ok) return admission;
   if (!validSurfaceError(errorMm)) return { ok: false, reason: "invalid-mesh" };

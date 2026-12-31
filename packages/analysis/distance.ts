@@ -5,17 +5,21 @@ import {
 
 // Squared lengths are ratios in grid units. Compare before rounding, including
 // for a nearest-face selection or an exact intersection test.
-interface Squared {
+export interface Squared {
   n: bigint;
   d: bigint;
 }
 const zero = { n: 0n, d: 1n };
 
-function nearer(a: Squared, b: Squared) {
+export function nearer(a: Squared, b: Squared) {
   return a.n * b.d < b.n * a.d;
 }
 
-function lengthMm({ n, d }: Squared) {
+export function preferred(a: Squared, id: number, b: Squared, previous: number) {
+  return nearer(a, b) || (id < previous && !nearer(b, a));
+}
+
+export function lengthMm({ n, d }: Squared) {
   return Math.sqrt(Number(n / d)) / scale;
 }
 
@@ -31,7 +35,7 @@ function pointEdge(p: Vector, { start, end, direction }: Edge): Squared {
   return { n: dot(delta, delta), d: 1n };
 }
 
-function pointFace(p: Vector, face: Triangle): Squared {
+export function pointFace(p: Vector, face: Triangle): Squared {
   if (insideProjection(p, face)) {
     const height = dot(face.normal, sub(p, face.corners[0]!));
     return { n: height * height, d: dot(face.normal, face.normal) };
@@ -78,7 +82,7 @@ export function intersects(a: Triangle, b: Triangle) {
     || a.edges.some(e => b.edges.some(f => skew(e, f)?.n === 0n));
 }
 
-function faceGap(a: Triangle, b: Triangle) {
+export function faceGap(a: Triangle, b: Triangle) {
   if (a.edges.some(e => pierces(e, b)) || b.edges.some(e => pierces(e, a))) return zero;
   const candidates = [...a.corners.map(p => pointFace(p, b)), ...b.corners.map(p => pointFace(p, a))];
   for (const e of a.edges) {
