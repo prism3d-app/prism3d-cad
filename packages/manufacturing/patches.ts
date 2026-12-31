@@ -138,8 +138,9 @@ function match(k: TessellationKernel, face: number, expected: Patch[]) {
   const box = k.getBoundingBox(face);
   const matches = expected.filter(({ bounds: b }) =>
     sameFootprint(box, b) && near(box.zmin, b.zmin) && near(box.zmax, b.zmax));
-  const patch = matches[0];
-  if (matches.length !== 1 || !patch || !surfaceMatches(k.surfaceData(face), patch)) return;
+  if (matches.length !== 1) return;
+  const patch = matches[0]!;
+  if (!surfaceMatches(k.surfaceData(face), patch)) return;
   if (!near(k.getSurfaceArea(face), patch.area) || !trims(k, face, patch)) return;
   return patch;
 }
