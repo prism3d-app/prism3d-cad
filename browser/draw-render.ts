@@ -47,6 +47,7 @@ function configure(gl: WebGL2RenderingContext, program: WebGLProgram, brush: Bru
 export function drawContext(canvas: HTMLCanvasElement) {
   canvas.width = width * 2;
   canvas.height = height;
+  canvas.style.backgroundColor = "#0a1424";
   const gl = canvas.getContext("webgl2", { antialias: false, preserveDrawingBuffer: true });
   if (!gl) throw Error("WebGL2 unavailable");
   return gl;
@@ -117,7 +118,9 @@ export function renderer(
     gl.uniform1i(gl.getUniformLocation(program, "mirrorX"), Number(symmetry === "mirror-x"));
     gl.uniform1i(gl.getUniformLocation(program, "localVector"), Number(needsVectors(brush.kind)));
     gl.enable(gl.DEPTH_TEST);
-    gl.clearColor(0.04, 0.08, 0.14, 1);
+    // Transparent clear: read coverage from alpha, never from lighting.
+    gl.clearColor(0, 0, 0, 0);
+    gl.disable(gl.DITHER);
     gl.uniform2f(gl.getUniformLocation(program, "focus"), ...camera.focus);
     gl.uniform1f(gl.getUniformLocation(program, "pixelsPerMm"), scales[camera.framing]);
     const amount = gl.getUniformLocation(program, "amount");

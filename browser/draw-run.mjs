@@ -30,6 +30,25 @@ function checkTiming(run) {
   assert.ok(run.longestGapMs <= run.durationMs);
 }
 
+function checkShading(run) {
+  const { shading, combined } = run;
+  assert.ok(run.maxLightError <= 1);
+  assert.ok(run.finalLitPixels > 0);
+  assert.ok(combined.changed >= Math.max(run.changed, shading.changed));
+  assert.ok(combined.changed <= run.changed + shading.changed);
+  assert.ok(combined.changed <= run.samples - run.superseded - 1);
+  assert.ok(combined.longestGapMs >= run.longestFrameGapMs);
+  assert.ok(combined.longestGapMs <= Math.min(run.longestGapMs, shading.longestGapMs));
+  assert.equal(combined.firstFeedbackMs, Math.min(run.firstFeedbackMs, shading.firstFeedbackMs ?? Infinity));
+  if (shading.changed) {
+    assert.ok(shading.firstFeedbackMs >= run.preparationMs);
+    assert.ok(shading.firstFeedbackMs < run.preparationMs + run.durationMs);
+  } else {
+    assert.equal(shading.firstFeedbackMs, null);
+    assert.equal(shading.longestGapMs, run.durationMs);
+  }
+}
+
 function checkPocket(result) {
   assert.equal(result.control, "protected-draw");
   for (const ms of [result.inspectionMs, result.previewMs, result.refusalMs, result.rebuildMs]) assert.ok(ms > 0);
@@ -120,6 +139,7 @@ function checkRuns(result, vertexBytes, finalTolerancePx) {
     else assert.ok(run.drawnFaces > 0 && run.drawnFaces < result.referenceFaces);
     assert.equal(run.uploadBytes, vertexBytes + 12 * run.drawnFaces);
     checkTiming(run);
+    checkShading(run);
     assert.ok(run.maxTraceErrorPx <= 1);
     assert.ok(run.maxContourErrorPx <= finalTolerancePx);
   }

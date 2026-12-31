@@ -3,26 +3,49 @@ import { input } from "./dense-brush.ts";
 import { loft } from "./dense-fixtures.ts";
 import { brushes, crest, predictor, profile, radiusMm, shiftX } from "./draw-profile.ts";
 import { displayIndices, height, width, type Camera } from "./draw-render.ts";
-import { command, contour, exercise, projectionControl, responses } from "./draw-trial.ts";
+import { command, contour, exercise, lightChanges, maxLightError, projectionControl, responses } from "./draw-trial.ts";
 
 const whole: Camera = { framing: "whole", focus: [0, 18] };
 
 test("whole-view readback distinguishes margins, both edges and the two occurrences", () => {
   const pixels = new Uint8Array(8 * width * height);
-  const color = (x: number) => 4 * (2 * width * 24 + x) + 1;
-  for (const x of [10, 11, 12, width + 20, width + 21]) pixels[color(x)] = 255;
+  const alpha = (x: number) => 4 * (2 * width * 24 + x) + 3;
+  for (const x of [10, 11, 12, width + 20, width + 21]) pixels[alpha(x)] = 255;
+  pixels[alpha(9) - 2] = 255; // Bright but not covered.
+  pixels[alpha(10) - 2] = 48; // Covered even in shadow.
   const first = contour(pixels, 0, "whole"), second = contour(pixels, 1, "whole");
   expect([first[23], first[24], first[height + 24]]).toEqual([0, 13, 10]);
   expect([second[24], second[height + 24]]).toEqual([22, 20]);
   expect(() => contour(pixels, 0, "detail")).toThrow("Missing detail");
-  pixels[color(11)] = 0;
+  pixels[alpha(11)] = 0;
   expect(() => contour(pixels, 0, "whole")).toThrow("Gap");
-  pixels[color(11)] = 255;
-  pixels[color(0)] = 255;
-  pixels.fill(255, color(0), color(10));
+  pixels[alpha(11)] = 255;
+  pixels.fill(255, alpha(0), alpha(10));
   expect(() => contour(pixels, 0, "whole")).toThrow("Clipped whole");
   pixels.fill(255);
   expect(() => contour(pixels, 0, "whole")).toThrow("Clipped");
+});
+
+test("lighting feedback excludes coverage changes, noise, repeats and clearing", () => {
+  function row(...greens: number[]) {
+    const pixels = new Uint8Array(8 * width);
+    greens.forEach((g, i) => pixels.set([50, g, 200, g ? 255 : 0], 4 * i));
+    return pixels;
+  }
+  const base = row(0, 90, 90, 90, 90, 90, 90, 90, 90);
+  const last = row(70, 0, 70, 80, 80, 80, 80, 80, 100);
+  const next = row(80, 70, 0, 83, 87, 80, 90, 76, 104);
+  for (const pixels of [base, last, next]) pixels.set([50, 100, 200, 255], 4 * width);
+  next[4 * width + 1] = 60;
+  expect(lightChanges(base, last, next)).toBe(2);
+  expect(lightChanges(base, next, next)).toBe(0);
+  expect(lightChanges(base, next, base)).toBe(0);
+  expect(maxLightError(base, next, 1)).toBe(40);
+  expect(maxLightError(base, next, 0)).toBe(20);
+  next[4] = 20;
+  expect(maxLightError(base, next, 0)).toBe(30);
+  next[6] = 150;
+  expect(maxLightError(base, next, 0)).toBe(50);
 });
 
 test("a full 36 mm loft has 24 blank rows on each end and needs every triangle", () => {
@@ -46,11 +69,12 @@ test("a full 36 mm loft has 24 blank rows on each end and needs every triangle",
 
 test("unchanged rasters do not end a gap in visible feedback", () => {
   const frames = Array.from({ length: 59 }, (_, i) => 20 * (i + 1));
-  expect(responses(frames, [], [])).toEqual({
-    durationMs: 1200, changed: 0, firstMs: null, maxAgeMs: null, longestGapMs: 1200, longestFrameGapMs: 20,
+  expect(responses(frames, [], [], 70)).toEqual({
+    durationMs: 1200, changed: 0, firstMs: null, firstFeedbackMs: null,
+    maxAgeMs: null, longestGapMs: 1200, longestFrameGapMs: 20,
   });
-  expect(responses(frames, [200, 900], [4, 8])).toMatchObject({
-    changed: 2, firstMs: 200, longestGapMs: 700, longestFrameGapMs: 20, maxAgeMs: 8,
+  expect(responses(frames, [200, 900], [4, 8], 70)).toMatchObject({
+    changed: 2, firstMs: 200, firstFeedbackMs: 270, longestGapMs: 700, longestFrameGapMs: 20, maxAgeMs: 8,
   });
 });
 
