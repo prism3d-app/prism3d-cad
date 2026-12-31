@@ -56,15 +56,18 @@ function shared(k: EdgeKernel, handles: number[], pick: PrismPick) {
 
 type Located = { edge: number; selectedWall: number } | Repair | "unsupported" | "failed";
 
+function unresolved(pick: PrismPick, faces: { name: string; issue: string }): Repair | "failed" {
+  const { cap, wall, reference, inputId } = pick;
+  if (faces.name !== cap && faces.name !== wall && faces.issue !== "merged") return "failed";
+  const reason = faces.issue === "missing" ? "missing-reference" : "ambiguous-reference";
+  return { inputId, reference: faces.name === cap ? `${pick.producer}/${cap}` : reference, reason };
+}
+
 export function locateEdge(k: SolidKernel, stock: number, pick: PrismPick): Located {
   if (!supportsEdges(k)) return "unsupported";
   const { inputId, reference, cap, wall } = pick;
   const faces = prismFaces(k, stock, pick.profile, pick.depth);
-  if (!(faces instanceof Map)) {
-    if (faces.name !== cap && faces.name !== wall && faces.issue !== "merged") return "failed";
-    const reason = faces.issue === "missing" ? "missing-reference" : "ambiguous-reference";
-    return { inputId, reference: faces.name === cap ? `${pick.producer}/${cap}` : reference, reason };
-  }
+  if (!(faces instanceof Map)) return unresolved(pick, faces);
   const selectedWall = faces.get(wall)!;
   const edge = shared(k, k.sharedEdges(faces.get(cap)!, selectedWall), pick);
   return typeof edge === "number" ? { edge, selectedWall } : { inputId, reference, reason: edge };

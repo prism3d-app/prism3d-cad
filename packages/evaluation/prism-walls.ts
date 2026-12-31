@@ -14,6 +14,10 @@ function canRead(k: SolidKernel): k is SolidKernel & SectionReader {
     && "vertexPosition" in k && typeof k.vertexPosition === "function";
 }
 
+function canDraft(k: SolidKernel): k is SolidKernel & WallKernel {
+  return canRead(k) && "draft" in k && typeof k.draft === "function";
+}
+
 type Cap = { cap: string; inputId: string; reference: string; profile: Profile; depth: number };
 
 function invalid({ inputId, reference }: Cap) {
@@ -31,7 +35,7 @@ export function shellPrism(k: SolidKernel, stock: number, cap: number, pick: Cap
 }
 
 export function draftPrism(k: SolidKernel, stock: number, pick: PrismPick, degrees: number) {
-  if (!canRead(k) || !("draft" in k) || typeof k.draft !== "function") return "unsupported";
+  if (!canDraft(k)) return "unsupported";
   const handles = locateEdge(k, stock, pick);
   if (typeof handles === "string" || "reason" in handles) return handles;
   const { profile, depth, edge } = pick;
@@ -40,6 +44,6 @@ export function draftPrism(k: SolidKernel, stock: number, pick: PrismPick, degre
   if (!expected) return invalid(pick);
   const origin = { x: 0, y: 0, z: start ? 0 : depth };
   const normal = { x: 0, y: 0, z: start ? 1 : -1 };
-  const result = (k as SolidKernel & WallKernel).draft(stock, [handles.selectedWall], radians, normal, { origin, normal });
+  const result = k.draft(stock, [handles.selectedWall], radians, normal, { origin, normal });
   return matchesSections(k, result, expected) ? result : "failed";
 }
