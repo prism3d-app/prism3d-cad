@@ -134,6 +134,116 @@ test("pattern spacing is bound to member IDs rather than output order", async ()
   }
 });
 
+const ports = (...ids: string[]) => ids.map(id => ({ id, representation: brepFormat }));
+const members: Recipe = {
+  ...recipe, operation: "solid.linear-members", inputs: [stock],
+  outputs: ports("row/copy/3", "stock", "row/copy/1"), parameters: { count: 4, pitchMm: 6, omitMask: 4 },
+};
+const mirror = { ...members, operation: "solid.mirror-body", parameters: { planeXMm: -4 },
+  outputs: ports("stock", "reflection/mirror") };
+const split = { ...members, operation: "solid.split-x", parameters: { planeXMm: 10 },
+  outputs: ports("cut/positive", "cut/negative") };
+const join = { ...recipe, operation: "solid.join-overlap", inputs: [stock, tool], parameters: {} };
+
+test("require exact unclipped slots and one producing namespace before reading any B-rep", async () => {
+  const adapter = occtAdapter(pins, () => { throw Error("Unexpected worker"); });
+  const client = bindAdapter(adapter, limits, new AbortController().signal);
+  for (const base of [members, mirror, split, join]) expect(adapter.requirements(base)).not.toBeNull();
+  for (const omitMask of [1, 2.5, -2, 16, 14, 2 ** 32 + 4]) {
+    const parameters = { ...members.parameters, omitMask };
+    expect(adapter.requirements({ ...members, parameters })).toBeNull();
+  }
+  for (const invalid of [
+    { ...members, outputs: ports("row/copy/1", "row/copy/2", "stock") },
+    { ...members, outputs: ports("row/copy/1", "other/copy/3", "stock") },
+    { ...members, outputs: ports("stock/copy/1", "stock/copy/3", "stock") },
+    { ...members, inputs: [selected] }, { ...members, parameters: { count: 4, pitchMm: 6 } },
+    { ...members, parameters: { count: 4.5, pitchMm: 6, omitMask: 4 } },
+    { ...members, parameters: { count: 4, pitchMm: 0, omitMask: 4 } },
+    { ...mirror, outputs: ports("stock", "other/step/mirror") },
+    { ...mirror, parameters: { planeXMm: -1001 } }, { ...split, outputs: ports("cut/positive", "stock") },
+    { ...join, outputs: ports("cutter") }, { ...join, parameters: { extra: 1 } },
+  ]) expect(await client.evaluate(JSON.stringify(invalid), [])).toEqual({ ok: false, reason: "unsupported" });
+  const eight = { ...members, parameters: { count: 8, pitchMm: 6, omitMask: 0 },
+    outputs: ports("stock", ...Array.from({ length: 7 }, (_, i) => `row/copy/${i + 1}`)) };
+  expect(adapter.requirements(eight)).toMatchObject({ outputBytes: 8 * 262144 });
+  expect(await client.evaluate(JSON.stringify(eight), [])).toEqual({ ok: false, reason: "limit" });
+});
+
+async function checkCopy({ id, data }: { id: string; data: Blob }) {
+  if (id === "stock") {
+    expect(data).toBe(blob);
+    return;
+  }
+  const position = id.endsWith("mirror") ? 42 : id.endsWith("/1") ? 6 : 18;
+  expect([...new Uint8Array(await data.arrayBuffer())]).toEqual([position, 99]);
+}
+
+test("pass through the original seed only for copies; order and other producers do not change slot positions", async () => {
+  const k = { ...kernel(), translate: (_shape: number, x: number) => x, mirror: () => 42 };
+  k.toBREPBinary = shape => new Uint8Array([shape, 99]);
+  for (const request of [members, { ...members, outputs: ports("stock", "other/copy/1", "other/copy/3") }, mirror]) {
+    const result = await run(request, k);
+    if (!result.ok) throw Error(result.reason);
+    for (const port of result.outputs) await checkCopy(port);
+  }
+  expect(await run(mirror)).toMatchObject({ reason: "unsupported" });
+  expect(await run(split)).toMatchObject({ reason: "unsupported" });
+  expect(await run(join)).toMatchObject({ reason: "unsupported" });
+  expect(await run({ ...members, outputs: [port] })).toMatchObject({ reason: "unsupported" });
+});
+
+test("classify disjoint, touching, ambiguous and positive-volume overlap before union", async () => {
+  const k = { ...kernel(), common: () => 2, distanceBetween: () => 1, fuse: () => 3 };
+  let overlap = 0;
+  k.getSubShapes = shape => shape === 2 ? (overlap ? [4] : []) : [5];
+  k.getVolume = shape => shape === 2 ? overlap : shape === 5 ? 30 : 20;
+  expect(await run(join, k)).toMatchObject({ reason: "disjoint" });
+  k.distanceBetween = () => 0;
+  expect(await run(join, k)).toMatchObject({ reason: "contact-only" });
+  k.distanceBetween = () => 0.0001;
+  expect(await run(join, k)).toMatchObject({ reason: "unsupported" });
+  for (overlap of [0.0001, 20]) expect(await run(join, k)).toMatchObject({ reason: "unsupported" });
+  overlap = 9;
+  expect(await run(join, k)).toMatchObject({ reason: "failed" });
+  overlap = 10;
+  const result = await run(join, k);
+  if (!result.ok) throw Error(result.reason);
+  const [target] = result.outputs;
+  expect(target!.id).toBe(stock.id);
+  expect(new Uint8Array(await target!.data.arrayBuffer())[0]).toBe(5);
+});
+
+test("resolve both split halves by the signed plane and complete extents, not piece order", async () => {
+  const k = { ...kernel(), split: () => 50, surfaceType: () => "plane" };
+  const { getBoundingBox } = k;
+  let halves = [2, 1];
+  k.getSubShapes = (shape, type) => type === "solid" ? halves
+    : Array.from({ length: 6 }, (_, i) => 10 * (shape + 1) + 1 + i);
+  k.getVolume = shape => shape === 1 ? 4800 : shape === 2 ? 14400 : 19200;
+  k.getBoundingBox = id => {
+    if (id < 10) return { ...getBoundingBox(id), xmin: id === 2 ? 10 : 0, xmax: id === 1 ? 10 : 40 };
+    const shape = Math.floor(id / 10) - 1;
+    const plane = id % 10;
+    const xmin = shape === 2 ? 10 : 0, xmax = shape === 1 ? 10 : 40;
+    return { ...getBoundingBox(10 + plane), xmin: plane === 1 ? xmax : xmin, xmax: plane === 2 ? xmin : xmax };
+  };
+  for (halves of [[2, 1], [1, 2]]) {
+    const result = await run(split, k);
+    if (!result.ok) throw Error(result.reason);
+    for (const { id, data } of result.outputs) {
+      expect(new Uint8Array(await data.arrayBuffer())[0]).toBe(id.endsWith("negative") ? 1 : 2);
+    }
+  }
+  halves = [1, 1];
+  expect(await run(split, k)).toMatchObject({ reason: "failed" });
+  halves = [1, 2, 3];
+  expect(await run(split, k)).toMatchObject({ reason: "failed" });
+  expect(await run({ ...split, parameters: { planeXMm: 0 } }, k)).toMatchObject({ reason: "unsupported" });
+  k.surfaceType = () => "cylinder";
+  expect(await run(split, k)).toMatchObject({ reason: "unsupported" });
+});
+
 test("reject invalid solid outputs without leaking a kernel or exposing a partial result", async () => {
   const k = kernel();
   let disposed = 0;
