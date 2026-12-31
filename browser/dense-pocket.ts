@@ -134,19 +134,33 @@ async function prepare(original: Awaited<ReturnType<typeof figure>>) {
   return { input, trusted, request, selected };
 }
 
+type Prepared = Awaited<ReturnType<typeof prepare>>;
+
+async function checkReply({ input, trusted, selected }: Prepared, reply: Extract<ProtectedResult, { ok: true }>) {
+  const { source, mask, alternatives, ...identity } = input.edit;
+  const binding = {
+    ...identity, sourceSha256: source.sha256, maskSha256: mask.sha256, maskFormat: mask.format, maxMoveMm: limits.maxMoveMm,
+  };
+  if (!same(reply.scope, trusted) || !same(reply.binding, binding) || !same(reply.patches, selected.patches)) {
+    throw new Error("Stale protected result");
+  }
+  const plans = reply.evidence.map(({ name, planSha256, original }) => ({ name, planSha256, retainedFaces: original.faces }));
+  if (!same(plans, trusted.required) || !same(alternatives[0], reply.patches[0]!.request)) throw new Error("Lost evidence");
+  const { candidate } = reply;
+  if (await digest(candidate.bytes as Uint8Array<ArrayBuffer>) !== selected.meshSha256 ||
+    await digest(candidate.mask!.bytes as Uint8Array<ArrayBuffer>) !== selected.maskSha256) throw new Error("Wrong candidate");
+}
+
 export async function pocket() {
-  const { input, trusted, request, selected } = await prepare(await figure());
+  const prepared = await prepare(await figure());
+  const { input, trusted, request } = prepared;
   const cancelled = await invoke({ ...input, edit: { ...input.edit, invocation: "cancel" } }, trusted, true);
   if (cancelled.response !== "cancelled") throw new Error("Cancellation failed");
   const crossing = await cross(input, trusted, request);
   const { response, elapsedMs, copyMs } = await invoke(input, trusted);
   if (response === "cancelled" || !response.result.ok) throw new Error(JSON.stringify(response));
-  const { candidate, patches, scope, evidence, work, binding } = response.result;
-  if (!same(scope, trusted) || !same(patches, selected.patches) || binding.invocation !== input.edit.invocation) {
-    throw new Error("Stale protected result");
-  }
-  if (await digest(candidate.bytes as Uint8Array<ArrayBuffer>) !== selected.meshSha256 ||
-    await digest(candidate.mask!.bytes as Uint8Array<ArrayBuffer>) !== selected.maskSha256) throw new Error("Wrong candidate");
+  await checkReply(prepared, response.result);
+  const { evidence, work } = response.result;
   return { cancelMs: cancelled.elapsedMs, crossing, evidence, work, replyBytes: response.replyBytes, elapsedMs, copyMs };
 }
 
