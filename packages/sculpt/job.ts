@@ -127,13 +127,18 @@ function snapshotStroke(stroke: Stroke) {
   checkedStroke(stroke);
   const brush = copyBrush(stroke.brush);
   if (!fields(stroke.brush, Object.keys(brush))) throw new SculptError("stroke");
-  const detail = stroke.detail === null ? null : adaptive(stroke.detail);
+  const detail = stroke.detail === null ? null : adaptive(stroke.detail, "stroke");
   return { ...stroke, detail, brush, centresMm: stroke.centresMm.map(copyPoint) };
 }
 
-function adaptive(detail: NonNullable<Stroke["detail"]>) {
-  if (!fields(detail, ["maxDeviationMm", "splitAboveMm2"])) throw new SculptError("stroke");
-  areaThreshold(detail.splitAboveMm2);
+function adaptive(detail: NonNullable<Stroke["detail"]>, reason: "stroke" | "selection") {
+  if (!fields(detail, ["maxDeviationMm", "splitAboveMm2"])) throw new SculptError(reason);
+  try {
+    areaThreshold(detail.splitAboveMm2);
+  } catch (error) {
+    if (error instanceof RangeError) throw new SculptError(reason);
+    throw error;
+  }
   return { maxDeviationMm: detail.maxDeviationMm, splitAboveMm2: detail.splitAboveMm2 };
 }
 
@@ -142,7 +147,7 @@ function fanEdit(detail: FanEdit, count: number): FanEdit {
   if (kind === "subdivide" && fields(detail, ["kind", "maxDeviationMm"])) return { kind, maxDeviationMm };
   if (kind === "adaptive") {
     const { kind: _, ...options } = detail;
-    return { kind, ...adaptive(options) };
+    return { kind, ...adaptive(options, "selection") };
   }
   if (kind !== "simplify" || !fields(detail, ["kind", "maxDeviationMm", "centres"])) throw new TypeError();
   return { kind, maxDeviationMm, centres: centreIds(detail.centres, count) };

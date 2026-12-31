@@ -110,6 +110,8 @@ const inverse = { ordinal: 2, faces: [290],
 
 `subdivide` splits each selection. `adaptive` additionally takes
 `splitAboveMm2` and splits only triangles strictly above the threshold.
+An invalid area threshold refuses as `selection` for a standalone edit
+or `stroke` when part of a brush, never a geometry defect.
 Alternatively, `stroke.detail: { splitAboveMm2, maxDeviationMm }` performs
 this pass before evaluating the brush on the resulting selection. A
 standalone pass without any eligible faces refuses as `empty`. A brush

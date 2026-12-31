@@ -202,6 +202,18 @@ const collapse: PackedEdit = {
   ordinal: 21, faces: [0, 2], detail: { kind: "simplify", centres: [6, 7], maxDeviationMm: 1e-5 },
 };
 
+test("invalid area thresholds refuse the request, not the source geometry", async () => {
+  for (const splitAboveMm2 of [0, -1, Infinity, NaN, 1e14, Number.MIN_VALUE]) {
+    const detail = { maxDeviationMm: 0, splitAboveMm2 };
+    const stroke = job(octahedron, [{ ...draw, detail }]);
+    const standalone = { ...job(), alternatives: [{ ...split, detail: { kind: "adaptive" as const, ...detail } }] };
+    for (const [input, reason] of [[stroke, "stroke"], [standalone, "selection"]] as const) {
+      expect(admitPackedSculpt(input, limits)).toEqual({ ok: false, reason });
+      expect(await sculptPackedMesh(input, limits)).toEqual({ ok: false, reason });
+    }
+  }
+});
+
 async function agreement(input: SculptJob) {
   const local = await accepted(input);
   const cold = await accepted({ ...input, invocation: "rebuild", mode: "rebuild" });
