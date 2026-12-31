@@ -2,6 +2,7 @@ import { decodeMesh, deviation, inspectMesh, type Mesh } from "../analysis/index
 import { maxMeshBytes } from "../analysis/geometry.ts";
 import { bindAdapter, type Adapter, type AdapterLimits } from "./adapter";
 import { meshFormat } from "./manifold";
+export { compareSolidResults, type SolidComparison, type SolidEvidence, type SolidReadback } from "./solid-comparison";
 import {
   identifier, negotiate, sha256, signature, supports, type Evaluated, type Pins, type Recipe,
   type Result, type Signature, type Source,

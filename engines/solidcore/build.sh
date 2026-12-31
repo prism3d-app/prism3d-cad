@@ -8,7 +8,8 @@ root=$PWD
 mkdir -p target
 work=$(mktemp -d "$PWD/target/solidcore.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
-node --input-type=module -e 'import { packConsumer } from "./browser/pack.mjs"; packConsumer(["solidcore.ts", "precision.mjs"], process.argv[1])' "$work"
+node --input-type=module -e 'import { packConsumer } from "./browser/pack.mjs";
+    packConsumer(["solidcore.ts", "precision.mjs", "occt.ts", "solid-comparison.ts"], process.argv[1])' "$work"
 cd "$work"
 mkdir cargo out src std results
 cp "$root/engines/solidcore/compile.sh" "$root/engines/solidcore/probe.rs" "$root/engines/solidcore/bridge.rs" .
@@ -50,7 +51,7 @@ RAYON_NUM_THREADS=1 timeout 20 ./native > native.json
 RAYON_NUM_THREADS=1 timeout 20 ./bridge
 BUILD
 cmp "$root/engines/solidcore/reference.json" out/native.json
-mv solidcore.js precision.js out/
+mv solidcore.js precision.js occt.js solid-comparison.js out/
 docker run --rm --init --platform linux/arm64 --network none --cpus 2 \
     --memory=1g --memory-swap=1g --shm-size=1g \
     -v "$work/out:/suite/out:ro" -v "$root/node_modules:/suite/node_modules:ro" \
@@ -66,3 +67,24 @@ test "$peak" -le 1073741824
 echo "$peak" > /results/peak
 BROWSER
 node "$root/engines/solidcore/qualify.mjs" "$work" "$commit"
+
+# Separate comparison charge: keep the existing single-engine qualification
+# measurement independent of the second provider and its reader.
+fetch https://registry.npmjs.org/occt-wasm/-/occt-wasm-5.29.0.tgz occt-wasm.tgz
+docker run --rm --init --platform linux/arm64 --network none --cpus 2 \
+    --memory=1g --memory-swap=1g --shm-size=256m \
+    -v "$work/out:/suite/out:ro" -v "$root/node_modules:/suite/node_modules:ro" \
+    -v "$work/occt-wasm.tgz:/suite/occt-wasm.tgz:ro" -v "$root/engines/occt:/suite/occt:ro" \
+    -v "$root/engines/solidcore:/suite/test:ro" -w /suite -i "$browser" sh -e <<'PAIR'
+sed -n '1p' occt/browser.sha256 > archive.sha256
+sha256sum --strict -c archive.sha256
+tar -xzf occt-wasm.tgz
+sha256sum --strict -c occt/browser.sha256
+grep -Fx "OCCT commit: $(cat occt/kernel.commit)" package/SOURCE.txt
+test "$(cat /sys/fs/cgroup/memory.max)" = 1073741824
+test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0
+timeout 90 node test/pair-run.mjs
+peak=$(cat /sys/fs/cgroup/memory.peak)
+test "$peak" -gt 0 && test "$peak" -le 1073741824 || exit 1
+echo "Solid comparison no-swap peak: $peak bytes"
+PAIR

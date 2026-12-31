@@ -15,11 +15,11 @@ export async function digest(blob) {
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export function precisionCaller({ bindAdapter, brepFormat, factory, pins, engine }) {
+export function precisionCaller({ bindAdapter, brepFormat, factory, pins, engine, workerUrl = "/adapter-worker.mjs" }) {
   const grant = new AbortController();
   let interrupt = false;
   const adapter = factory(pins, () => {
-    const worker = new Worker("/adapter-worker.mjs", { type: "module" });
+    const worker = new Worker(workerUrl, { type: "module" });
     worker.addEventListener("message", event => {
       if (event.data !== "ready") return;
       event.stopImmediatePropagation();
@@ -30,7 +30,7 @@ export function precisionCaller({ bindAdapter, brepFormat, factory, pins, engine
   });
   const client = overrides => bindAdapter(adapter, { ...precisionLimits, ...overrides }, grant.signal);
   const clients = { run: client({}), limit: client({ maxWorkingBytes: 1024 }), timeout: client({ timeoutMs: 1 }) };
-  return async (operation, parameters, sources = [], names = ["stock"], mode = "run") => {
+  return async (operation, parameters, sources = [], names = ["stock"], mode = "run", capture) => {
     const recipe = {
       protocol: 1, version: 1, operation: `solid.${operation}`, pins, parameters, toleranceMm: 0.001,
       inputs: sources.map(({ data, ...source }) => source),
@@ -38,6 +38,8 @@ export function precisionCaller({ bindAdapter, brepFormat, factory, pins, engine
     };
     interrupt = mode === "cancel";
     const receiver = interrupt ? clients.run : clients[mode];
-    return receiver.evaluate(JSON.stringify(recipe), sources.map(s => s.data));
+    const json = JSON.stringify(recipe);
+    capture?.(json);
+    return receiver.evaluate(json, sources.map(s => s.data));
   };
 }
