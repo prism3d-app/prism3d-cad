@@ -7,9 +7,11 @@ const directory = local ? process.argv[3] : "target/dense";
 const mode = process.argv[local ? 4 : 3];
 const framing = process.argv[local ? 5 : 4] ?? "detail";
 const symmetry = process.argv[local ? 6 : 5] ?? "none";
+const hardware = process.env.CAD_REQUIRE_HARDWARE === "1";
 assert.ok(["detail", "whole", "paired"].includes(framing));
 assert.ok(symmetry === "none" || (symmetry === "mirror-x" && framing === "whole"));
-if (mode === "pocket") assert.equal(framing, "detail");
+if (mode === "pocket" || mode === "startup") assert.equal(framing, "detail");
+if (hardware) assert.ok(local && mode === "startup");
 const memory = name => readFileSync(`/sys/fs/cgroup/memory.${name}`, "utf8").trim();
 
 function checkTiming(run) {
@@ -81,7 +83,7 @@ if (!local) {
 
 // Software WebGL is permitted only in this offline fixture. Report what
 // actually ran instead of treating a CI software raster as hardware timing.
-const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+const browser = await chromium.launch(hardware ? { headless: false } : { args: ["--enable-unsafe-swiftshader"] });
 try {
   assert.equal(browser.version(), "161.0.8219.4");
   const page = await browser.newPage({ offline: true, viewport: { width: 512, height: 480 } });
@@ -93,12 +95,14 @@ try {
     await page.route(`${origin}/${name}.js`, route => route.fulfill({ path: `${directory}/${name}.js` }));
   }
   await page.goto(`${origin}/`);
-  const result = mode === "pocket"
-    ? await page.evaluate(async () => (await import("/draw-pocket.js")).protectedDraw())
-    : await page.evaluate(async ([kind, view, mirror]) =>
+  let result;
+  if (mode === "pocket") result = await page.evaluate(async () => (await import("/draw-pocket.js")).protectedDraw());
+  else if (mode === "startup") result = await page.evaluate(async () => (await import("/draw-trial.js")).startup());
+  else result = await page.evaluate(async ([kind, view, mirror]) =>
       (await import("/draw-trial.js")).exercise(kind, view, mirror), [mode, framing, symmetry]);
   console.log(JSON.stringify({ browser: browser.version(), isolated: !local, ...result }));
   if (mode === "pocket") checkPocket(result);
+  else if (mode === "startup") checkStartup(result);
   else checkBrush(result);
 } finally {
   await browser.close();
@@ -107,6 +111,48 @@ try {
     console.log(JSON.stringify({ peakBytes, events }));
     assert.ok(peakBytes > 0 && peakBytes < 1024 ** 3);
     assert.doesNotMatch(events, /^oom(?:_kill)? [1-9]/m);
+  }
+}
+
+function checkStartup(result) {
+  assert.equal(result.control, "startup");
+  assert.equal(result.sample, 4);
+  assert.notEqual(result.source, result.sha256);
+  assert.equal(result.trials.length, 12);
+  assert.equal(result.retry.policy, "preview-first");
+  assert.equal(result.retry.warm, false);
+  const { detailDisplacementPx, detailLitPixels, detailFaces, uploadBytes, device } = result.retry;
+  assert.ok(detailDisplacementPx > 0 || detailLitPixels > 0);
+  assert.ok(detailFaces > 0 && detailFaces < 100_000);
+  if (hardware) assert.doesNotMatch(device, /unknown|swiftshader|software|llvmpipe|softpipe|basic render/i);
+  const keys = new Set();
+  for (const run of result.trials) {
+    assert.ok([0, 1, 2].includes(run.pair));
+    keys.add(`${run.pair}/${run.warm}/${run.policy}`);
+  }
+  assert.equal(keys.size, 12);
+  for (const run of [...result.trials, result.retry]) {
+    assert.ok(run.policy === "blocking" || run.policy === "preview-first");
+    assert.equal(typeof run.warm, "boolean");
+    assert.equal(run.device, device);
+    assert.equal(run.drawnFaces, 100_000);
+    assert.equal(run.detailFaces, detailFaces);
+    assert.equal(run.uploadBytes, uploadBytes);
+    assert.equal(run.detailDisplacementPx, detailDisplacementPx);
+    assert.equal(run.detailLitPixels, detailLitPixels);
+    assert.equal(run.packBytes, 983_040);
+    for (const raster of [run.baseline, run.edit]) {
+      assert.equal(raster.wholeContourError, 0);
+      assert.ok(raster.detailContourError <= 1);
+      assert.ok(raster.maxLightError <= 1);
+    }
+    for (const ms of [run.preflightMs, run.baselineCallMs, run.submitMs, run.rasterMs, run.downloadMs]) {
+      assert.ok(Number.isFinite(ms) && ms >= 0);
+    }
+    assert.ok(run.warm ? run.preflightMs > 0 : run.preflightMs === 0);
+    if (run.policy === "preview-first") assert.equal(run.baselineCallMs, 0);
+    else assert.ok(run.baselineCallMs <= run.submitMs);
+    assert.ok(run.submitMs <= run.rasterMs && run.rasterMs <= run.downloadMs);
   }
 }
 

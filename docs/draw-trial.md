@@ -24,6 +24,7 @@ done
 bun run test:draw pocket
 bun run test:draw deflate paired
 bun run test:draw smooth paired
+bun run test:draw startup
 ```
 
 The [isolated run](../browser/dense.sh) requires Linux ARM64 Docker and
@@ -70,6 +71,52 @@ pane against its own projected outline; both final panes are compared
 against unfiltered renders of the same independently rebuilt mesh. The
 ARM64 workflow covers paired Deflate and Smooth. The regular tests
 still require their second occurrence to remain unchanged.
+
+## What delays the first edited raster?
+
+The `startup` probe compares two schedules for the same early Deflate
+descriptor (sample four of the paired trace). It submits that descriptor
+once as the input, without waiting 16 ms or counting a later one instead:
+
+- **Blocking:** submit the neutral baseline and synchronously read its
+  pixels, then submit the edited view.
+- **Preview-first:** no neutral draw or readback on the critical path.
+  Submit the edit first; after observing and retrieving that raster, give
+  the browser a paint opportunity before drawing and reading the neutral
+  raster. The neutral reference is safe to measure later because this
+  fixture starts from an immutable, verified revision.
+
+Both schedules use the same edited-draw fence and asynchronous pixel pack
+readback. Poll a zero-timeout fence rather than waiting on the CPU. Read the
+pack buffer only after its own fence signals. Only one 983,040-byte pack
+buffer is needed at a time. Independently check the edited and restored
+rasters against unfiltered renders of the checked early edit and the
+original source. Cancel once with an edited readback pending and require a
+fresh successful retry. The full brush and protection trials are unchanged.
+
+Compare `submitMs` from synthetic input to edit draw submission,
+`rasterMs` through first observation of the draw fence, and `downloadMs`
+through edited pixel readback. `baselineCallMs` is the blocking baseline
+read call, including queued rendering it waits on. No number measures
+pointer-to-photon latency, and the polling interval limits resolution.
+Compare the times within each A/B pair, not between unrelated trials.
+
+- **Cold** includes a fresh display context, worker and GPU preparation.
+- **Warm** starts the timer after drawing and reading the neutral source
+  once on that same context. Report `preflightMs` separately. The probe
+  doesn't warm the edited raster, keep a worker alive, or reuse resources
+  from a previous gesture. “Cold” doesn't imply empty browser driver caches.
+
+CI runs with software WebGL. To run the exact same probe on a machine with
+a display and a physical GPU, record the device reported in its output:
+
+```sh
+CAD_REQUIRE_HARDWARE=1 bun run test:draw --local startup
+```
+
+This opens headed Chromium and refuses unknown or recognized software
+renderers. It does not measure compositor presentation; use a presentation
+or external capture measurement before claiming product latency.
 
 ## What the fixture does
 

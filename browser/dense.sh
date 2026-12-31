@@ -7,7 +7,7 @@ trap 'rm -rf "$work"' EXIT
 node --input-type=module -e 'import { packConsumer } from "./browser/pack.mjs";
   const draw = process.argv[2] === "--draw";
   const extra = draw ? ["draw-trial.ts", "draw-worker.ts", "draw-render.ts", "draw-basis.ts", "draw-profile.ts",
-    "draw-pocket.ts", "dense-pocket.ts"] : ["dense-detail.ts", "dense-pocket.ts"];
+    "draw-pocket.ts", "draw-startup.ts", "dense-pocket.ts"] : ["dense-detail.ts", "dense-pocket.ts"];
   const assets = draw ? ["draw.vert.glsl", "draw.frag.glsl"] : [];
   packConsumer(["dense.ts", "dense-worker.ts", "dense-fixtures.ts", "dense-brush.ts", ...extra], process.argv[1], assets)' "$work" "${1:-}"
 trial() {

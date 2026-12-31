@@ -108,3 +108,5 @@ jobs:
           for brush in deflate smooth; do
             bun run test:draw "$brush" paired
           done
+      - name: Compare blocking baseline and preview-first startup
+        run: bun run test:draw startup
