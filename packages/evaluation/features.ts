@@ -16,7 +16,7 @@ export interface FeatureKernel {
   threadGroove(origin: Point, axis: Point, groove: Groove): number;
   fillet(shape: number, edges: number[], radius: number): number;
   chamfer(shape: number, edges: number[], distance: number): number;
-  shell(shape: number, faces: number[], thickness: number, tolerance: number): number;
+  shell(shape: number, faces: number[], thickness: number, tolerance: number, join?: number): number;
 }
 
 const point = (x: number, y: number, z = 0) => ({ x, y, z });

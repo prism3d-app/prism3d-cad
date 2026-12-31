@@ -5,7 +5,8 @@ import {
   brepFormat, occtAdapter, prismSelectionFormat, profileFormat, runOcct,
   type PrismSelection, type ProfileBinding, type SolidKernel, type SolidRequest,
 } from "@prism3d/cad/occt";
-import { prismOutlineFormat, type PrismOutline } from "@prism3d/cad/occt";
+import { prismOutlineFormat, prismReceiptFormat, type PrismOutline, type PrismReceipt } from "@prism3d/cad/occt";
+import { draftSections, shellSections } from "../prism-sections";
 import { sketchFormat, sketchReferences, solutionFormat, type Sketch } from "@prism3d/cad/planegcs";
 
 const digest = (bytes: string | ArrayBuffer) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
@@ -331,6 +332,17 @@ test("blind cut retains its stock; no through inference, remapping or partial di
 const pair = ["pad/end", "pad/side/e0"];
 const triangle = () => polygon([[0, 0], [12, 0], [0, 12]]);
 
+function opening(ref = "pad/end", edit: Partial<PrismReceipt> = {}) {
+  const trial = triangle(), extrudeJson = JSON.stringify(trial.recipe);
+  const receipt: PrismReceipt = { extrudeJson, recipeSha256: digest(extrudeJson), bodySha256: digest("\x01"),
+    producer: "pad", sketchStep: "panel", ...edit };
+  const text = JSON.stringify(receipt);
+  const inputs = [port("mount/1", brepFormat, "\x01", [ref]), ...trial.recipe.inputs,
+    port("feature/prism", prismReceiptFormat, text)];
+  const recipe: Recipe = { ...trial.recipe, inputs, operation: "solid.shell-profile", parameters: { wallMm: 1 } };
+  return { ...trial, recipe, blobs: [new Blob(["\x01"]), ...trial.blobs, new Blob([text])] };
+}
+
 function finishing(edit: Partial<PrismSelection> = {}, refs = pair, trial = triangle(), stock = "\x01") {
   const extrudeJson = JSON.stringify(trial.recipe, null, 2);
   const selection: PrismSelection = {
@@ -361,6 +373,64 @@ function prism(spans = [[12, 0]], cap = 2) {
   });
   return { ...model, used };
 }
+
+function wallModel(draft: boolean) {
+  const model = prism(), k = model.engine;
+  const points = [{ x: 0, y: 0, z: 0 }, { x: 12, y: 0, z: 0 }, { x: 0, y: 12, z: 0 }];
+  const edges = points.map((start, i) => ({ id: `e${i}`, start, end: points[(i + 1) % 3]! }));
+  const profile = { area: 72, edges };
+  const expected = draft ? draftSections(profile, 5, false, edges[0]!, -Math.PI / 36)!
+    : shellSections(profile, 5, false, 1)!;
+  const { getSubShapes, getVolume } = k;
+  const vertices = expected.faces.flat();
+  Object.assign(k, {
+    shell: () => 60, draft: () => 60, surfaceType: () => "plane", vertexPosition: (v: number) => vertices[v],
+    getVolume: (id: number) => id === 60 ? expected.volume : getVolume(id),
+    getSubShapes: (id: number, type: string) => {
+      if (type === "vertex") return expected.faces[id - 100]!.map(v => vertices.indexOf(v));
+      if (id === 60 && type === "face") return expected.faces.map((_, i) => 100 + i);
+      return getSubShapes(id, type as "edge" | "solid" | "face");
+    },
+  });
+  return model;
+}
+
+test("admit only the closed cap receipt, bind the solve, and locate missing and duplicate openings", async () => {
+  const trial = opening(), { recipe } = trial, receipt = recipe.inputs[4]!;
+  const model = wallModel(false);
+  expect((await evaluate(trial, model)).result.ok).toBe(true);
+  for (const change of [{ id: "other" }, { bytes: 131073 }, { references: ["wall"] }]) {
+    const inputs = [...recipe.inputs.slice(0, 4), { ...receipt, ...change }];
+    expect((await evaluate({ ...trial, recipe: { ...recipe, inputs } }, model)).opens).toBe(0);
+  }
+  for (const edit of [{ sketchStep: "lost" }, { bodySha256: pins.engine }, { ...trial.binding, producer: "pad" }]) {
+    expect((await evaluate(opening("pad/end", edit), model)).result).toMatchObject({ reason: "unsupported" });
+  }
+  const refused = { ok: false, inputId: "mount/1", reason: "missing-reference" };
+  expect((await evaluate(opening("pad/side/e0"), model)).result).toMatchObject({ ...refused, reference: "pad/side/e0" });
+  // Only the reimported stock loses its cap. The pristine replay must
+  // remain valid or we cannot attribute the problem to a selected face.
+  const { getSubShapes } = model.engine;
+  const imported = [1, 3, 4, 5];
+  model.engine.getSubShapes = (id, type) => id === 20 ? imported : getSubShapes(id, type);
+  expect((await evaluate(trial, model)).result).toMatchObject({ ...refused, reference: "pad/end" });
+  imported.push(2, 2);
+  expect((await evaluate(trial, model)).result).toMatchObject({ reason: "ambiguous-reference", reference: "pad/end" });
+});
+
+test("admit signed draft angles but refuse zero, extras, excess, reversed selections and split edges", async () => {
+  const draft = (trial = finishing(), parameters: Recipe["parameters"] = { angleDeg: -5 }) =>
+    ({ ...trial, recipe: { ...trial.recipe, operation: "solid.draft-profile", parameters } });
+  expect((await evaluate(draft(), wallModel(true))).result.ok).toBe(true);
+  for (const params of [{ angleDeg: 0 }, { angleDeg: 30.01 }, { angleDeg: -31 }, { angleDeg: 5, flip: 1 }]) {
+    expect((await evaluate(draft(finishing(), params))).opens).toBe(0);
+  }
+  const reversed = draft(finishing({ from: "p1", to: "p0" }));
+  expect((await evaluate(reversed, prism())).result).toMatchObject({ reason: "invalid-feature" });
+  const split = prism([[0, 6], [6, 12]]);
+  Object.assign(split.engine, { draft: () => 60, surfaceType: () => "plane", vertexPosition: () => ({}) });
+  expect((await evaluate(draft(), split)).result).toMatchObject({ reason: "split-reference" });
+});
 
 const outer = { id: "letter", points: [[0, 0], [4, 0], [4, 4], [0, 4]] } as const;
 const inner = { id: "counter", points: [[1, 1], [1, 3], [3, 3], [3, 1]] } as const;

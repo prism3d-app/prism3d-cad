@@ -50,16 +50,23 @@ function shared(k: EdgeKernel, handles: number[], pick: PrismPick) {
   return handles.length === 1 ? handles[0]! : "split-reference";
 }
 
-function locate(k: SolidKernel & EdgeKernel, stock: number, pick: PrismPick): number | Repair | "failed" {
+type Located = { edge: number; selectedWall: number } | Repair | "unsupported" | "failed";
+
+function unresolved(pick: PrismPick, faces: { name: string; issue: string }): Repair | "failed" {
+  const { cap, wall, reference, inputId } = pick;
+  if (faces.name !== cap && faces.name !== wall && faces.issue !== "merged") return "failed";
+  const reason = faces.issue === "missing" ? "missing-reference" : "ambiguous-reference";
+  return { inputId, reference: faces.name === cap ? `${pick.producer}/${cap}` : reference, reason };
+}
+
+export function locateEdge(k: SolidKernel, stock: number, pick: PrismPick): Located {
+  if (!supportsEdges(k)) return "unsupported";
   const { inputId, reference, cap, wall } = pick;
   const faces = prismFaces(k, stock, pick.profile, pick.depth);
-  if (!(faces instanceof Map)) {
-    if (faces.name !== cap && faces.name !== wall && faces.issue !== "merged") return "failed";
-    const reason = faces.issue === "missing" ? "missing-reference" : "ambiguous-reference";
-    return { inputId, reference: faces.name === cap ? `${pick.producer}/${cap}` : reference, reason };
-  }
-  const edge = shared(k, k.sharedEdges(faces.get(cap)!, faces.get(wall)!), pick);
-  return typeof edge === "number" ? edge : { inputId, reference, reason: edge };
+  if (!(faces instanceof Map)) return unresolved(pick, faces);
+  const selectedWall = faces.get(wall)!;
+  const edge = shared(k, k.sharedEdges(faces.get(cap)!, selectedWall), pick);
+  return typeof edge === "number" ? { edge, selectedWall } : { inputId, reference, reason: edge };
 }
 
 function clearance({ profile, edge, depth }: PrismPick) {
@@ -68,13 +75,12 @@ function clearance({ profile, edge, depth }: PrismPick) {
 }
 
 export function finishEdge(k: SolidKernel, stock: number, pick: PrismPick, recipe: Recipe) {
-  if (!supportsEdges(k)) return "unsupported";
-  const handle = locate(k, stock, pick);
-  if (typeof handle !== "number") return handle;
+  const handles = locateEdge(k, stock, pick);
+  if (typeof handles === "string" || "reason" in handles) return handles;
   const size = recipe.parameters["radiusMm"] ?? recipe.parameters["distanceMm"]!;
   const { inputId, reference } = pick;
   if (clearance(pick) - size < 0.001) return { inputId, reference, reason: "invalid-feature" } as const;
   const result = recipe.operation === "solid.fillet-profile"
-    ? k.fillet(stock, [handle], size) : k.chamfer(stock, [handle], size);
+    ? k.fillet(stock, [handles.edge], size) : k.chamfer(stock, [handles.edge], size);
   return k.getVolume(result) < k.getVolume(stock) ? result : "failed";
 }

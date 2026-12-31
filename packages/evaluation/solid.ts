@@ -9,6 +9,8 @@ import { isFinish, readSelection } from "./prism-selection";
 import { finishEdge } from "./prism-edge";
 import { isOccurrence, occurrences } from "./occurrences";
 import { isOutline, markPrism, readOutline } from "./prism-outline";
+import { locateCap, readCap } from "./prism-cap";
+import { draftPrism, shellPrism } from "./prism-walls";
 
 type Point = { x: number; y: number; z: number };
 type Bounds = { xmin: number; ymin: number; zmin: number; xmax: number; ymax: number; zmax: number };
@@ -243,13 +245,31 @@ async function pristine(k: SolidKernel, profile: Profile, depth: number, stock: 
   return single(k, k.fromBREPBinary(bytes));
 }
 
+function requestPick(recipe: Recipe, sources: readonly Blob[]) {
+  if (recipe.operation === "solid.shell-profile") return readCap(recipe, sources);
+  return isOutline(recipe.operation) ? readOutline(recipe, sources) : readSelection(recipe, sources);
+}
+
+type Selection = Exclude<Awaited<ReturnType<typeof requestPick>>, string | Repair>;
+
+function applyFeature(k: SolidKernel, recipe: Recipe, stock: number, pick: Selection) {
+  if ("outer" in pick) return markPrism(k, stock, pick, recipe);
+  if ("wall" in pick) {
+    return recipe.operation === "solid.draft-profile" ? draftPrism(k, stock, pick, recipe.parameters["angleDeg"]!)
+      : finishEdge(k, stock, pick, recipe);
+  }
+  const cap = locateCap(k, stock, pick);
+  if (typeof cap !== "number") return cap;
+  return shellPrism(k, stock, cap, pick, recipe.parameters["wallMm"]!);
+}
+
 async function finishPrism(k: SolidKernel, recipe: Recipe, sources: readonly Blob[]): Promise<Built> {
-  const pick = isOutline(recipe.operation) ? await readOutline(recipe, sources) : await readSelection(recipe, sources);
+  const pick = await requestPick(recipe, sources);
   if (typeof pick === "string") return { ok: false, reason: pick };
   if ("reason" in pick) return { ok: false, ...pick };
   const stock = await pristine(k, pick.profile, pick.depth, sources[0]!);
   if (typeof stock !== "number") return { ok: false, reason: stock };
-  const result = "outer" in pick ? markPrism(k, stock, pick, recipe) : finishEdge(k, stock, pick, recipe);
+  const result = applyFeature(k, recipe, stock, pick);
   if (typeof result === "object") return { ok: false, ...result };
   return body(pick.inputId, typeof result === "number" ? oneResult(k, result) : result);
 }
@@ -294,7 +314,7 @@ export async function buildSolid(k: SolidKernel, recipe: Recipe, sources: readon
   const { operation, inputs } = recipe;
   if (isSections(operation)) return fromSections(k, recipe, sources);
   if (isProfile(operation)) return fromSketch(k, recipe, sources);
-  if (isFinish(operation) || isOutline(operation)) return finishPrism(k, recipe, sources);
+  if (isFinish(operation) || isOutline(operation) || operation === "solid.shell-profile") return finishPrism(k, recipe, sources);
   if (inputs.length === 0) return construct(k, recipe);
   if (operation === "solid.import") return body(recipe.outputs[0]!.id, await imported(k, sources[0]!));
   return fromBodies(k, recipe, sources);

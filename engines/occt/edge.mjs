@@ -33,6 +33,10 @@ async function build(pins, call, input, data, length) {
   return { pick, ports, stock };
 }
 
+export function pristineMount(pins, call, input) {
+  return build(pins, call, input, new Blob([JSON.stringify(sketch)]), 40);
+}
+
 async function selected(input, { stock, pick, ports }, refs, edit = {}) {
   const witness = new Blob([JSON.stringify({ ...pick, ...edit })]);
   return [await input(id, stock.data, refs), ...ports,

@@ -92,3 +92,6 @@ renumbers a surviving copy. Mirror and pattern preserve the seed bytes.
 For [raised and recessed outlines](../engines/occt/outline.md), the caller
 resolves text and artwork to named polygons. The adapter never loads
 fonts, interprets SVG or infers the support from a face number.
+For [uniform shell and one-wall draft](../engines/occt/walls.md), use an
+explicit opening or neutral cap. Positive draft removes material in the
+pull direction from that cap into the original stock.

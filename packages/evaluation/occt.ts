@@ -7,10 +7,12 @@ import { isSections, sectionsAdmission } from "./sections";
 import { isFinish, prismSelectionFormat, selectionAdmission } from "./prism-selection";
 import { isOccurrence, keepsSeed, occurrenceAdmission } from "./occurrences";
 import { isOutline, outlineAdmission, prismOutlineFormat } from "./prism-outline";
+import { capAdmission, prismReceiptFormat } from "./prism-cap";
 
 export type { SolidKernel, SolidRequest };
 export { profileFormat, type ProfileBinding } from "./profile";
-export { prismSelectionFormat, type PrismSelection } from "./prism-selection";
+export { prismSelectionFormat, type PrismReceipt, type PrismSelection } from "./prism-selection";
+export { prismReceiptFormat } from "./prism-cap";
 export { prismOutlineFormat, type PrismOutline } from "./prism-outline";
 export const brepFormat = "solid.occt.binary.v4";
 export const stepFormat = "solid.step";
@@ -29,6 +31,8 @@ const definitions = [
   operation("loft-profiles", [...profileInputs, ...profileInputs], []),
   operation("fillet-profile", [brepFormat, ...profileInputs, prismSelectionFormat], ["radiusMm"]),
   operation("chamfer-profile", [brepFormat, ...profileInputs, prismSelectionFormat], ["distanceMm"]),
+  operation("draft-profile", [brepFormat, ...profileInputs, prismSelectionFormat], ["angleDeg"]),
+  operation("shell-profile", [brepFormat, ...profileInputs, prismReceiptFormat], ["wallMm"]),
   operation("raise-outline", [brepFormat, ...profileInputs, prismOutlineFormat], []),
   operation("engrave-outline", [brepFormat, ...profileInputs, prismOutlineFormat], []),
   operation("revolve", [], ["innerMm", "outerMm", "heightMm", "angleDeg"]),
@@ -86,6 +90,10 @@ function inRange(key: string, parameters: Recipe["parameters"]) {
 function validParameters(recipe: Recipe) {
   const keys = definitions.find(d => d.signature.operation === recipe.operation)?.parameters;
   if (!keys || keys.length !== Object.keys(recipe.parameters).length) return false;
+  if (recipe.operation === "solid.draft-profile") {
+    const degrees = Math.abs(recipe.parameters["angleDeg"]!);
+    return degrees >= 0.01 && degrees <= 30;
+  }
   return keys.every(key => inRange(key, recipe.parameters));
 }
 
@@ -95,6 +103,7 @@ function admission(recipe: Recipe) {
   if (isProfile(recipe.operation)) return profileAdmission(recipe);
   if (isSections(recipe.operation)) return sectionsAdmission(recipe);
   if (!validParameters(recipe)) return "unsupported";
+  if (recipe.operation === "solid.shell-profile") return capAdmission(recipe);
   if (isFinish(recipe.operation)) return selectionAdmission(recipe);
   return validRoles(recipe) ? undefined : "unsupported";
 }
