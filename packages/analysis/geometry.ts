@@ -58,11 +58,17 @@ function edgeVectors(corners: Vector[], normal: Vector) {
 }
 
 class Triangle {
+  readonly corners: Vector[];
+  readonly ids: number[];
+  readonly face: number;
   readonly normal: Vector;
   readonly box;
   #edges?: ReturnType<typeof edgeVectors>;
 
-  constructor(readonly corners: Vector[], readonly ids: number[], readonly face: number) {
+  constructor(corners: Vector[], ids: number[], face: number) {
+    this.corners = corners;
+    this.ids = ids;
+    this.face = face;
     const a = corners[0]!, b = corners[1]!, c = corners[2]!;
     this.normal = cross(sub(b, a), sub(c, a));
     if (!dot(this.normal, this.normal)) throw new RangeError(`Degenerate triangle ${face}`);
