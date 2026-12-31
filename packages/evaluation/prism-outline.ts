@@ -2,7 +2,7 @@ import { contours, coordinate, loop, nested, type Contour, type Loop } from "./o
 import { prismReceipt, readPrism, type PrismReceipt } from "./prism-selection";
 import { json, profilePorts } from "./profile";
 import { prismFaces, type Profile } from "./profile-wire";
-import { fields, type Recipe, type Repair } from "./protocol";
+import { fields, type Recipe, type Repair, type Source } from "./protocol";
 import type { SolidKernel } from "./solid";
 
 export const prismOutlineFormat = "solid.prism-outline.v1";
@@ -20,11 +20,14 @@ function parameters(p: Recipe["parameters"]) {
   return size(p["depthMm"]!) && size(p["minWidthMm"]!) && coordinate(p["offsetXMm"]) && coordinate(p["offsetYMm"]);
 }
 
+function outlinePort(art: Source) {
+  return art.id === "feature/outline" && art.space === "design" && [1, 2].includes(art.references.length);
+}
+
 export function outlineAdmission({ inputs, outputs, parameters: p }: Recipe) {
   const stock = inputs[0]!, art = inputs[4]!;
   if (!parameters(p) || stock.space !== "design" || stock.id !== outputs[0]!.id) return "unsupported";
-  if (stock.references.length !== 1 || art.id !== "feature/outline" || art.space !== "design") return "unsupported";
-  if (![1, 2].includes(art.references.length)) return "unsupported";
+  if (stock.references.length !== 1 || !outlinePort(art)) return "unsupported";
   if (art.bytes > 131072) return "limit";
   return profilePorts(inputs.slice(1, 4), false);
 }
