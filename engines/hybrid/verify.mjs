@@ -89,7 +89,7 @@ function checkPair(parts, diameter, lift = 0) {
 
 // Read the final bytes without using OCCT face groups to locate the walls.
 function checkCurves(reports) {
-  const [preview, fine, , , , , shifted, wider, retry] = reports;
+  const { sleevePreview: preview, sleeve: fine, shifted, wider, retry } = reports;
   assert.deepEqual(retry, fine);
   assert.equal(shifted.sourceSha256, fine.sourceSha256);
   assert.notEqual(wider.sourceSha256, fine.sourceSha256);
@@ -97,26 +97,27 @@ function checkCurves(reports) {
     assert.notEqual(changed.recipeSha256, fine.recipeSha256);
     assert.notEqual(changed.outputSha256, fine.outputSha256);
   }
-  for (const i of [0, 2, 4]) {
-    assert.equal(reports[i].sourceSha256, reports[i + 1].sourceSha256);
-    assert.ok(reports[i].surfaceErrorMm > 0.02 && reports[i].surfaceErrorMm <= 0.18);
-    assert.ok(reports[i + 1].surfaceErrorMm <= 0.02);
+  for (const key of ["sleeve", "cup", "mount"]) {
+    const coarse = reports[`${key}Preview`];
+    assert.equal(coarse.sourceSha256, reports[key].sourceSha256);
+    assert.ok(coarse.surfaceErrorMm > 0.02 && coarse.surfaceErrorMm <= 0.18);
+    assert.ok(reports[key].surfaceErrorMm <= 0.02);
   }
-  return reports.map(checkCurve);
+  return Object.entries(reports).map(checkCurve);
 }
 
-function checkCurve({ bytes, ...report }, i) {
-    const { id, surfaceErrorMm, spans, outputSha256 } = report;
-    const mesh = geometry({ bytes, sha256: outputSha256 });
-    const triangles = mesh.indices.length / 3;
-    assert.equal(spans.reduce((n, span) => n + span.triangles, 0), triangles);
-    assert.equal(new Set(spans.map(s => s.name)).size, id === "mount" ? 10 : id === "cup" ? 5 : 4);
-    const x = i === 6 ? 27 : 12;
-    const points = mesh.points.map(([a, b, c]) => [a - x, b - 10, c]);
-    assert.deepEqual([...new Set(points.map(p => p[2]))].sort(), id === "cup" ? [0, 2, 6] : [0, 6]);
-    if (id === "mount") checkFillets(points);
-    else checkRadii(mesh.indices, points, id === "cup" ? 8 : i === 7 ? 4 : 3, surfaceErrorMm);
-    return { ...report, triangles };
+function checkCurve([name, { bytes, ...report }]) {
+  const { id, surfaceErrorMm, spans, outputSha256 } = report;
+  const mesh = geometry({ bytes, sha256: outputSha256 });
+  const triangles = mesh.indices.length / 3;
+  assert.equal(spans.reduce((n, span) => n + span.triangles, 0), triangles);
+  assert.equal(new Set(spans.map(s => s.name)).size, id === "mount" ? 10 : id === "cup" ? 5 : 4);
+  const x = name === "shifted" ? 27 : 12;
+  const points = mesh.points.map(([a, b, c]) => [a - x, b - 10, c]);
+  assert.deepEqual([...new Set(points.map(p => p[2]))].sort(), id === "cup" ? [0, 2, 6] : [0, 6]);
+  if (id === "mount") checkFillets(points);
+  else checkRadii(mesh.indices, points, id === "cup" ? 8 : name === "wider" ? 4 : 3, surfaceErrorMm);
+  return { name, ...report, triangles };
 }
 
 function checkFillets(points) {

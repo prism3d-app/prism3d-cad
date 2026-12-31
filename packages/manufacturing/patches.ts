@@ -134,6 +134,7 @@ function trims(k: TessellationKernel, face: number, patch: Patch) {
 }
 
 function match(k: TessellationKernel, face: number, expected: Patch[]) {
+  if (k.hasTriangulation(face)) return;
   const box = k.getBoundingBox(face);
   const matches = expected.filter(({ bounds: b }) =>
     sameFootprint(box, b) && near(box.zmin, b.zmin) && near(box.zmax, b.zmax));
@@ -148,7 +149,7 @@ function match(k: TessellationKernel, face: number, expected: Patch[]) {
 export function resolvePatches(k: TessellationKernel, solid: number, expected: NonNullable<ReturnType<typeof expectedSolid>>) {
   if (!k.isSolid(solid) || !k.isValid(solid) || !near(k.getVolume(solid), expected.volume)) return;
   const faces = k.getSubShapes(solid, "face");
-  if (faces.length !== expected.patches.length || faces.some(face => k.hasTriangulation(face))) return;
+  if (faces.length !== expected.patches.length) return;
   const patches = new Set<Patch>();
   for (const face of faces) {
     const patch = match(k, face, expected.patches);

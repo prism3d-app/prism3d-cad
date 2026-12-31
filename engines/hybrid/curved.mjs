@@ -69,24 +69,24 @@ export async function exerciseConversion(pins, solid) {
   const base = await convert(pins, "plinth", solid, box, 0.01, 0.001);
   if (base.volumeMm3 !== 2400) throw Error(`Plinth conversion: ${base}`);
   const sources = await run("fixtures");
-  const reports = [];
-  async function check(id, data, dimensions, setting, x) {
+  const reports = {};
+  async function check(name, id, data, dimensions, setting, x) {
     const result = await convert(pins, id, data, dimensions, setting, setting, x);
     if (typeof result === "string") throw Error(`${id}: ${result}`);
     const { data: placed, ...evidence } = result;
-    reports.push({ ...evidence, bytes: Array.from(new Uint8Array(await placed.arrayBuffer())) });
+    reports[name] = { ...evidence, bytes: Array.from(new Uint8Array(await placed.arrayBuffer())) };
   }
   for (const [name, dimensions] of [["sleeve", sleeve], ["mount", mount], ["cup", cup]]) {
-    await check(name, sources[name], dimensions, 0.18);
-    await check(name, sources[name], dimensions, 0.02);
+    await check(`${name}Preview`, name, sources[name], dimensions, 0.18);
+    await check(name, name, sources[name], dimensions, 0.02);
   }
-  await check("sleeve", sources.sleeve, sleeve, 0.02, 27);
-  await check("sleeve", sources.wider, { ...sleeve, innerMm: 4 }, 0.02);
+  await check("shifted", "sleeve", sources.sleeve, sleeve, 0.02, 27);
+  await check("wider", "sleeve", sources.wider, { ...sleeve, innerMm: 4 }, 0.02);
   for (const [blob, setting] of [[sources.sleeve, 0.18], [sources.premeshed, 0.02], [sources.wider, 0.02]]) {
     if (await convert(pins, "sleeve", blob, sleeve, setting, 0.02) !== "unsupported") {
       throw Error("Expected refusal of coarse, premeshed or changed source");
     }
   }
-  await check("sleeve", sources.sleeve, sleeve, 0.02);
+  await check("retry", "sleeve", sources.sleeve, sleeve, 0.02);
   return { plinth: base.data, reports };
 }

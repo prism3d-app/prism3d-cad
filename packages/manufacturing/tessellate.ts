@@ -38,8 +38,8 @@ function corners({ indices, positions }: Raw) {
   return points;
 }
 
-function aligned(start: number, count: number, end: number) {
-  return count > 0 && count % 3 === 0 && start + count <= end;
+function contiguous(start: number, count: number, expected: number, end: number) {
+  return start === expected && count > 0 && count % 3 === 0 && start + count <= end;
 }
 
 function groups({ faceGroups: ranges, faceGroupsIndexed: roles }: Raw, patches: Patch[], points: Point[]) {
@@ -51,7 +51,7 @@ function groups({ faceGroups: ranges, faceGroupsIndexed: roles }: Raw, patches: 
     // The pinned binding reports offsets in index elements, not triangles.
     // Its third field is a transient face hash, deliberately not an identity.
     const count = ranges[3 * i + 1]!, patch = patches[role];
-    if (!patch || ranges[3 * i] !== start || !aligned(start, count, points.length)) return;
+    if (!patch || !contiguous(ranges[3 * i]!, count, start, points.length)) return;
     const span = { name: patch.name, firstTriangle: start / 3, triangles: count / 3 };
     result.push({ patch, points: points.slice(start, start + count), span });
     start += count;
