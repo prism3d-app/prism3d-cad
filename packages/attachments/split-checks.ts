@@ -1,12 +1,10 @@
-import { clearance } from "../analysis/distance.ts";
-import { decodeMesh, design, scale, vector, type Mesh, type Point } from "../analysis/geometry.ts";
-import { inspectMesh } from "../analysis/inspect.ts";
+import { design, scale, vector, type Point } from "../analysis/geometry.ts";
+import { clearanceLower, socketReserveMm, storeFeature } from "./feature-storage.ts";
 import type { makeFeature } from "./feature.ts";
 import type { Key } from "./index.ts";
 import type { frame } from "./seat.ts";
 
 type Feature = ReturnType<typeof makeFeature>;
-export const socketReserveMm = 0.000125;
 type Bounds = { low: number; high: number; spanMm: number; lowVertex: number; highVertex: number };
 type Stored = ReturnType<typeof readPart>;
 export type StoredPart = Stored["part"] & { sha256: string };
@@ -35,16 +33,8 @@ export function extent(part: Stored["part"], envelope: Point, side: Oversize["si
   return conflicts;
 }
 
-// makeFeature concatenates stock vertices then the eight feature corners.
-// Recover both subsets from the stored bytes, not the pre-rounding positions.
-export function readPart(feature: Feature, id: string, basis: ReturnType<typeof frame>, bytes: Uint8Array<ArrayBuffer>) {
-  const mesh = decodeMesh(bytes, 0);
-  const { volumeMm3 } = inspectMesh(mesh);
-  if (volumeMm3 === null) throw new RangeError("Invalid stored part");
-  const offset = feature.stock.points.length;
-  const stock = { ...feature.stock, points: mesh.points.slice(0, offset) };
-  const skin = { ...feature.skin, points: mesh.points.slice(offset) };
-  const wallLowerMm = lower(stock, skin);
+export function readPart(feature: Feature, id: string, basis: ReturnType<typeof frame>) {
+  const { bytes, mesh, volumeMm3, stock, skin, wallLowerMm } = storeFeature(feature);
   const corners = skin.points.map(basis.local);
   const [u, v, w] = [bounds(corners, 0), bounds(corners, 1), bounds(corners, 2)];
   const part = {
@@ -52,11 +42,6 @@ export function readPart(feature: Feature, id: string, basis: ReturnType<typeof 
     widthMm: u.spanMm, heightMm: v.spanMm, depthMm: w.spanMm,
   };
   return { part, skin, stock, u, v, w };
-}
-
-function lower(a: Mesh, b: Mesh) {
-  const gap = clearance(a, b);
-  return gap.distanceMm - gap.errorMm;
 }
 
 function inside(key: Bounds, socket: Bounds, gap: number) {
@@ -80,6 +65,6 @@ export function checkFit(key: Stored, socket: Stored, plan: Key) {
   if (Math.min(key.part.wallLowerMm, socket.part.wallLowerMm) < plan.minWallMm) return;
   // Parallel straight panels get closer only up to full insertion. Include
   // the closed tip and socket floor, but not the intentionally mating seats.
-  const gap = Math.min(lower(key.skin, socket.skin), lower(key.skin, socket.stock));
+  const gap = Math.min(clearanceLower(key.skin, socket.skin), clearanceLower(key.skin, socket.stock));
   return gap >= plan.clearanceMm ? gap : undefined;
 }

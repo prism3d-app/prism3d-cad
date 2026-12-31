@@ -2,8 +2,8 @@ export {
   hollowMiniature, miniatureLimits, type MiniatureLimits, type MiniatureRecipe, type MiniatureResult,
 } from "./miniature.ts";
 import { clearance } from "../analysis/distance.ts";
-import { roundingMm, type Mesh } from "../analysis/geometry.ts";
-import { circle, constructKey, makeFeature, opposite, positive, socketRadius } from "./feature.ts";
+import type { Mesh } from "../analysis/geometry.ts";
+import { constructKey, constructRound, type makeFeature } from "./feature.ts";
 import type { Axis } from "./seat.ts";
 
 export type { Axis } from "./seat.ts";
@@ -44,18 +44,9 @@ function fit(a: Feature, b: Feature) {
 /** Direction points from the first body into the second. The original
  * design poses are retained, including when cutting both sides of a seat. */
 export function attach(first: Mesh, second: Mesh, options: Attachment) {
-  const { axis, kind, sides, diameterMm, depthMm, clearanceMm, minWallMm, maxFaces } = options;
-  positive(diameterMm, depthMm, clearanceMm, minWallMm);
-  if (kind !== "magnets" && kind !== "pin") throw new RangeError("Unknown attachment");
-  const radius = diameterMm / 2;
-  const socket = circle(socketRadius(radius, clearanceMm, sides), sides);
-  const pin = kind === "pin";
-  const a = makeFeature(first, axis, false, pin ? circle(radius, sides) : socket,
-    pin ? depthMm : -depthMm, minWallMm, maxFaces);
-  const reserve = pin ? clearanceMm + 4 * roundingMm : 0;
-  const b = makeFeature(second, opposite(axis), false, socket, -depthMm - reserve, minWallMm, maxFaces);
-  const gap = pin ? fit(a, b) : Math.min(a.radiusLowerMm, b.radiusLowerMm) - radius;
-  return pair(axis.name, a, b, gap, clearanceMm);
+  const { a, b } = constructRound(first, second, options);
+  const gap = options.kind === "pin" ? fit(a, b) : Math.min(a.radiusLowerMm, b.radiusLowerMm) - options.diameterMm / 2;
+  return pair(options.axis.name, a, b, gap, options.clearanceMm);
 }
 
 /** Split at the transverse seat plane and add one rectangular male/female key. */

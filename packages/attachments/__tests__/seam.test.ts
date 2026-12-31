@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { attach } from "@prism3d/cad/attachments";
+import type { Attachment } from "@prism3d/cad/attachments";
 import { createPrimitive } from "@prism3d/cad/polygon";
 import { encodeMesh, type Mesh, type Point } from "../../analysis/geometry.ts";
 import { readMesh } from "../../qualification/mesh.ts";
+import { fitFoot } from "../round-fit.ts";
 import { separateFoot, type Seam } from "../seam.ts";
 
 const rim: Point[] = [[-4, -4, 4], [4, -4, 4], [4, 4, 4], [-4, 4, 4]];
@@ -53,19 +54,46 @@ test("reusing the unchanged foot after a tip edit agrees with a cold rebuild", (
   expect(reused.bytes).toEqual(cold.restore(pack(cold.foot)).bytes);
 });
 
-test("restore the remote surface after independently cutting a pocket or pin socket", () => {
+const base = createPrimitive({ kind: "box", sizeMm: [12, 12, 4] });
+const mount: Mesh = { ...base, points: base.points.map(([x, y, z]) => [x, y, z - 4]) };
+const options: Attachment = {
+  kind: "magnets", axis: { name: "mount/seat", origin: [0, 0, 0], direction: [0, 0, 1] },
+  diameterMm: 4, depthMm: 2, minWallMm: 1, clearanceMm: 0.125, sides: 16, maxFaces: 256,
+};
+
+test("read back both opposed openings or the pin and socket before restoring the remote surface", () => {
   const { foot, restore, volumeMm3 } = separateFoot(column().bytes, seam);
-  const base = createPrimitive({ kind: "box", sizeMm: [12, 12, 4] });
-  const mount: Mesh = { ...base, points: base.points.map(([x, y, z]) => [x, y, z - 4]) };
   for (const kind of ["magnets", "pin"] as const) {
-    const pair = attach(mount, foot, {
-      kind, axis: { ...seam, origin: [0, 0, 0] }, diameterMm: 4, depthMm: 2,
-      minWallMm: 1, clearanceMm: 0.125, sides: 16, maxFaces: 256,
-    });
-    const result = restore(pack(pair.second.mesh));
-    const area = 16 * 2.125 ** 2 * Math.tan(Math.PI / 16);
-    expect(result.volumeMm3).toBeCloseTo(volumeMm3 - area * (kind === "pin" ? 2.125 : 2), 4);
+    const pair = fitFoot(mount, foot, seam, { ...options, kind }, 0.01);
+    const result = restore(pair.foot.bytes);
+    const area = 16 * 2.125125 ** 2 * Math.tan(Math.PI / 16);
+    expect(result.volumeMm3).toBeCloseTo(volumeMm3 - area * (kind === "pin" ? 2.125125 : 2), 4);
+    expect(pair.mount.diameterMm).toBeCloseTo(kind === "pin" ? 4 : 4.25025, 5);
+    expect(pair.mount.depthMm).toBe(2);
+    expect(pair.foot.diameterMm).toBeCloseTo(4.25025, 5);
+    expect(pair.clearanceLowerMm).toBeGreaterThanOrEqual(0.125);
+    expect(pair.clearanceLowerMm).toBeLessThan(0.1252);
+    expect(pair.foot.wallLowerMm).toBeGreaterThan(1.8);
+    if (kind === "magnets") expect(pair.mount.wallLowerMm).toBeCloseTo(1.99, 5);
   }
+});
+
+test("reject wall or clearance shortfalls, including the conversion allowance and remote exclusion plane", () => {
+  const { foot } = separateFoot(column().bytes, seam);
+  const fit = (plan: Partial<Attachment>, error = 0.01, boundary = seam) =>
+    fitFoot(mount, foot, boundary, { ...options, ...plan }, error);
+  expect(() => fit({ clearanceMm: 0 })).toThrow(RangeError);
+  expect(() => fit({}, NaN)).toThrow("conversion allowance");
+  expect(() => fit({}, 0.01, { ...seam, direction: [0, 0, -1] })).toThrow("construction frame");
+  expect(() => fit({}, 0.01, { ...seam, origin: [0, 0, 5] })).toThrow("construction frame");
+  expect(() => fit({ depthMm: 3.25 })).toThrow("remaining wall");
+  expect(() => fit({ diameterMm: 2, minWallMm: 1.995 })).toThrow("stored fit");
+  const resized = fit({ diameterMm: 2, minWallMm: 1.995 }, 0.001);
+  expect(resized.mount.diameterMm).toBeCloseTo(2.25025, 5);
+  expect(resized.foot.diameterMm).toBeCloseTo(2.25025, 5);
+  const looser = fit({ diameterMm: 2, clearanceMm: 0.25 });
+  expect(looser.mount.diameterMm).toBeCloseTo(2.50025, 5);
+  expect(looser.foot.diameterMm).toBeCloseTo(2.50025, 5);
 });
 
 test("reject stale, reversed, ambiguous, nonplanar and crossing selections", () => {

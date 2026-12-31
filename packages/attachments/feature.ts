@@ -2,7 +2,7 @@ import { clearance, distanceToMesh } from "../analysis/distance.ts";
 import { design, roundingMm, type Mesh, type Point } from "../analysis/geometry.ts";
 import { checkBudget } from "../polygon/region.ts";
 import { seat, solid, type Axis } from "./seat.ts";
-import type { Key } from "./index.ts";
+import type { Attachment, Key } from "./index.ts";
 
 export function positive(...values: number[]) {
   if (!values.every(x => Number.isFinite(x) && x > 0 && x <= 1e6)) throw new RangeError("Invalid dimensions");
@@ -110,4 +110,18 @@ export function circle(radius: number, sides: number): Point[] {
 export function socketRadius(pinRadius: number, allowance: number, sides: number) {
   // A round insert must clear the facets, not just their vertices.
   return (pinRadius + allowance + 4 * roundingMm) / Math.cos(Math.PI / sides);
+}
+
+export function constructRound(first: Mesh, second: Mesh, options: Attachment) {
+  const { axis, kind, sides, diameterMm, depthMm, clearanceMm, minWallMm, maxFaces } = options;
+  positive(diameterMm, depthMm, clearanceMm, minWallMm);
+  if (kind !== "magnets" && kind !== "pin") throw new RangeError("Unknown attachment");
+  const radius = diameterMm / 2;
+  const socket = circle(socketRadius(radius, clearanceMm, sides), sides);
+  const pin = kind === "pin";
+  const a = makeFeature(first, axis, false, pin ? circle(radius, sides) : socket,
+    pin ? depthMm : -depthMm, minWallMm, maxFaces);
+  const reserve = pin ? clearanceMm + 4 * roundingMm : 0;
+  const b = makeFeature(second, opposite(axis), false, socket, -depthMm - reserve, minWallMm, maxFaces);
+  return { a, b };
 }
