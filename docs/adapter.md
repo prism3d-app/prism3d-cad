@@ -86,6 +86,9 @@ each triple carries a frame. Keep the original solve bytes unchanged.
 For [one named prism edge](../engines/occt/README.md#finish-a-named-prism-edge),
 the two face origins are unordered. The line endpoints come in authored
 order from the same adopted sketch. Neither order comes from kernel numbering.
+For a [blind hole, counterbore or internal tap](../engines/occt/bores.md),
+bind the inward sign and named cap separately. Fit changes the pilot
+diameter only, never the explicit counter diameter or thread pitch.
 For [body occurrences and split halves](../engines/occt/occurrences.md),
 the producing feature owns the wire namespace. An omitted slot never
 renumbers a surviving copy. Mirror and pattern preserve the seed bytes.

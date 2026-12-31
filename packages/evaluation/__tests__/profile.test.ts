@@ -418,6 +418,102 @@ test("admit only the closed cap receipt, bind the solve, and locate missing and 
   expect((await evaluate(trial, model)).result).toMatchObject({ reason: "ambiguous-reference", reference: "pad/end" });
 });
 
+const bore = { centerXMm: 3, centerYMm: 3, axisZ: 1, diameterMm: 3, fitMm: 0.2, depthMm: 3 };
+const step = { ...bore, counterDiameterMm: 4, counterDepthMm: 1 };
+const tap = { ...bore, pitchMm: 1 };
+
+function drilling(parameters: Recipe["parameters"], operation = "hole-profile", ref = "pad/start") {
+  const trial = opening(ref);
+  return { ...trial, recipe: { ...trial.recipe, operation: `solid.${operation}`, parameters } };
+}
+
+test("reject incomplete counterbores, non-numeric axes and unsupported tap combinations before opening", async () => {
+  for (const params of [
+    { ...bore, counterDepthMm: 1 }, { ...bore, counterDiameterMm: 4 }, { ...step, angleDeg: 90 },
+    { ...bore, fitMm: -0.1 }, { ...bore, axisZ: 0 }, { ...bore, axisZ: 2 }, { ...bore, centerXMm: 10001 },
+    { ...bore, diameterMm: 1000 }, { ...bore, depthMm: 0 }, tap,
+  ]) expect((await evaluate(drilling(params))).opens).toBe(0);
+  for (const params of [bore, { ...step, pitchMm: 1 }, { ...tap, pitchMm: 0.2 }, { ...tap, hand: -1 }]) {
+    expect((await evaluate(drilling(params, "tap-profile"))).opens).toBe(0);
+  }
+});
+
+test("check final shoulder, root, blind floor and axis against the named cap with numerical reserve", async () => {
+  const invalid = { ok: false, reason: "invalid-feature", inputId: "mount/1", reference: "pad/start" } as const;
+  for (const p of [
+    { ...bore, axisZ: -1 }, { ...bore, depthMm: 4.999 }, { ...step, counterDiameterMm: 3.15 },
+    { ...step, counterDepthMm: 2.999 }, { ...step, centerXMm: 1.9 }, { ...bore, centerXMm: 6.8 },
+  ]) expect((await evaluate(drilling(p), prism())).result).toEqual(invalid);
+  for (const p of [
+    { ...tap, centerXMm: 1.8 }, { ...tap, depthMm: 2.5 }, { ...tap, depthMm: 1 },
+    { ...tap, depthMm: 3.2, pitchMm: 1.6 }, { ...tap, pitchMm: 0.5 },
+  ]) expect((await evaluate(drilling(p, "tap-profile"), prism())).result).toEqual(invalid);
+  const lost = drilling(bore, "hole-profile", "other/end");
+  expect((await evaluate(lost, prism())).result).toMatchObject({ reason: "missing-reference", reference: "other/end" });
+});
+
+// The packed tests use real exchanged B-reps. Here, assert the cut tools
+// and classification requests without booting a geometry engine.
+function boreModel(extra = 0, sign = 1) {
+  const model = prism(), k = model.engine;
+  const { getVolume, getSubShapes, getBoundingBox } = k;
+  const tools: number[][] = [];
+  const pilot = 360 - Math.PI * 1.6 ** 2 * 3;
+  k.getVolume = id => id === 80 ? pilot : id === 81 ? pilot - extra : getVolume(id);
+  k.getSubShapes = (id, type) => id >= 80 && type === "solid" ? [id] : getSubShapes(id, type);
+  k.getBoundingBox = id => id === 70
+    ? { xmin: 0.9, xmax: 5.1, ymin: 0.9, ymax: 5.1, zmin: sign === 1 ? 0 : 2, zmax: sign === 1 ? 3 : 5 }
+    : getBoundingBox(id);
+  k.makeCylinder = (radius, height) => { tools.push([radius, height]); return 60; };
+  k.translate = (_, ...xyz) => { tools.at(-1)!.push(...xyz); return 61; };
+  k.cut = stock => stock === 20 ? 80 : 81;
+  const grooves: unknown[][] = [];
+  k.threadGroove = (...args) => { grooves.push(args); return 70; };
+  return { ...model, tools, grooves };
+}
+
+test("fit applies to the pilot once; counter diameter stays final and the far cap reverses the cutter", async () => {
+  const simple = boreModel();
+  expect((await evaluate(drilling(bore), simple)).result.ok).toBe(true);
+  expect(simple.tools).toEqual([[1.6, 4, 3, 3, -1]]);
+  const model = boreModel(Math.PI * (4 - 1.6 ** 2));
+  const counter = drilling({ ...step, axisZ: -1 }, "hole-profile", "pad/end");
+  const { result } = await evaluate(counter, model);
+  expect(result.ok && result.outputs.map(out => out.id)).toEqual(["mount/1"]);
+  expect(model.tools).toEqual([[1.6, 4, 3, 3, 2], [2, 2, 3, 3, 4]]);
+  expect((await evaluate(counter, boreModel())).result).toEqual({ ok: false, reason: "failed" });
+});
+
+test("bind pitch and phase to both directed axes; refuse a no-op groove, wrong flank or overtravel", async () => {
+  const extra = Math.PI * 3 * (0.45 * 1.6 + 11 / 120);
+  for (const sign of [1, -1]) {
+    const trial = drilling({ ...tap, axisZ: sign }, "tap-profile", sign === 1 ? "pad/start" : "pad/end");
+    const model = boreModel(extra, sign);
+    const z = sign === 1 ? 0 : 5;
+    const samples: number[][] = [];
+    Object.assign(model.engine, {
+      classifyPoint(_: number, p: { x: number; y: number; z: number }) {
+        samples.push([p.x, p.y, p.z]);
+        return samples.length % 2 === 1 ? "out" : "in";
+      },
+    });
+    expect((await evaluate(trial, model)).result.ok).toBe(true);
+    expect(model.grooves[0]).toMatchObject([{ x: 3, y: 3, z }, { x: 0, y: 0, z: sign },
+      { coverRadius: 1.6, rootRadius: 2.1, pitch: 1, phase: sign === 1 ? 0 : 0.5 }]);
+    expect(samples.length).toBe(24);
+    expect(samples[2]).toEqual([3, 3 + sign * 1.85, z + sign * 0.3]);
+    Object.assign(model.engine, { classifyPoint: () => "in" });
+    expect((await evaluate(trial, model)).result).toEqual({ ok: false, reason: "failed" });
+  }
+  const trial = drilling(tap, "tap-profile");
+  const over = boreModel(extra);
+  const bounds = over.engine.getBoundingBox;
+  over.engine.getBoundingBox = id => id === 70 ? { ...bounds(id), zmax: 3.001 } : bounds(id);
+  expect((await evaluate(trial, over)).result).toEqual({ ok: false, reason: "failed" });
+  expect((await evaluate(trial, boreModel())).result).toEqual({ ok: false, reason: "failed" });
+  expect((await evaluate(trial, boreModel(extra))).result).toEqual({ ok: false, reason: "unsupported" });
+});
+
 test("admit signed draft angles but refuse zero, extras, excess, reversed selections and split edges", async () => {
   const draft = (trial = finishing(), parameters: Recipe["parameters"] = { angleDeg: -5 }) =>
     ({ ...trial, recipe: { ...trial.recipe, operation: "solid.draft-profile", parameters } });

@@ -11,6 +11,7 @@ import { isOccurrence, occurrences } from "./occurrences";
 import { isOutline, markPrism, readOutline } from "./prism-outline";
 import { locateCap, readCap } from "./prism-cap";
 import { draftPrism, shellPrism } from "./prism-walls";
+import { capFeature, drillPrism, isHole } from "./prism-holes";
 
 type Point = { x: number; y: number; z: number };
 type Bounds = { xmin: number; ymin: number; zmin: number; xmax: number; ymax: number; zmax: number };
@@ -246,7 +247,7 @@ async function pristine(k: SolidKernel, profile: Profile, depth: number, stock: 
 }
 
 function requestPick(recipe: Recipe, sources: readonly Blob[]) {
-  if (recipe.operation === "solid.shell-profile") return readCap(recipe, sources);
+  if (capFeature(recipe.operation)) return readCap(recipe, sources);
   return isOutline(recipe.operation) ? readOutline(recipe, sources) : readSelection(recipe, sources);
 }
 
@@ -260,6 +261,7 @@ function applyFeature(k: SolidKernel, recipe: Recipe, stock: number, pick: Selec
   }
   const cap = locateCap(k, stock, pick);
   if (typeof cap !== "number") return cap;
+  if (isHole(recipe.operation)) return drillPrism(k, stock, pick, recipe.parameters, result => oneResult(k, result));
   return shellPrism(k, stock, cap, pick, recipe.parameters["wallMm"]!);
 }
 
@@ -314,7 +316,7 @@ export async function buildSolid(k: SolidKernel, recipe: Recipe, sources: readon
   const { operation, inputs } = recipe;
   if (isSections(operation)) return fromSections(k, recipe, sources);
   if (isProfile(operation)) return fromSketch(k, recipe, sources);
-  if (isFinish(operation) || isOutline(operation) || operation === "solid.shell-profile") return finishPrism(k, recipe, sources);
+  if (isFinish(operation) || isOutline(operation) || capFeature(operation)) return finishPrism(k, recipe, sources);
   if (inputs.length === 0) return construct(k, recipe);
   if (operation === "solid.import") return body(recipe.outputs[0]!.id, await imported(k, sources[0]!));
   return fromBodies(k, recipe, sources);
