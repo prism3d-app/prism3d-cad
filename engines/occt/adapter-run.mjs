@@ -83,7 +83,7 @@ try {
   }
   for (const [name, body] of [["occt.js", adapter], ["adapter-worker.mjs", worker], ["precision.js", readFileSync("precision.js")],
     ["profile.mjs", readFileSync("test/profile.mjs")], ["section.mjs", readFileSync("test/section.mjs")],
-    ["sketch-worker.js", sketchWorker],
+    ["sketch-worker.js", sketchWorker], ["edge.mjs", readFileSync("test/edge.mjs")],
     ["exercise.mjs", readFileSync("test/exercise.mjs")]]) {
     await page.route(`${origin}/${name}`, route => route.fulfill({ contentType: "text/javascript", body }));
   }

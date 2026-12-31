@@ -3,6 +3,7 @@ import { OcctKernel } from "./dist/index.js";
 import { bore, digest as hash, edited, initial, moved, pocket, precisionCaller } from "./precision.js";
 import { profileCases } from "./profile.mjs";
 import { sectionCases } from "./section.mjs";
+import { edgeCases } from "./edge.mjs";
 
 const box = { lengthMm: 40, widthMm: 24, heightMm: 20 };
 
@@ -157,7 +158,8 @@ async function featureCases(k, call, sketchPins) {
   }
   const profile = await profileCases(k, sketchPins, call, input, record);
   const sections = await sectionCases(k, sketchPins, call, input, record);
-  return { bodies, profile, sections, flank, impossible, preserved: await hash(stock) === edge.sha256 };
+  const finishes = await edgeCases(k, sketchPins, call, input, record);
+  return { bodies, profile, sections, finishes, flank, impossible, preserved: await hash(stock) === edge.sha256 };
 }
 
 export async function exercise(pins, sketchPins) {

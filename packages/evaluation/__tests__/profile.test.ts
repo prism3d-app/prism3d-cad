@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import type { Recipe, Source } from "@prism3d/cad";
 import { bindAdapter } from "@prism3d/cad/adapter";
 import {
-  brepFormat, occtAdapter, profileFormat, runOcct, type ProfileBinding, type SolidKernel, type SolidRequest,
+  brepFormat, occtAdapter, prismSelectionFormat, profileFormat, runOcct,
+  type PrismSelection, type ProfileBinding, type SolidKernel, type SolidRequest,
 } from "@prism3d/cad/occt";
 import { sketchFormat, sketchReferences, solutionFormat, type Sketch } from "@prism3d/cad/planegcs";
 
@@ -324,4 +325,128 @@ test("blind cut retains its stock; no through inference, remapping or partial di
   expect((await evaluate(trial, model)).result).toEqual({ ...repair, reason: "split-reference" });
   model.engine.getSubShapes = (id, type) => id === 20 ? [25, 25] : original(id, type);
   expect((await evaluate(trial, model)).result).toEqual({ ...repair, reason: "ambiguous-reference" });
+});
+
+const pair = ["pad/end", "pad/side/e0"];
+const triangle = () => polygon([[0, 0], [12, 0], [0, 12]]);
+
+function finishing(edit: Partial<PrismSelection> = {}, refs = pair, trial = triangle(), stock = "\x01") {
+  const extrudeJson = JSON.stringify(trial.recipe, null, 2);
+  const selection: PrismSelection = {
+    extrudeJson, recipeSha256: digest(extrudeJson), bodySha256: digest(stock),
+    producer: "pad", sketchStep: "panel", item: "e0", from: "p0", to: "p1", ...edit,
+  };
+  const text = JSON.stringify(selection);
+  const inputs = [port("mount/1", brepFormat, stock, refs), ...trial.recipe.inputs,
+    port("feature/selection", prismSelectionFormat, text)];
+  const recipe = { ...trial.recipe, inputs, operation: "solid.fillet-profile", parameters: { radiusMm: 2 } };
+  return { ...trial, recipe, blobs: [new Blob([stock]), ...trial.blobs, new Blob([text])], selection };
+}
+
+// Reimport enumerates the faces in reverse. Only the incidence query
+// supplies the selected handle, and curve parameter order is immaterial.
+function prism(spans = [[12, 0]], cap = 2) {
+  const model = kernel(false), k = model.engine;
+  const { getVolume, getSubShapes } = k;
+  const used: number[] = [];
+  k.fromBREPBinary = () => 20;
+  k.getVolume = id => id === 7 ? 330 : getVolume(id);
+  k.getSubShapes = (id, type) => id === 20 ? [...model.faces].reverse() : getSubShapes(id, type);
+  k.fillet = k.chamfer = (_, edges) => { used.push(...edges); return 7; };
+  Object.assign(k, {
+    sharedEdges: (a: number, b: number) => a === cap && b === 3 ? spans.map((_, i) => 30 + i) : [],
+    curveType: () => "line", curveParameters: () => ({ first: 0, last: 1 }),
+    curvePointAtParam: (edge: number, t: number) => ({ x: spans[edge - 30]![t], y: 0, z: cap === 2 ? 5 : 0 }),
+  });
+  return { ...model, used };
+}
+
+test("resolve unordered incident names with directed witnesses, not face or curve traversal order", async () => {
+  for (const cap of [1, 2]) {
+    const model = prism(undefined, cap);
+    const example = finishing({}, ["pad/side/e0", cap === 1 ? "pad/start" : "pad/end"]);
+    const { result } = await evaluate(example, model);
+    expect(result.ok && result.outputs.map(o => o.id)).toEqual(["mount/1"]);
+    const recipe = { ...example.recipe, operation: "solid.chamfer-profile", parameters: { distanceMm: 1 } };
+    expect((await evaluate({ ...example, recipe }, model)).result.ok).toBe(true);
+    expect(model.used).toEqual([30, 30]);
+  }
+});
+
+test("reject extra qualifiers, identical names, missing witnesses and unsupported occurrence shapes", async () => {
+  const model = prism();
+  for (const extra of [{ near: ["pad/start"] }, { place: [1, 0, 0] }, { from: "" }, { producer: "pad/other" }]) {
+    const edit = { ...finishing().selection, ...extra };
+    expect((await evaluate(finishing(edit), model)).result).toEqual({ ok: false, reason: "unsupported" });
+  }
+  for (const refs of [["pad/end"], ["pad/end", "pad/end"], [...pair, "other"]]) {
+    expect((await evaluate(finishing({}, refs), model)).opens).toBe(0);
+  }
+  const trial = finishing();
+  for (const change of [{ id: "mount/1" }, { id: "other" }, { references: ["near"] }, { bytes: 131073 }]) {
+    const inputs = [...trial.recipe.inputs.slice(0, 4), { ...trial.recipe.inputs[4]!, ...change }];
+    expect((await evaluate({ ...trial, recipe: { ...trial.recipe, inputs } }, model)).opens).toBe(0);
+  }
+  expect(model.used).toEqual([]);
+});
+
+test("bind the exact extrusion recipe, all pins, source ports, directed items and pristine stock bytes", async () => {
+  const model = prism(), { extrudeJson } = finishing().selection;
+  const original = triangle().recipe;
+  for (const changes of [
+    { operation: "solid.extrude" }, { toleranceMm: 0.01 }, { pins: { ...pins, adapter: pins.extension } },
+    { pins: { ...pins, extension: pins.engine } }, { pins: { ...pins, engine: pins.adapter } },
+    { outputs: [{ id: "other", representation: brepFormat }] }, { inputs: [] },
+    { inputs: original.inputs.map((s, i) => i ? s : { ...s, references: [...s.references].reverse() }) },
+    { inputs: original.inputs.map(s => ({ ...s, sha256: pins.engine })) },
+  ]) {
+    const text = JSON.stringify({ ...original, ...changes });
+    const trial = finishing({ extrudeJson: text, recipeSha256: digest(text) });
+    expect((await evaluate(trial, model)).result.ok).toBe(false);
+  }
+  for (const edit of [{ extrudeJson: extrudeJson + "\n" }, { bodySha256: pins.engine }, { sketchStep: "lost" },
+    { producer: "elsewhere" }, { item: "e1" }]) {
+    expect((await evaluate(finishing(edit), model)).result.ok).toBe(false);
+  }
+  const swapped = finishing({}, pair, triangle(), "\x02");
+  expect((await evaluate(swapped, model)).result).toEqual({ ok: false, reason: "unsupported" });
+  const crossed = polygon([[0, 0], [12, 12], [0, 12], [12, 0]]);
+  expect((await evaluate(finishing({}, pair, crossed), model)).result).toMatchObject({ inputId: "profile/source", reason: "invalid-feature" });
+  expect(model.used).toEqual([]);
+});
+
+test("refuse lost, reversed, oversize, ambiguous and partitioned edges without choosing a fragment", async () => {
+  const repair = { ok: false, inputId: "mount/1", reference: "pad/side/e0" } as const;
+  const lost = finishing({ item: "gone" }, ["pad/side/gone", "pad/end"]);
+  expect((await evaluate(lost, prism())).result).toEqual({ ...repair, reason: "missing-reference", reference: "pad/side/gone" });
+  const reverse = finishing({ from: "p1", to: "p0" });
+  const large = finishing();
+  large.recipe.parameters.radiusMm = 5;
+  for (const trial of [reverse, large]) {
+    expect((await evaluate(trial, prism())).result).toEqual({ ...repair, reason: "invalid-feature" });
+  }
+  for (const [model, reason] of [
+    [prism([]), "missing-reference"], [prism([[0, 12], [12, 0]]), "ambiguous-reference"],
+    [prism([[0, 11]]), "ambiguous-reference"], [prism([[12, 8], [0, 8]]), "split-reference"],
+  ] as const) {
+    expect((await evaluate(finishing(), model)).result).toEqual({ ...repair, reason });
+    expect(model.used).toEqual([]);
+  }
+  const curved = prism();
+  Object.assign(curved.engine, { curveType: () => "circle" });
+  expect((await evaluate(finishing(), curved)).result).toEqual({ ...repair, reason: "ambiguous-reference" });
+});
+
+test("merged wall origins are not two distinct faces; reject before querying incidence", async () => {
+  const model = prism();
+  const { getSubShapes } = model.engine;
+  model.engine.getSubShapes = (id, type) => {
+    if (id === 20) {
+      model.edges.set(3, [10, 11, 12]);
+      model.edges.delete(4);
+    }
+    return getSubShapes(id, type);
+  };
+  expect((await evaluate(finishing(), model)).result).toMatchObject({ ok: false, reason: "ambiguous-reference" });
+  expect(model.used).toEqual([]);
 });

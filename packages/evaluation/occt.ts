@@ -3,9 +3,11 @@ import { sha256, type Pins, type Recipe, type Reply, type Signature } from "./pr
 import { buildSolid, type SolidKernel } from "./solid";
 import { bodyLimit, bore, solidSession, xyz, type SolidRequest } from "./solid-worker";
 import { isProfile, profileAdmission, profileInputs } from "./profile";
+import { isFinish, prismSelectionFormat, selectionAdmission } from "./prism-selection";
 
 export type { SolidKernel, SolidRequest };
 export { profileFormat, type ProfileBinding } from "./profile";
+export { prismSelectionFormat, type PrismSelection } from "./prism-selection";
 export const brepFormat = "solid.occt.binary.v4";
 export const stepFormat = "solid.step";
 
@@ -19,6 +21,8 @@ const definitions = [
   operation("extrude-profile", profileInputs, []),
   operation("cut-profile", [brepFormat, ...profileInputs], []),
   operation("revolve-profile", profileInputs, []),
+  operation("fillet-profile", [brepFormat, ...profileInputs, prismSelectionFormat], ["radiusMm"]),
+  operation("chamfer-profile", [brepFormat, ...profileInputs, prismSelectionFormat], ["distanceMm"]),
   operation("revolve", [], ["innerMm", "outerMm", "heightMm", "angleDeg"]),
   operation("sweep", [], ["sideMm", "heightMm"]),
   operation("loft", [], ["sideMm", "endMm", "heightMm"]),
@@ -72,16 +76,21 @@ function validParameters(recipe: Recipe) {
   return keys.every(key => inRange(key, recipe.parameters));
 }
 
+function admission(recipe: Recipe) {
+  if (isProfile(recipe.operation)) return profileAdmission(recipe);
+  if (!validParameters(recipe)) return "unsupported";
+  if (isFinish(recipe.operation)) return selectionAdmission(recipe);
+  return validRoles(recipe) ? undefined : "unsupported";
+}
+
 /** One host-created disposable worker per operation. The SDK never loads a kernel. */
 export function occtAdapter(pins: Pins, createWorker: () => Worker): Adapter {
   const operations: Signature[] = structuredClone(definitions.map(d => d.signature));
   return {
     description: { pins, operations },
     requirements(recipe) {
-      if (isProfile(recipe.operation)) {
-        const refusal = profileAdmission(recipe);
-        if (refusal) return refusal === "limit" ? "limit" : null;
-      } else if (!validParameters(recipe) || !validRoles(recipe)) return null;
+      const refusal = admission(recipe);
+      if (refusal) return refusal === "limit" ? "limit" : null;
       if (recipe.inputs.some(input => input.bytes > bodyLimit)) return "limit";
       return { workingBytes: 1024 ** 3, outputBytes: bodyLimit * recipe.outputs.length, errorMm: 0.001 };
     },

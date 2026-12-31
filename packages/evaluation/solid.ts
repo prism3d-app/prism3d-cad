@@ -2,7 +2,9 @@ import type { Failure, Recipe, Repair, Source } from "./protocol";
 import { constructProfile, finish, type FeatureKernel } from "./features";
 import { isProfile, readProfile } from "./profile";
 import { revolveProfile } from "./profile-turn";
-import { checkWalls, type Profile } from "./profile-wire";
+import { prismFaces, type Profile } from "./profile-wire";
+import { isFinish, readSelection } from "./prism-selection";
+import { finishEdge } from "./prism-edge";
 
 type Point = { x: number; y: number; z: number };
 type Bounds = { xmin: number; ymin: number; zmin: number; xmax: number; ymax: number; zmax: number };
@@ -73,7 +75,8 @@ function extrudeProfile(k: SolidKernel, profile: Profile, depth: number) {
     if (typeof result !== "number") return result;
     shape = result;
   }
-  if (Math.abs(k.getVolume(shape) - profile.area * depth) > 0.001 || !checkWalls(k, shape, profile, depth)) return "failed";
+  if (Math.abs(k.getVolume(shape) - profile.area * depth) > 0.001) return "failed";
+  if (!(prismFaces(k, shape, profile, depth) instanceof Map)) return "failed";
   return shape;
 }
 
@@ -225,6 +228,28 @@ async function load(k: SolidKernel, blob: Blob) {
   return single(k, k.fromBREPBinary(new Uint8Array(await blob.arrayBuffer())));
 }
 
+async function pristine(k: SolidKernel, profile: Profile, depth: number, stock: Blob) {
+  // A coherent digest pair alone doesn't establish that this is the
+  // original, unmodified extrusion. Replay it before importing stock.
+  const replay = extrudeProfile(k, profile, depth);
+  if (typeof replay !== "number") return replay;
+  const bytes = new Uint8Array(await stock.arrayBuffer());
+  const expected = k.toBREPBinary(replay);
+  if (expected.length !== bytes.length || !expected.every((b, i) => b === bytes[i])) return "unsupported";
+  return single(k, k.fromBREPBinary(bytes));
+}
+
+async function finishPrism(k: SolidKernel, recipe: Recipe, sources: readonly Blob[]): Promise<Built> {
+  const pick = await readSelection(recipe, sources);
+  if (typeof pick === "string") return { ok: false, reason: pick };
+  if ("reason" in pick) return { ok: false, ...pick };
+  const stock = await pristine(k, pick.profile, pick.depth, sources[0]!);
+  if (typeof stock !== "number") return { ok: false, reason: stock };
+  const result = finishEdge(k, stock, pick, recipe);
+  if (typeof result === "object") return { ok: false, ...result };
+  return body(pick.inputId, typeof result === "number" ? oneResult(k, result) : result);
+}
+
 async function fromSketch(k: SolidKernel, recipe: Recipe, sources: readonly Blob[]): Promise<Built> {
   const checked = await readProfile(recipe, sources);
   if (typeof checked === "string") return { ok: false, reason: checked };
@@ -242,6 +267,7 @@ export async function buildSolid(k: SolidKernel, recipe: Recipe, sources: readon
   const { operation, inputs } = recipe;
   const id = recipe.outputs[0]!.id;
   if (isProfile(operation)) return fromSketch(k, recipe, sources);
+  if (isFinish(operation)) return finishPrism(k, recipe, sources);
   if (inputs.length === 0) return construct(k, recipe);
   if (operation === "solid.import") return body(id, await imported(k, sources[0]!));
   const first = await load(k, sources[0]!);
