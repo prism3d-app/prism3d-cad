@@ -75,12 +75,17 @@ async function bytesMatch(data: Blob, port: { bytes: number; sha256: string }) {
     await sha256(await data.arrayBuffer()) === port.sha256;
 }
 
+function rectangularStock(recipe: Recipe) {
+  const source = recipe.inputs[0]!;
+  return source.id === recipe.outputs[0]!.id && source.space === "design" &&
+    source.references.length === 1 && source.references[0] === "stock/top";
+}
+
 async function input(recipe: Recipe, stock: SolidEvidence["stock"]) {
   const source = recipe.inputs[0];
   if (!source) return stock === null ? undefined : "invalid-request";
   if (!stock) return "missing-input";
-  if (source.id !== recipe.outputs[0]!.id || source.space !== "design") return "unsupported";
-  if (source.references.length !== 1 || source.references[0] !== "stock/top") return "unsupported";
+  if (!rectangularStock(recipe)) return "unsupported";
   if (!hash(stock.revisionSha256) || ![stock.lengthMm, stock.widthMm, stock.heightMm].every(positive)) {
     return "invalid-request";
   }
@@ -147,18 +152,27 @@ function sameIntent(a: Recipe, b: Recipe) {
     Object.entries(a.parameters).every(([key, value]) => b.parameters[key] === value);
 }
 
+function blankSize(p: Recipe["parameters"], stock: SolidEvidence["stock"]) {
+  if (stock) {
+    const { lengthMm: length, widthMm: width, heightMm: height } = stock;
+    return { length, width, height, top: height, left: 0, faces: 6, volume: length * width * height };
+  }
+  const length = p["lengthMm"]!, width = p["widthMm"]!, height = p["heightMm"]!, top = p["thicknessMm"]!;
+  if (height - top < 0.001) return;
+  return { length, width, height, top, left: top, faces: 8, volume: width * top * (length + height - top) };
+}
+
 function expected(recipe: Recipe, stock: SolidEvidence["stock"]): Measurements | undefined {
-  const p = recipe.parameters;
-  const length = stock?.lengthMm ?? p["lengthMm"]!, width = stock?.widthMm ?? p["widthMm"]!;
-  const height = stock?.heightMm ?? p["heightMm"]!, top = stock ? height : p["thicknessMm"]!;
+  const p = recipe.parameters, blank = blankSize(p, stock);
+  if (!blank) return;
+  const { length, width, height, top, left } = blank;
   const x = p["centerXMm"]!, y = p["centerYMm"]!, radius = p["radiusMm"]!, depth = p["depthMm"]!;
   const floor = top - depth;
-  const clearance = Math.min(x - (stock ? 0 : top), length - x, y, width - y) - radius;
-  if (clearance < 0.001 || (floor !== 0 && floor < 0.001) || (!stock && height - top < 0.001)) return;
-  const blank = stock ? length * width * height : width * top * (length + height - top);
-  const volumeMm3 = blank - Math.PI * radius ** 2 * depth;
+  const clearance = Math.min(x - left, length - x, y, width - y) - radius;
+  if (clearance < 0.001 || (floor !== 0 && floor < 0.001)) return;
+  const volumeMm3 = blank.volume - Math.PI * radius ** 2 * depth;
   if (!positive(volumeMm3)) return;
-  return { length, width, height, x, y, radius, depth, floor, volumeMm3, faces: (stock ? 6 : 8) + (floor ? 2 : 1) };
+  return { length, width, height, x, y, radius, depth, floor, volumeMm3, faces: blank.faces + (floor ? 2 : 1) };
 }
 
 function lineage(read: SolidReadback, required: Datum[]) {

@@ -8,6 +8,11 @@ const bore = { centerXMm: 28, centerYMm: 12, radiusMm: 3, depthMm: 4 };
 const size = { lengthMm: 40, widthMm: 24, heightMm: 20 };
 const digest = (value: string) => new Bun.CryptoHasher("sha256").update(value).digest("hex");
 
+function measured(holes: boolean) {
+  return { length: 40, width: 24, height: 20, x: 28, y: 12, radius: 3, depth: 4,
+    floor: holes ? 16 : 0, volumeMm3: (holes ? 19200 : 5376) - 36 * Math.PI, faces: holes ? 8 : 9 };
+}
+
 async function side(representation: SolidEvidence["representation"], holes: boolean): Promise<SolidEvidence> {
   const pins = { engine: digest(representation), adapter: digest(`a:${representation}`), extension: digest(`e:${representation}`) };
   const stock = new Blob([representation]);
@@ -20,7 +25,7 @@ async function side(representation: SolidEvidence["representation"], holes: bool
       references: ["stock/top"], space: "design", units: "mm" }] : [],
     outputs: [{ id, representation }],
   };
-  const operations = [{ operation: recipe.operation, version: 1, inputs: holes ? [representation] : [], outputs: [representation] }];
+  const operations = [{ operation: recipe.operation, version: 1, inputs: recipe.inputs.map(p => p.representation), outputs: [representation] }];
   const client = new Evaluator({ pins, operations }, { maxInputBytes: 1024, maxOutputBytes: 1024, timeoutMs: 1000 },
     async job => ({ id: job.id, recipeSha256: job.recipeSha256, ok: true,
       outputs: [{ id, representation, data: new Blob([`fixture:${representation}`]) }] }));
@@ -36,8 +41,7 @@ async function side(representation: SolidEvidence["representation"], holes: bool
       bytes: port.bytes, validSingleSolid: true, space: "design", units: "mm", approach: "-Z",
       errorMm: 1e-5, volumeErrorMm3: 1e-6,
       matches: { "bore/axis": [`${representation}/axis`], "stock/top": ["stock/top"] },
-      measurements: { length: 40, width: 24, height: 20, x: 28, y: 12, radius: 3, depth: 4,
-        floor: holes ? 16 : 0, volumeMm3: (holes ? 19200 : 5376) - 36 * Math.PI, faces: holes ? 8 : 9 },
+      measurements: measured(holes),
     },
   };
 }

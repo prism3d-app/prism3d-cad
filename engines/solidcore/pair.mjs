@@ -17,16 +17,18 @@ async function stock(data, representation) {
 async function sample(call, parameters, input, build, measure) {
   const { pins, readerSha256, representation } = build;
   const name = input ? "stock" : "bracket";
+  let json;
   const start = performance.now();
-  const receipt = await call(input ? "holes" : "bracket", parameters, input ? [input] : [], [name]);
+  const receipt = await call(input ? "holes" : "bracket", parameters, input ? [input] : [], [name], "run",
+    original => { json = original; });
   const elapsedMs = performance.now() - start;
   if (!receipt.ok) throw Error(receipt.reason);
   const port = receipt.outputs.find(output => output.id === name);
-  const { id, recipeSha256, recipe } = receipt.provenance;
+  const { id, recipeSha256 } = receipt.provenance;
   const measurements = await measure(port);
   const revisionSha256 = await digest(new Blob(["origin XYZ; 40x24x20 mm; stock revision 1"]));
   return {
-    receipt, json: JSON.stringify(recipe), elapsedMs, representation, pins, readerSha256,
+    receipt, json, elapsedMs, representation, pins, readerSha256,
     stock: input ? { data: input.data, revisionSha256, ...size } : null,
     readback: {
       id, recipeSha256, readerSha256, outputId: port.id, outputSha256: port.sha256, bytes: port.bytes,
@@ -54,6 +56,18 @@ async function solidcore(build, native) {
   return sides;
 }
 
+function verticalBore(kernel, faces) {
+  const curved = faces.filter(face => kernel.surfaceType(face) !== "plane");
+  if (curved.length !== 1) throw Error("Expected one curved face");
+  const [face] = curved;
+  const { kind, radius, axis, location } = kernel.surfaceData(face);
+  if (kind !== "cylinder" || Math.hypot(axis.x, axis.y, axis.z - 1) > 1e-5) throw Error("Expected vertical cylinder");
+  const box = kernel.getBoundingBox(face);
+  if (Math.abs(box.xmax - box.xmin - 2 * radius) > 1e-5 ||
+      Math.abs(box.ymax - box.ymin - 2 * radius) > 1e-5) throw Error("Unexpected cylinder extents");
+  return { x: location.x, y: location.y, radius, floor: box.zmin, depth: box.zmax - box.zmin };
+}
+
 function readOcct(kernel) {
   return async port => {
     const shape = kernel.fromBREPBinary(new Uint8Array(await port.data.arrayBuffer()));
@@ -61,17 +75,9 @@ function readOcct(kernel) {
     const { xmin, ymin, zmin, xmax, ymax, zmax } = kernel.getBoundingBox(shape);
     if (xmin || ymin || zmin) throw Error("Wrong solid origin");
     const faces = kernel.getSubShapes(shape, "face");
-    const bores = faces.filter(face => kernel.getFaceCylinderData(face));
-    if (bores.length !== 1) throw Error("Expected one bore");
-    const [face] = bores;
-    const { radius } = kernel.getFaceCylinderData(face);
-    const box = kernel.getBoundingBox(face);
-    if (Math.abs(box.xmax - box.xmin - 2 * radius) > 1e-5 ||
-        Math.abs(box.ymax - box.ymin - 2 * radius) > 1e-5) throw Error("Unexpected cylinder extents");
     return {
       length: xmax, width: ymax, height: zmax, faces: faces.length, volumeMm3: kernel.getVolume(shape),
-      x: (box.xmin + box.xmax) / 2, y: (box.ymin + box.ymax) / 2, radius,
-      floor: box.zmin, depth: box.zmax - box.zmin,
+      ...verticalBore(kernel, faces),
     };
   };
 }
