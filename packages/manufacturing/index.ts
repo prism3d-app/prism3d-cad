@@ -7,6 +7,8 @@ import { measureOpening } from "./opening.ts";
 import { matchesPose, snapshotPlan } from "./plan.ts";
 
 export type { CheckedPart, ManufacturingPlan, ManufacturingResult, Opening, OpeningCheck, Part, Refused } from "./contract.ts";
+export { tessellateSolid, type Conversion } from "./tessellate.ts";
+export type { TessellationKernel } from "./patches.ts";
 
 type Receipt = Extract<Result, { ok: true }>;
 

@@ -3,10 +3,12 @@ import { bindAdapter } from "@prism3d/cad/adapter";
 import { manifoldAdapter, meshFormat } from "@prism3d/cad/manifold";
 import { validateManufacturing, type ManufacturingPlan, type Part } from "@prism3d/cad/manufacturing";
 import { brepFormat, occtAdapter } from "@prism3d/cad/occt";
-import { cutter, miniature, plinth } from "./hybrid-fixture.ts";
+import { cutter, miniature } from "./hybrid-fixture.ts";
 
 // The existing host worker imports this same packed bundle at /occt.js.
 export { runOcct } from "@prism3d/cad/occt";
+export { tessellateSolid, validateManufacturing } from "@prism3d/cad/manufacturing";
+export { brepFormat, meshFormat };
 
 const limits = { maxInputBytes: 131072, maxOutputBytes: 262144, timeoutMs: 15000, maxWorkingBytes: 32 * 1024 ** 2 };
 const toleranceMm = 0.001;
@@ -128,8 +130,8 @@ async function join(run: Run, base: Operand, figure: Operand) {
   return { first, retained, retry, refusals: [gap, point, budget, cancel].map(c => c.result) };
 }
 
-export async function compose(pins: Pins, solid: Blob, tessellation: Parameters<typeof plinth>[0]) {
-  const base = await input("stock", plinth(tessellation), design);
+export async function compose(pins: Pins, solid: Blob, plinth: Blob) {
+  const base = await input("stock", plinth, design);
   const model = miniature();
   const figure = await input("sculpt", model.original, place(12, 10, 5));
   const edited = await input("sculpt", model.edited, place(12, 10, 5));

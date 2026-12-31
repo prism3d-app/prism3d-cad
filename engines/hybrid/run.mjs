@@ -12,30 +12,29 @@ const worker = asset("boolean-worker.js");
 const caller = asset("hybrid.js");
 const wasm = checkedBytes("boolean.wasm", asset("boolean.wasm"));
 const solidWorker = readFileSync(new URL("../occt/adapter-worker.mjs", import.meta.url));
+const conversion = readFileSync(new URL("./conversion-worker.mjs", import.meta.url));
+const curved = readFileSync(new URL("./curved.mjs", import.meta.url));
 const pins = {
   solid: {
     engine: hash(archive("package/dist/occt-wasm.wasm")),
     adapter: hash(Buffer.concat([caller, solidWorker])),
     extension: hash(archive("occt-wasm.tgz")),
   },
+  converter: {
+    engine: hash(archive("package/dist/occt-wasm.wasm")),
+    adapter: hash(Buffer.concat([caller, conversion])),
+    extension: hash(archive("occt-wasm.tgz")),
+  },
+  validator: hash(Buffer.concat([caller, curved])),
   mesh: { engine: hash(wasm), adapter: hash(worker), extension: hash(Buffer.concat([caller, worker, wasm])) },
 };
 
-async function exercise({ solid, mesh }) {
-  const { OcctKernel } = await import("/dist/index.js");
+async function exercise({ solid, mesh, converter }) {
+  const { exerciseConversion } = await import("/curved.mjs");
   const { baseSolid, compose } = await import("/occt.js");
   const { data } = await baseSolid(solid);
-  const wasm = await (await fetch("/dist/occt-wasm.wasm")).arrayBuffer();
-  let tessellation;
-  {
-    using kernel = await OcctKernel.init({ wasm });
-    const shape = kernel.fromBREPBinary(new Uint8Array(await data.arrayBuffer()));
-    if (!kernel.isValid(shape) || !kernel.isSolid(shape) || Math.abs(kernel.getVolume(shape) - 2400) > 1e-6) {
-      throw Error("Unexpected plinth B-rep");
-    }
-    tessellation = kernel.tessellate(shape, { linearDeflection: 0.001, relative: false });
-  }
-  return compose(mesh, data, tessellation);
+  const { plinth, reports } = await exerciseConversion(converter, data);
+  return { ...await compose(mesh, data, plinth), reports };
 }
 
 async function cold(browser) {
@@ -47,6 +46,7 @@ async function cold(browser) {
     await page.route(`${origin}/dist/${name}`, route => route.fulfill({ path: `target/occt-package/package/dist/${name}` }));
   }
   for (const [name, body] of [["occt.js", caller], ["adapter-worker.mjs", solidWorker],
+    ["conversion-worker.mjs", conversion], ["curved.mjs", curved],
     ["boolean-worker.js", worker], ["boolean.wasm", wasm]]) {
     const contentType = name.endsWith(".wasm") ? "application/wasm" : "text/javascript";
     await page.route(`${origin}/${name}`, route => route.fulfill({ contentType, body }));

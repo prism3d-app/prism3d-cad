@@ -114,6 +114,10 @@ with an adopted mesh operation. Only the caller can change the design.
 
 ## Check printable outputs
 
+`tessellateSolid` converts [bounded OCCT solids](docs/tessellation.md)
+to placed meshes with named triangle spans and measured error bounds.
+It does not replace the editable solid or approve a preview for printing.
+
 `@prism3d/cad/manufacturing` checks [one joined or two detachable parts](docs/manufacturing.md)
 against an independent manufacturing plan. Reuse requires current evaluation
 receipts, exact placed bytes, surface evidence and, for detachable parts,

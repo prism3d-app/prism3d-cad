@@ -20,9 +20,13 @@ engine redistribution, runtime grant or application is involved.
 
 The [caller](../../browser/hybrid.ts) imports from the packed SDK. It keeps
 the binary `solid.extrude/1` output and the sculpted mesh separate. A fresh
-OCCT instance reads the 24 × 20 × 5 mm solid and tessellates a disposable copy.
-Only this planar box permits exact corner deduplication; this is not a
-general B-rep conversion or a bound for curved surfaces.
+worker [converts](../../docs/tessellation.md) the 24 × 20 × 5 mm plinth
+and validates its placed bytes before composition. The same conversion
+also runs separately on a bored cylinder, filleted mount and open cup.
+The [curved controls](curved.mjs) check two tolerances, translation, a
+wider bore, stale dimensions, premeshed input and a cold retry. The Node
+reader remeasures the placed chords, heights and radii independently of
+kernel handles or mesh groups. Curved parts are not the Boolean operands.
 
 - **Joined:** `mesh.union/1` sinks the 16 × 14 mm foot by 1 mm. Expect one
   4,156 mm³ body. Refuse a 1 mm gap, single corner contact and a working
