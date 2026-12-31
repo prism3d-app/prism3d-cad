@@ -50,7 +50,7 @@ function openEdges(mesh: Mesh) {
   return next;
 }
 
-function boundary(mesh: Mesh) {
+export function boundary(mesh: Mesh) {
   const next = openEdges(mesh);
   const loop: number[] = [];
   let at = next.keys().next().value;
