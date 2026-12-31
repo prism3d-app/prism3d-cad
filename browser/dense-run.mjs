@@ -118,8 +118,23 @@ async function sections(page) {
   return { ...details, ...timing, work: result.work, bottomWork: bottom.result.work };
 }
 
+async function brushes(page) {
+  const report = await page.evaluate(async () => (await import("/dense-brush.js")).brushes());
+  assert.deepEqual(report.refusal, { ok: false, reason: "limit", limit: "alternatives" });
+  assert.equal(report.evidence.work.faces, 100_000);
+  assert.equal(report.evidence.work.alternatives, 8);
+  const [draw, grab, inflate, deflate, smooth, flatten, raised, recessed] = report.changes;
+  assert.ok(Math.abs(draw[2] - 0.01) < 1e-6 && Math.abs(report.mirroredZ - 0.02) < 1e-6);
+  assert.ok(Math.abs(grab[1] - 0.005) < 1e-6);
+  assert.ok(inflate[0] > 0 && deflate[0] < 0 && smooth[0] < 0 && flatten[0] > 0);
+  assert.ok(raised[0] > 0 && recessed[0] < 0);
+  for (const delta of [inflate, deflate, raised, recessed]) assert.ok(Math.abs(Math.hypot(...delta) - 0.005) < 1e-6);
+  return report;
+}
+
 function runFixture(page) {
   switch (fixture) {
+    case "brushes": return brushes(page);
     case "mechanical":
     case "organic": return closed(page);
     case "strip": return strip(page);
@@ -136,7 +151,7 @@ try {
   const page = await browser.newPage({ offline: true });
   const origin = "https://inspect.invalid";
   await page.route(`${origin}/`, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
-  for (const name of ["dense.js", "dense-worker.js"]) {
+  for (const name of ["dense.js", "dense-worker.js", "dense-brush.js"]) {
     await page.route(`${origin}/${name}`, route => route.fulfill({ path: `target/dense/${name}` }));
   }
   await page.goto(`${origin}/`);
