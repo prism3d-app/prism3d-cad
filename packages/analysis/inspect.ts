@@ -13,7 +13,14 @@ interface Incidence {
   balance: number;
 }
 
-export function incidence(faces: Triangle[]) {
+export interface InspectionMeter {
+  projected(pairs: number): void;
+  candidate(): void;
+  diagnostic(ids: number): void;
+  valence(count: number): void;
+}
+
+export function incidence(faces: Triangle[], meter?: InspectionMeter) {
   const edges = new Map<string, Incidence>();
   const vertices = new Map<number, number[]>();
   for (const { face, ids } of faces) {
@@ -21,10 +28,11 @@ export function incidence(faces: Triangle[]) {
       const to = ids[(i + 1) % 3]!;
       const key = `${Math.min(from, to)}:${Math.max(from, to)}`;
       const entry: Incidence = edges.get(key) ?? { edge: [from, to], faces: [], balance: 0 };
+      const incident = vertices.get(from) ?? [];
+      meter?.valence(1 + Math.max(incident.length, entry.faces.length));
       entry.balance += from < to ? 1 : -1;
       entry.faces.push(face);
       edges.set(key, entry);
-      const incident = vertices.get(from) ?? [];
       incident.push(face);
       vertices.set(from, incident);
     });
@@ -32,7 +40,9 @@ export function incidence(faces: Triangle[]) {
   return { edges, vertices };
 }
 
-function checkEdges(edges: Map<string, Incidence>, count: number, defects: Defect[]) {
+type Diagnose = (defect: Defect) => void;
+
+function checkEdges(edges: Map<string, Incidence>, count: number, diagnose: Diagnose) {
   const neighbors = Array.from({ length: count }, () => new Set<number>());
   for (const { edge, faces, balance } of edges.values()) {
     const first = faces[0]!;
@@ -40,9 +50,9 @@ function checkEdges(edges: Map<string, Incidence>, count: number, defects: Defec
       neighbors[first]!.add(face);
       neighbors[face]!.add(first);
     }
-    if (faces.length === 1) defects.push({ kind: "open-edge", edge, faces });
-    else if (faces.length > 2) defects.push({ kind: "non-manifold-edge", edge, faces });
-    else if (balance) defects.push({ kind: "winding", edge, faces });
+    if (faces.length === 1) diagnose({ kind: "open-edge", edge, faces });
+    else if (faces.length > 2) diagnose({ kind: "non-manifold-edge", edge, faces });
+    else if (balance) diagnose({ kind: "winding", edge, faces });
   }
   return neighbors;
 }
@@ -66,14 +76,20 @@ function groups(ids: number[], neighbors: Set<number>[]) {
   return result;
 }
 
-function checkIntersections(faces: Triangle[], defects: Defect[]) {
+function intersections(faces: Triangle[], meter?: InspectionMeter) {
   // Sweep order is spatial. Report only actual defects, in source face order.
   const hits: number[][] = [];
   visitOverlaps(faces, (a, b) => {
+    meter?.candidate();
     if (!intersects(a, b)) return;
+    meter?.diagnostic(2);
     const first = Math.min(a.face, b.face);
     (hits[first] ??= []).push(Math.max(a.face, b.face));
-  });
+  }, meter?.projected);
+  return hits;
+}
+
+function appendHits(hits: number[][], defects: Defect[]) {
   for (const [first, others] of hits.entries()) {
     if (!others) continue;
     for (const second of others.sort((a, b) => a - b)) {
@@ -82,35 +98,45 @@ function checkIntersections(faces: Triangle[], defects: Defect[]) {
   }
 }
 
-function topology(faces: Triangle[], defects: Defect[]) {
-  const { edges, vertices } = incidence(faces);
-  const neighbors = checkEdges(edges, faces.length, defects);
+function topology(faces: Triangle[], diagnose: Diagnose, meter?: InspectionMeter) {
+  const { edges, vertices } = incidence(faces, meter);
+  const neighbors = checkEdges(edges, faces.length, diagnose);
   // Restrict the same traversal to one vertex's incident faces to detect a
   // pinched vertex even if the fans connect elsewhere on the surface.
   for (const [vertex, incident] of vertices) {
     if (groups(incident, neighbors).length > 1) {
-      defects.push({ kind: "non-manifold-vertex", vertex, faces: incident });
+      diagnose({ kind: "non-manifold-vertex", vertex, faces: incident });
     }
   }
   const components = groups(faces.map(f => f.face), neighbors);
   if (components.length > 1) {
-    for (const group of components) defects.push({ kind: "disconnected", faces: group });
+    for (const group of components) diagnose({ kind: "disconnected", faces: group });
   }
   return components;
 }
 
 /** Only a single embedded, outward-oriented closed shell gets a mesh volume. */
 export function inspectMesh(mesh: Mesh) {
-  const faces = triangles(mesh);
+  return inspectFaces(triangles(mesh), mesh.errorMm);
+}
+
+export function inspectFaces(faces: Triangle[], sourceErrorMm: number, meter?: InspectionMeter) {
   const defects: Defect[] = [];
-  const components = topology(faces, defects);
-  checkIntersections(faces, defects);
+  const diagnose = (defect: Defect) => {
+    meter?.diagnostic(defect.faces.length + ("edge" in defect ? 2 : "vertex" in defect ? 1 : 0));
+    defects.push(defect);
+  };
+  // Reject a crowded projection before building adjacency. Preserve the
+  // original diagnostic order, charging each hit once before staging.
+  const hits = intersections(faces, meter);
+  const components = topology(faces, diagnose, meter);
+  appendHits(hits, defects);
   const sum = faces.reduce((s, f) => s + dot(f.corners[0]!, f.normal), 0n);
-  if (!defects.length && sum <= 0n) defects.push({ kind: "inverted", faces: components[0]! });
+  if (!defects.length && sum <= 0n) diagnose({ kind: "inverted", faces: components[0]! });
   const volumeMm3 = defects.length ? null : Number(sum) / scale ** 3 / 6;
   return {
     ...design, components, defects, volumeMm3,
     volumeErrorMm3: volumeMm3 === null ? null : volumeMm3 * 1e-15,
-    sourceErrorMm: mesh.errorMm,
+    sourceErrorMm,
   };
 }

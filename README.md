@@ -100,6 +100,11 @@ they do not get a volume.
 The same API offers [non-blocking print advice](docs/analysis.md#non-blocking-print-advice),
 including which checks need additional assumptions.
 
+For larger placed surfaces, [opt into packed inspection](docs/dense-inspection.md)
+in a disposable worker. `bun run test:dense` measures the isolated Linux
+ARM64 Chromium workloads. This does not raise the default 1,024-face
+limit or enable dense editing, slicing or manufacturing.
+
 Use `@prism3d/cad/comparison` to [compare an isolated candidate](docs/comparison.md)
 with an adopted mesh operation. Only the caller can change the design.
 

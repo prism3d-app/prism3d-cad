@@ -47,6 +47,7 @@
     "typecheck": "tsc --noEmit",
     "check": "bun run typecheck && bun test",
     "test:browser": "node browser/run.mjs",
+    "test:dense": "sh browser/dense.sh",
     "test:hybrid": "sh engines/hybrid/browser.sh",
     "test:clipper2": "sh engines/clipper2/build.sh && bun test ./engines/clipper2/conformance.mjs && sh engines/clipper2/measure.sh",
     "test:solidcore": "sh engines/solidcore/build.sh",

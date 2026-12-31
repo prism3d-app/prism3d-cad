@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { chromium } from "playwright";
+
+const memory = name => Number(readFileSync(`/sys/fs/cgroup/memory.${name}`, "utf8"));
+assert.equal(memory("max"), 1024 ** 3);
+assert.equal(memory("swap.max"), 0);
+assert.equal(`${process.platform}-${process.arch}`, "linux-arm64");
+const browser = await chromium.launch();
+const fixture = process.argv[2];
+const organic = fixture === "organic";
+
+function times(runs, key) {
+  const values = runs.map(run => run[key]).sort((a, b) => a - b);
+  const percentile = p => values[Math.ceil(values.length * p) - 1];
+  return { median: percentile(0.5), p95: percentile(0.95) };
+}
+
+async function closed(page) {
+  const report = await page.evaluate(async organic => (await import("/dense.js")).exercise(organic, 5), organic);
+  assert.equal(report.faces, organic ? 100_000 : 10_000);
+  assert.equal(report.matchesReference, true);
+  assert.deepEqual(report.replaced, { ok: false, reason: "source-mismatch" });
+  assert.deepEqual(report.malformed, { ok: false, reason: "invalid-mesh" });
+  assert.deepEqual(report.crowded, { ok: false, reason: "limit", limit: "projectedPairs" });
+  for (const item of report.capacity) assert.deepEqual(item, { ok: false, reason: "limit", limit: "bytes" });
+  const { runs, ...details } = report;
+  for (const run of runs) {
+    assert.ok(Math.abs(run.volumeMm3 - report.expectedVolumeMm3) < 0.001);
+    assert.equal(run.work.faces, report.faces);
+    assert.ok(run.work.candidatePairs > report.faces * 5);
+    assert.ok(run.replyBytes <= run.work.reportBytes);
+    assert.equal(run.volumeMm3, runs[0].volumeMm3);
+    assert.deepEqual(run.work, runs[0].work);
+  }
+  return {
+    ...details, ...runs[0], repeats: runs.length, elapsedMs: times(runs, "elapsedMs"),
+    inspectionMs: times(runs, "inspectionMs"), copyMs: times(runs, "copyMs"),
+  };
+}
+
+async function strip(page) {
+  const report = await page.evaluate(async () => (await import("/dense.js")).vertexBoundary());
+  assert.equal(report.admitted.vertices, 60_000);
+  assert.deepEqual(report.result, { ok: false, reason: "limit", limit: "diagnostics" });
+  assert.deepEqual(report.oneAbove, { ok: false, reason: "limit", limit: "vertices" });
+  return report;
+}
+
+try {
+  assert.equal(browser.version(), "161.0.8219.4");
+  const page = await browser.newPage({ offline: true });
+  const origin = "https://inspect.invalid";
+  await page.route(`${origin}/`, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
+  for (const name of ["dense.js", "dense-worker.js"]) {
+    await page.route(`${origin}/${name}`, route => route.fulfill({ path: `target/dense/${name}` }));
+  }
+  await page.goto(`${origin}/`);
+  const baselineBytes = memory("current");
+  const report = fixture === "strip" ? await strip(page) : await closed(page);
+  const peakBytes = memory("peak");
+  assert.ok(peakBytes > 0 && peakBytes < 1024 ** 3);
+  console.log(JSON.stringify({ fixture, browser: browser.version(), baselineBytes, peakBytes, ...report }));
+} finally {
+  await browser.close();
+}
