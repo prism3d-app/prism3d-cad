@@ -3,13 +3,13 @@ import { admitPackedSculpt, sculptLimits, type SculptJob, type StrokeRequest } f
 import { checkBytes, checked, input, retained, same } from "./dense-brush.ts";
 import { dispatch } from "./dense.ts";
 import { height, pixelsPerMm, renderer, slots, width } from "./draw-render.ts";
+import { needsVectors, type Basis, type Mode } from "./draw-basis.ts";
+import { brushes, crest, flattenPlane, predicted, profile, radiusMm, verifyProfile } from "./draw-profile.ts";
 
 // One identity-mapped occurrence of the original loft. Its +X meridian
 // is the visible right contour in the fixed XZ view. The nearest off-axis
 // vertices are outside the brush. No general hit testing or protected edits.
 const vertices = 50_002, faces = 100_000, samples = 300;
-const radiusMm = 0.35, heightMm = 0.08;
-const crest = (ring: number) => 2 + 100 * ring;
 const view = (bytes: Uint8Array) => new Float32Array(bytes.buffer, bytes.byteOffset + 8, vertices * 3);
 
 function selection(bytes: Uint8Array) {
@@ -25,7 +25,7 @@ function selection(bytes: Uint8Array) {
 
 // Each synthetic input supplies a complete, fixed-size command. It changes
 // the end of this path; coalescing frames never removes dabs from a command.
-function pathAt(points: Float32Array, sample: number): Point[] {
+function pathAt(points: Float32Array, sample: number, mode: Mode): Point[] {
   return Array.from({ length: slots }, (_, i) => {
     const ring = 132 + 26 * (sample / samples) * (i / (slots - 1));
     const index = Math.floor(ring);
@@ -33,22 +33,24 @@ function pathAt(points: Float32Array, sample: number): Point[] {
       const a = points[3 * crest(index) + axis]!, b = points[3 * crest(index + 1) + axis]!;
       return a + (b - a) * (ring - index);
     };
-    return [read(0), 0, read(2)];
+    // All Flatten dabs lie on the same plane, so even an exact or near
+    // tie cannot select a different projection along the normal.
+    return [mode === "flatten" ? flattenPlane : read(0), 0, read(2)];
   });
 }
 
-function command(job: SculptJob): StrokeRequest {
+function command(job: SculptJob, mode: Mode): StrokeRequest {
   return { ordinal: 0, faces: selection(job.source.bytes), stroke: {
-    brush: { kind: "draw", direction: [1, 0, 0], heightMm }, radiusMm,
-    centresMm: pathAt(view(job.source.bytes), samples), symmetry: "none", strength: 1, falloff: "linear", detail: null,
+    brush: brushes[mode], radiusMm,
+    centresMm: pathAt(view(job.source.bytes), samples, mode), symmetry: "none", strength: 1, falloff: "linear", detail: null,
   } };
 }
 
-function eligible(job: SculptJob, protection: readonly string[] | null) {
+function eligible(job: SculptJob, mode: Mode, protection: readonly string[] | null) {
   if (!protection || protection.length || job.alternatives.length !== 1) return false;
   const admission = admitPackedSculpt(job, { ...sculptLimits, maxMoveMm: 0.1 });
   return admission.ok && admission.work.faces === faces && admission.work.vertices === vertices
-    && same(job.alternatives[0], command(job));
+    && same(job.alternatives[0], command(job, mode));
 }
 
 async function inspectRevision(job: SculptJob) {
@@ -63,18 +65,25 @@ async function inspectRevision(job: SculptJob) {
   return performance.now() - start;
 }
 
-async function prepare(job: SculptJob) {
+function validBasis({ weights, vectors }: Basis, mode: Mode) {
+  if (!(weights instanceof Float32Array) || weights.length !== vertices) return false;
+  if (!needsVectors(mode)) return vectors === null;
+  return vectors instanceof Float32Array && vectors.length === 3 * vertices && vectors.every(Number.isFinite);
+}
+
+async function prepare(job: SculptJob, mode: Mode) {
   const worker = new Worker("/draw-worker.js", { type: "module" });
   let timer: number | undefined;
   try {
     const copy = structuredClone(job);
-    return await new Promise<Float32Array>((resolve, reject) => {
+    return await new Promise<Basis>((resolve, reject) => {
       timer = window.setTimeout(() => reject(Error("Draw preparation timeout")), 90_000);
       worker.onerror = event => reject(Error(event.message));
       worker.onmessage = ({ data }) => {
-        if (data.invocation !== job.invocation || !(data.weights instanceof Float32Array)
-          || data.weights.length !== vertices) return reject(Error("Invalid Draw preparation"));
-        resolve(data.weights);
+        if (data.invocation !== job.invocation || data.mode !== mode || !validBasis(data, mode)) {
+          return reject(Error("Invalid display preparation"));
+        }
+        resolve(data);
       };
       worker.postMessage(copy, [copy.source.bytes.buffer, copy.mask.bytes.buffer]);
     });
@@ -108,46 +117,23 @@ function difference(a: Int32Array, b: Int32Array) {
   return maximum;
 }
 
-// Independent oracle for the whole visible stroke, not just the last
-// frame. At each ring the maximum X is the +X crest. Draw can only increase
-// it. Between rings the connecting crest edge remains the right boundary.
-function predicted(points: Float32Array, centre: [number, number], path: Point[]) {
-  const edge = new Int32Array(height);
-  const dz = 36 / 499;
-  let prior = 0;
-  for (let ring = 123; ring <= 167; ring++) {
-    const id = crest(ring);
-    const x = points[3 * id]!, z = points[3 * id + 2]!;
-    const nearest = Math.min(radiusMm, ...path.map(([u, , w]) => Math.hypot(u - x, w - z)));
-    const weight = ring === 146 ? 0 : ring === 145 ? 0.5 : 1;
-    const right = Math.fround(x + heightMm * weight * (1 - nearest / radiusMm));
-    const end = Math.min(height, Math.round(height / 2 + (z - centre[1]) * pixelsPerMm));
-    const start = Math.max(0, Math.round(height / 2 + (z - dz - centre[1]) * pixelsPerMm));
-    for (let row = start; row < end; row++) {
-      const t = 1 + ((row + 0.5 - height / 2) / pixelsPerMm + centre[1] - z) / dz;
-      edge[row] = Math.round(width / 2 + (prior + t * (right - prior) - centre[0]) * pixelsPerMm);
-    }
-    prior = right;
-  }
-  return edge;
-}
-
-function observe(draw: ReturnType<typeof renderer>, points: Float32Array, focus: [number, number]) {
+function observe(draw: ReturnType<typeof renderer>, points: Float32Array, focus: [number, number], mode: Mode) {
   const pixels = new Uint8Array(width * 2 * height * 4);
   const path = new Float32Array(slots * 3);
+  const expected = profile(points, brushes[mode]);
   draw.draw(path, radiusMm, 0);
   draw.capture(pixels);
   const reference = contour(pixels, 1);
   if (difference(reference, contour(pixels, 0))) throw Error("Different baseline occurrences");
   return (sample: number) => {
-    const centres = sample ? pathAt(points, sample) : [];
+    const centres = sample ? pathAt(points, sample, mode) : [];
     if (sample) path.set(centres.flat());
-    draw.draw(path, radiusMm, sample ? heightMm : 0);
+    draw.draw(path, radiusMm, sample ? 1 : 0);
     draw.capture(pixels);
     const captured = performance.now();
     if (difference(reference, contour(pixels, 1))) throw Error("Changed shared occurrence");
     const edge = contour(pixels, 0);
-    const error = difference(edge, predicted(points, focus, centres));
+    const error = difference(edge, predicted(expected, focus, centres));
     return { edge, captured, displacement: difference(reference, edge), error };
   };
 }
@@ -223,17 +209,17 @@ function verifyBasis(weights: Float32Array) {
   }
 }
 
-async function display(job: SculptJob, focus: [number, number], cancel = false) {
+async function display(job: SculptJob, focus: [number, number], mode: Mode, cancel = false) {
   const canvas = canvasForTrial(), scope = gesture(canvas);
   const start = performance.now();
   try {
-    console.info("Preparing Draw basis");
-    const weights = await prepare(job);
+    console.info("Preparing brush basis", mode);
+    const basis = await prepare(job, mode);
     if (!scope.current()) throw Error("Stale gesture");
-    verifyBasis(weights);
-    const draw = renderer(canvas, job.source.bytes, weights, focus);
+    verifyBasis(basis.weights);
+    const draw = renderer(canvas, job.source.bytes, basis, focus, brushes[mode]);
     try {
-      const capture = observe(draw, view(job.source.bytes), focus);
+      const capture = observe(draw, view(job.source.bytes), focus, mode);
       const preparationMs = performance.now() - start;
       if (cancel) {
         if (!capture(samples / 2).displacement) throw Error("Missing pre-cancel deformation");
@@ -241,7 +227,7 @@ async function display(job: SculptJob, focus: [number, number], cancel = false) 
         if (scope.current() || canvas.isConnected) throw Error("Stale drawing");
         return null;
       }
-      console.info("Rendering Draw trace");
+      console.info("Rendering brush trace", mode);
       const result = await motion(capture, scope.current);
       return { ...result, device: draw.device, uploadBytes: draw.uploadBytes, preparationMs };
     } finally {
@@ -252,7 +238,7 @@ async function display(job: SculptJob, focus: [number, number], cancel = false) 
   }
 }
 
-async function reference(job: SculptJob, focus: [number, number]) {
+async function reference(job: SculptJob, focus: [number, number], mode: Mode) {
   const start = performance.now();
   console.info("Checking independent preview");
   const preview = await checked({ ...job, invocation: "checked-preview" });
@@ -261,39 +247,43 @@ async function reference(job: SculptJob, focus: [number, number]) {
   if (!same(preview.patches, cold.patches) || !cold.candidate) throw Error("Cold disagreement");
   const sha256 = await checkBytes(job, cold);
   const checkedMs = performance.now() - start;
+  const points = view(job.source.bytes);
+  const moved = cold.patches[0]!.positions.map(p => p.vertex);
+  verifyProfile(profile(points, brushes[mode]), pathAt(points, samples, mode), view(cold.candidate.bytes), moved);
   const canvas = canvasForTrial();
-  const draw = renderer(canvas, cold.candidate.bytes, new Float32Array(vertices), focus);
+  const draw = renderer(canvas, cold.candidate.bytes, { weights: new Float32Array(vertices), vectors: null }, focus, brushes[mode]);
   try {
     const pixels = new Uint8Array(width * 2 * height * 4);
     draw.draw(new Float32Array(slots * 3), radiusMm, 0);
     draw.capture(pixels);
-    return { edge: contour(pixels, 0), sha256, checkedMs, rebuildMs: cold.evidence.elapsedMs,
-      moved: cold.patches[0]!.positions.length };
+    return { edge: contour(pixels, 0), sha256, checkedMs, moved: moved.length,
+      preview: preview.evidence, rebuild: cold.evidence };
   } finally {
     draw.release();
     canvas.remove();
   }
 }
 
-export async function exercise() {
+export async function exercise(mode: Mode) {
+  if (!Object.hasOwn(brushes, mode)) throw Error("Unknown brush");
   const source = await input();
   const undo = retained(source);
-  const job = { ...source, invocation: "draw-display", alternatives: [command(source)] };
-  if (!eligible(job, []) || eligible(job, null) || eligible(job, ["protected"]) || eligible(source, [])) {
+  const job = { ...source, invocation: "draw-display", alternatives: [command(source, mode)] };
+  if (!eligible(job, mode, []) || eligible(job, mode, null) || eligible(job, mode, ["protected"]) || eligible(source, mode, [])) {
     throw Error("Unexpected Draw admission");
   }
   const points = view(source.source.bytes);
   const focus: [number, number] = [points[3 * crest(145)]!, points[3 * crest(145) + 2]!];
   const inspectionMs = await inspectRevision(job);
-  const cancelled = await display({ ...job, invocation: "draw-cancel" }, focus, true);
+  const cancelled = await display({ ...job, invocation: "draw-cancel" }, focus, mode, true);
   if (cancelled !== null) throw Error("Failed cancellation");
   const trials = [];
   for (let i = 0; i < 3; i++) {
-    const visual = await display({ ...job, invocation: `draw-display/${i}` }, focus);
+    const visual = await display({ ...job, invocation: `draw-display/${i}` }, focus, mode);
     if (!visual) throw Error("Missing Draw trial");
     trials.push(visual);
   }
-  const { edge: checkedEdge, ...cold } = await reference(job, focus);
+  const { edge: checkedEdge, ...cold } = await reference(job, focus, mode);
   const runs = trials.map(({ edge, ...trial }) => ({ ...trial, maxContourErrorPx: difference(edge, checkedEdge) }));
-  return { inspectionMs, runs, ...cold, ...await undo(), faces, pixelsPerMm };
+  return { mode, inspectionMs, runs, ...cold, ...await undo(), faces, pixelsPerMm };
 }

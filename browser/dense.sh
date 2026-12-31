@@ -6,7 +6,7 @@ work=$(mktemp -d "$PWD/target/dense.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 node --input-type=module -e 'import { packConsumer } from "./browser/pack.mjs";
   const draw = process.argv[2] === "--draw";
-  const extra = draw ? ["draw-trial.ts", "draw-worker.ts", "draw-render.ts"] : ["dense-detail.ts", "dense-pocket.ts"];
+  const extra = draw ? ["draw-trial.ts", "draw-worker.ts", "draw-render.ts", "draw-basis.ts", "draw-profile.ts"] : ["dense-detail.ts", "dense-pocket.ts"];
   const assets = draw ? ["draw.vert.glsl", "draw.frag.glsl"] : [];
   packConsumer(["dense.ts", "dense-worker.ts", "dense-fixtures.ts", "dense-brush.ts", ...extra], process.argv[1], assets)' "$work" "${1:-}"
 trial() {
@@ -16,14 +16,14 @@ trial() {
         --mount "type=bind,src=$PWD/browser/${2:-dense}-run.mjs,dst=/suite/runner.mjs,readonly" \
         --mount "type=bind,src=$PWD/browser/dense-summary.mjs,dst=/suite/dense-summary.mjs,readonly" \
         --mount "type=bind,src=$work,dst=/suite/target/dense,readonly" \
-        -w /suite "$image" node runner.mjs "$1"
+        -w /suite "$image" node runner.mjs "$1" "${3:-}"
 }
 
 if [ "${1:-}" = "--draw" ]; then
     if [ "${2:-}" = "--local" ]; then
-        node browser/draw-run.mjs --local "$work"
+        node browser/draw-run.mjs --local "$work" "${3:-draw}"
     else
-        trial --isolated draw
+        trial --isolated draw "${2:-draw}"
     fi
 elif [ "${1:-}" = "--measure" ]; then
     for round in 1 2 3 4 5; do

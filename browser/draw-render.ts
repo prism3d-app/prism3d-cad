@@ -1,5 +1,7 @@
 // Offline experiment, not a viewport extension or a shader supplied by an
-// engine. Fixed side view, identity placement, linear Draw along design +X.
+// engine. Fixed side view, identity placement and linear falloff.
+import type { Brush } from "@prism3d/cad/sculpt";
+import type { Basis } from "./draw-basis.ts";
 import fragment from "./draw.frag.glsl" with { type: "text" };
 import vertexBody from "./draw.vert.glsl" with { type: "text" };
 
@@ -27,7 +29,22 @@ function shader(gl: WebGL2RenderingContext, program: WebGLProgram, type: number,
   }
 }
 
-export function renderer(canvas: HTMLCanvasElement, mesh: Uint8Array, weights: Float32Array, focus: [number, number]) {
+function configure(gl: WebGL2RenderingContext, program: WebGLProgram, brush: Brush) {
+  gl.uniform1i(gl.getUniformLocation(program, "flatten"), Number(brush.kind === "flatten"));
+  switch (brush.kind) {
+    case "draw": gl.vertexAttrib3f(2, ...brush.direction); return brush.heightMm;
+    case "grab": gl.vertexAttrib3f(2, ...brush.deltaMm); return 1;
+    case "flatten": gl.vertexAttrib3f(2, ...brush.normal); return 1;
+    case "inflate": return brush.distanceMm;
+    case "deflate": return -brush.distanceMm;
+    case "smooth": return 1;
+    case "stamp": throw Error("Unsupported display brush");
+  }
+}
+
+export function renderer(
+  canvas: HTMLCanvasElement, mesh: Uint8Array, { weights, vectors }: Basis, focus: [number, number], brush: Brush,
+) {
   canvas.width = width * 2;
   canvas.height = height;
   const gl = canvas.getContext("webgl2", { antialias: false, preserveDrawingBuffer: true });
@@ -50,7 +67,9 @@ export function renderer(canvas: HTMLCanvasElement, mesh: Uint8Array, weights: F
     const indices = new Uint32Array(mesh.buffer, points.byteOffset + points.byteLength);
     upload(gl, buffers, points, 0, 3);
     upload(gl, buffers, weights, 1, 1);
+    if (vectors) upload(gl, buffers, vectors, 2, 3);
     upload(gl, buffers, indices);
+    const scale = configure(gl, program, brush);
     gl.enable(gl.DEPTH_TEST);
     gl.clearColor(0.04, 0.08, 0.14, 1);
     gl.uniform2f(gl.getUniformLocation(program, "focus"), ...focus);
@@ -60,13 +79,13 @@ export function renderer(canvas: HTMLCanvasElement, mesh: Uint8Array, weights: F
     const debug = gl.getExtension("WEBGL_debug_renderer_info");
     return {
       device: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) as string : "unknown",
-      uploadBytes: points.byteLength + indices.byteLength + weights.byteLength,
+      uploadBytes: points.byteLength + indices.byteLength + weights.byteLength + (vectors?.byteLength ?? 0),
       release,
-      draw(path: Float32Array, radiusMm: number, heightMm: number) {
+      draw(path: Float32Array, radiusMm: number, strength: number) {
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         gl.uniform3fv(centres, path);
         gl.uniform1f(radius, radiusMm);
-        gl.uniform1f(amount, heightMm);
+        gl.uniform1f(amount, strength * scale);
         gl.viewport(0, 0, width, height);
         gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_INT, 0);
         // The second occurrence shares the exact same GPU buffers.

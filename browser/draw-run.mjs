@@ -4,6 +4,7 @@ import { chromium } from "playwright";
 
 const local = process.argv[2] === "--local";
 const directory = local ? process.argv[3] : "target/dense";
+const mode = process.argv[local ? 4 : 3];
 const memory = name => readFileSync(`/sys/fs/cgroup/memory.${name}`, "utf8").trim();
 if (!local) {
   assert.equal(process.argv[2], "--isolated");
@@ -26,10 +27,12 @@ try {
     await page.route(`${origin}/${name}.js`, route => route.fulfill({ path: `${directory}/${name}.js` }));
   }
   await page.goto(`${origin}/`);
-  const result = await page.evaluate(async () => (await import("/draw-trial.js")).exercise());
+  const result = await page.evaluate(async kind => (await import("/draw-trial.js")).exercise(kind), mode);
   console.log(JSON.stringify({ browser: browser.version(), isolated: !local, ...result }));
+  assert.equal(result.mode, mode);
   assert.equal(result.faces, 100_000);
-  assert.equal(result.moved, 34);
+  assert.ok(result.moved > 0);
+  if (mode === "draw") assert.equal(result.moved, 34);
   assert.equal(result.runs.length, 3);
   for (const run of result.runs) {
     assert.ok(run.changed > 1);
