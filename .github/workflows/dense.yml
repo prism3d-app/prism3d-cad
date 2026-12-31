@@ -81,6 +81,8 @@ jobs:
           for brush in grab inflate deflate smooth flatten; do
             bun run test:draw "$brush"
           done
+      - name: Verify remote Draw and masked, mirrored and clearance refusals
+        run: bun run test:draw pocket
 
   whole-brush-effects:
     needs: inspection

@@ -21,6 +21,7 @@ for brush in draw grab inflate deflate smooth flatten; do
   bun run test:draw "$brush" whole
   bun run test:draw "$brush" whole mirror-x
 done
+bun run test:draw pocket
 ```
 
 The [isolated run](../browser/dense.sh) requires Linux ARM64 Docker and
@@ -56,8 +57,9 @@ measurement on a physical graphics device.
    any unselected face is fixed. Create only the empty WebGL2 context
    while the worker runs. Terminate the worker, check the gesture is
    still current and verify every weight (including one half mask and
-   one full mask) before uploading or drawing. Unknown or nonempty protection requirements
-   refuse the experiment; a mask cannot authorize a protected stroke.
+   one full mask) before uploading or drawing. These 100k cases refuse
+   unknown or nonempty protection requirements. A mask cannot authorize
+   a protected stroke.
 3. Draw two copies in one WebGL2 canvas using the same position, weight
    and index buffers. Only the left copy receives the temporary effect.
    The [fixed vertex shader](../browser/draw.vert.glsl) uses a 0.35 mm
@@ -127,6 +129,44 @@ visible boundary. Check their projected outline as well.
 This trial refuses mirrored detail views and ambiguous paths. It does
 not qualify overlapping influences or near-ties across the mirror
 plane. The [checked stroke rules](sculpt.md) remain authoritative.
+
+## Protected pocket control
+
+`bun run test:draw --local pocket` exercises a separate, fixed Draw
+gesture on the [24,128-face pocket fixture](packed-protection.md).
+The original, current and rebuilt shells and gauge together cost
+72,396 faces. A 100k source alone would exhaust the aggregate face
+budget. This case does not expand that limit or enable protected edits
+in the app.
+
+The fixture host owns the original `figure/pin` plan, gauge, baseline
+and 160 retained face IDs at generation one. Before **each** gesture it
+checks the plan and gauge digests, lineage and bound stroke, including
+selection and mask identity. `guardMs` is included in `preparationMs`.
+The display worker still verifies the transferred byte views. Neither
+the plan nor the gauge goes to WebGL.
+
+For this model only, the seat, reserved opening, backing and gauge fit
+inside the design-mm box from (−2.61, −3.2, −0.375) to (3.12, 3.2, 0.25).
+Check those bounds against the retained records. Keep every selected
+triangle clear after expanding by the 0.1 mm movement limit, 0.124 mm
+minimum clearance and 0.0001 mm numerical guard. A moving vertex must
+have its entire incident star selected. All intermediate dab centres
+lie on the polyline through the 24 final centres. Check the entire band
+before setup and each segment box before drawing, using the brush radius
+instead of the movement limit. These conservative exclusions can refuse
+near misses. They are not proof of clearance.
+
+After cancellation and three measured traces, run a checked preview
+and an independent protected rebuild from source. The 24 final dabs
+are spaced farther apart than the 0.05 mm radius. Independently predict
+the complete candidate bytes by raising only those 24 X coordinates
+by 0.08 mm and rounding to float32. Require exact final contour agreement.
+Before the successful retry, require refusals with no candidate for a
+masked pocket contact, a mirror-only segment crossing with clear endpoints,
+and a 0.126 mm clearance requirement against the 0.125 mm gap. The mirrored
+crossing is a refusal control, not an enabled protected mirror preview.
+`previewMs`, `refusalMs` and `rebuildMs` are separate from first feedback.
 
 ## Resource accounting
 
@@ -236,7 +276,7 @@ with the measured frame and silhouette gaps before attributing a pause
 to rendering. If the outline is too small to judge, use the detail view;
 do not increase the brush strength or count cursor motion as deformation.
 
-Other views, selection changes, general occlusion, protected plans,
+Other views, selection changes, general occlusion, other protected plans,
 multiple active viewports, stamps and topology changes are not qualified.
 Live application work still needs its own approved design, authorization
 and invalidation tests. Keep the [checked protected path](packed-protection.md)

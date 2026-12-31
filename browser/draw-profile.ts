@@ -98,7 +98,7 @@ export function verifyProfile(reference: Profile, path: Point[], candidate: Floa
 }
 
 // Both endpoints can move vertically. Interpolate at pixel centres.
-function segment(edge: Int32Array, { focus, framing }: Camera, a: Point, b: Point) {
+export function segment(edge: Int32Array, { focus, framing }: Camera, a: Point, b: Point) {
   if (b[2] <= a[2]) throw Error("Folded profile");
   const pixelsPerMm = scales[framing];
   const pixel = (z: number) => Math.round(height / 2 + (z - focus[1]) * pixelsPerMm);

@@ -29,9 +29,9 @@ function selection(bytes: Uint8Array, symmetry: Tool["symmetry"]) {
 
 // Each synthetic input supplies a complete, fixed-size command. It changes
 // the end of this path; coalescing frames never removes dabs from a command.
-function pathAt(points: Float32Array, sample: number, { brush, symmetry }: Tool): Point[] {
+function pathAt(points: Float32Array, progress: number, { brush, symmetry }: Tool): Point[] {
   return Array.from({ length: slots }, (_, i) => {
-    const ring = 132 + 26 * (sample / samples) * (i / (slots - 1));
+    const ring = 132 + 26 * progress * (i / (slots - 1));
     const index = Math.floor(ring);
     const read = (axis: number) => {
       const a = points[3 * crest(index) + axis]!, b = points[3 * crest(index + 1) + axis]!;
@@ -50,7 +50,7 @@ function pathAt(points: Float32Array, sample: number, { brush, symmetry }: Tool)
 export function command(job: SculptJob, tool: Tool): StrokeRequest {
   return { ordinal: 0, faces: selection(job.source.bytes, tool.symmetry), stroke: {
     ...tool, radiusMm,
-    centresMm: pathAt(view(job.source.bytes), samples, tool), strength: 1, falloff: "linear", detail: null,
+    centresMm: pathAt(view(job.source.bytes), 1, tool), strength: 1, falloff: "linear", detail: null,
   } };
 }
 
@@ -61,7 +61,7 @@ function eligible(job: SculptJob, tool: Tool, protection: readonly string[] | nu
     && same(job.alternatives[0], command(job, tool));
 }
 
-async function inspectRevision(job: SculptJob) {
+export async function inspectRevision(job: SculptJob) {
   const start = performance.now();
   const bytes = job.source.bytes.slice();
   const inspected = await dispatch<PackedInspection>(
@@ -73,10 +73,10 @@ async function inspectRevision(job: SculptJob) {
   return performance.now() - start;
 }
 
-function validBasis({ weights, vectors }: Basis, mode: Mode) {
-  if (!(weights instanceof Float32Array) || weights.length !== vertices) return false;
+function validBasis({ weights, vectors }: Basis, mode: Mode, count: number) {
+  if (!(weights instanceof Float32Array) || weights.length !== count) return false;
   if (!needsVectors(mode)) return vectors === null;
-  return vectors instanceof Float32Array && vectors.length === 3 * vertices && vectors.every(Number.isFinite);
+  return vectors instanceof Float32Array && vectors.length === 3 * count && vectors.every(Number.isFinite);
 }
 
 async function prepare(job: SculptJob, { brush, symmetry }: Tool, canvas: HTMLCanvasElement) {
@@ -92,7 +92,7 @@ async function prepare(job: SculptJob, { brush, symmetry }: Tool, canvas: HTMLCa
       worker.onerror = event => reject(Error(event.message));
       worker.onmessage = ({ data }) => {
         if (data.invocation !== job.invocation || data.mode !== brush.kind
-          || data.symmetry !== symmetry || !validBasis(data, brush.kind)) {
+          || data.symmetry !== symmetry || !validBasis(data, brush.kind, job.mask.bytes.length / 4)) {
           return reject(Error("Invalid display preparation"));
         }
         resolve(data);
@@ -137,17 +137,30 @@ export function contour(pixels: Uint8Array, side: 0 | 1, framing: Framing) {
   return edge;
 }
 
-function difference(a: Int32Array, b: Int32Array) {
+export function difference(a: Int32Array, b: Int32Array) {
   let maximum = 0;
   for (let i = 0; i < a.length; i++) maximum = Math.max(maximum, Math.abs(a[i]! - b[i]!));
   return maximum;
 }
 
-function observe(draw: ReturnType<typeof renderer>, points: Float32Array, camera: Camera, tool: Tool) {
+// Each offline fixture owns its fixed selection, path and independent
+// silhouette prediction. No interface plans or gauges go to the renderer.
+export interface Trace {
+  camera: Camera;
+  tool: Tool;
+  radiusMm: number;
+  guard?(job: SculptJob): Promise<void>;
+  path(progress: number): Point[];
+  predict(): (path: Point[]) => Int32Array;
+  verifyBasis(weights: Float32Array): void;
+}
+
+function observe(draw: ReturnType<typeof renderer>, trace: Trace) {
+  const { camera, tool, radiusMm } = trace;
   const start = performance.now();
   const pixels = new Uint8Array(width * 2 * height * 4);
   const path = new Float32Array(slots * 3);
-  const predict = predictor(points, tool, camera);
+  const predict = trace.predict();
   const ready = performance.now();
   draw.draw(path, radiusMm, 0);
   const submitted = performance.now();
@@ -162,7 +175,7 @@ function observe(draw: ReturnType<typeof renderer>, points: Float32Array, camera
     readbackMs: read - submitted, contourMs: compared - read,
   };
   function capture(sample: number) {
-    const centres = sample ? pathAt(points, sample, tool) : [];
+    const centres = sample ? trace.path(sample / samples) : [];
     if (sample) path.set(centres.flat());
     draw.draw(path, radiusMm, sample ? 1 : 0);
     draw.capture(pixels);
@@ -193,7 +206,7 @@ export function projectionControl(points: Float32Array, camera: Camera, tool: To
   let previous = baseline;
   const updates: number[] = [];
   for (let sample = 1; sample < samples; sample++) {
-    const edge = predict(pathAt(points, sample, tool));
+    const edge = predict(pathAt(points, sample / samples, tool));
     if (difference(edge, baseline) && difference(edge, previous)) updates.push(sample * intervalMs);
     previous = edge;
   }
@@ -277,28 +290,35 @@ function verifyBasis(weights: Float32Array, symmetry: Tool["symmetry"]) {
   }
 }
 
-async function display(job: SculptJob, camera: Camera, tool: Tool, cancel = false) {
+function cancelDisplay(observation: Observation, scope: ReturnType<typeof gesture>, canvas: HTMLCanvasElement) {
+  const frame = observation.capture(samples / 2);
+  if (frame.error > 1) throw Error("Wrong pre-cancel silhouette");
+  if (!frame.displacement) throw Error("Missing pre-cancel deformation");
+  scope.cancel();
+  if (scope.current() || canvas.isConnected) throw Error("Stale drawing");
+  return null;
+}
+
+async function display(job: SculptJob, trace: Trace, cancel = false) {
+  const { camera, tool } = trace;
   const start = performance.now();
   const canvas = canvasForTrial(), scope = gesture(canvas);
   try {
+    const guarding = performance.now();
+    if (trace.guard) await trace.guard(job);
+    const guardMs = performance.now() - guarding;
+    if (!scope.current()) throw Error("Stale gesture");
     console.info("Preparing brush basis", tool.brush.kind);
     const preparing = performance.now();
     const { basis, gl, copyMs, contextMs } = await prepare(job, tool, canvas);
     if (!scope.current()) throw Error("Stale gesture");
-    verifyBasis(basis.weights, tool.symmetry);
+    trace.verifyBasis(basis.weights);
     const rendering = performance.now();
     const draw = renderer(gl, job.source.bytes, basis, camera, tool, "display");
     try {
       const observing = performance.now();
-      const observation = observe(draw, view(job.source.bytes), camera, tool);
-      if (cancel) {
-        const frame = observation.capture(samples / 2);
-        if (frame.error > 1) throw Error("Wrong pre-cancel silhouette");
-        if (!frame.displacement) throw Error("Missing pre-cancel deformation");
-        scope.cancel();
-        if (scope.current() || canvas.isConnected) throw Error("Stale drawing");
-        return null;
-      }
+      const observation = observe(draw, trace);
+      if (cancel) return cancelDisplay(observation, scope, canvas);
       console.info("Rendering brush trace", tool.brush.kind);
       const result = await motion(observation, scope.current, start);
       const directPx = difference(observation.baseline.subarray(0, height), result.edge.subarray(0, height));
@@ -306,7 +326,7 @@ async function display(job: SculptJob, camera: Camera, tool: Tool, cancel = fals
       return { ...result, device: draw.device, uploadBytes: draw.uploadBytes,
         directPx, reflectedPx, finalDisplacementPx: Math.max(directPx, reflectedPx),
         drawnFaces: draw.drawnFaces, cullMs: draw.cullMs,
-        copyMs, contextMs, workerMs: basis.workerMs, basisMs: rendering - preparing,
+        guardMs, copyMs, contextMs, workerMs: basis.workerMs, basisMs: rendering - preparing,
         rendererMs: observing - rendering, ...observation.timing };
     } finally {
       draw.release();
@@ -316,7 +336,20 @@ async function display(job: SculptJob, camera: Camera, tool: Tool, cancel = fals
   }
 }
 
-async function reference(job: SculptJob, camera: Camera, tool: Tool) {
+export async function gestures(job: SculptJob, trace: Trace, invocation: string) {
+  const cancelled = await display({ ...job, invocation: `${invocation}/cancel` }, trace, true);
+  if (cancelled !== null) throw Error("Failed cancellation");
+  const trials = [];
+  for (let i = 0; i < 3; i++) {
+    const visual = await display({ ...job, invocation: `${invocation}/display/${i}` }, trace);
+    if (!visual) throw Error("Missing Draw trial");
+    trials.push(visual);
+  }
+  return trials;
+}
+
+async function reference(job: SculptJob, trace: Trace) {
+  const { tool } = trace;
   const start = performance.now();
   console.info("Checking independent preview");
   const preview = await checked({ ...job, invocation: "checked-preview" });
@@ -327,18 +360,22 @@ async function reference(job: SculptJob, camera: Camera, tool: Tool) {
   const checkedMs = performance.now() - start;
   const points = view(job.source.bytes);
   const moved = cold.patches[0]!.positions.map(p => p.vertex);
-  verifyProfile(profile(points, tool), pathAt(points, samples, tool), view(cold.candidate.bytes), moved);
+  verifyProfile(profile(points, tool), pathAt(points, 1, tool), view(cold.candidate.bytes), moved);
   const reflected = moved.filter(id => points[3 * id]! < 0).length;
+  return { ...renderReference(cold.candidate.bytes, trace), sha256, checkedMs, moved: moved.length, reflected,
+    preview: preview.evidence, rebuild: cold.evidence };
+}
+
+export function renderReference(bytes: Uint8Array, { camera, tool, radiusMm }: Trace) {
   const canvas = canvasForTrial();
-  const draw = renderer(drawContext(canvas), cold.candidate.bytes,
-    { weights: new Float32Array(vertices), vectors: null }, camera, tool, "reference");
+  const count = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true);
+  const draw = renderer(drawContext(canvas), bytes,
+    { weights: new Float32Array(count), vectors: null }, camera, tool, "reference");
   try {
     const pixels = new Uint8Array(width * 2 * height * 4);
     draw.draw(new Float32Array(slots * 3), radiusMm, 0);
     draw.capture(pixels);
-    return { edge: contour(pixels, 0, camera.framing), sha256, checkedMs, moved: moved.length, reflected,
-      referenceFaces: draw.drawnFaces,
-      preview: preview.evidence, rebuild: cold.evidence };
+    return { edge: contour(pixels, 0, camera.framing), referenceFaces: draw.drawnFaces };
   } finally {
     draw.release();
     canvas.remove();
@@ -371,16 +408,12 @@ export async function exercise(mode: Mode, framing: Framing = "detail", symmetry
   const camera: Camera = { framing, focus: framing === "whole"
     ? [0, 18] : [points[3 * crest(145)]!, points[3 * crest(145) + 2]!] };
   const inspectionMs = await inspectRevision(job);
-  const invocation = `${mode}/${framing}/${symmetry}`;
-  const cancelled = await display({ ...job, invocation: `${invocation}/cancel` }, camera, tool, true);
-  if (cancelled !== null) throw Error("Failed cancellation");
-  const trials = [];
-  for (let i = 0; i < 3; i++) {
-    const visual = await display({ ...job, invocation: `${invocation}/display/${i}` }, camera, tool);
-    if (!visual) throw Error("Missing Draw trial");
-    trials.push(visual);
-  }
-  const { edge: checkedEdge, ...cold } = await reference(job, camera, tool);
+  const trace: Trace = {
+    camera, tool, radiusMm, path: progress => pathAt(points, progress, tool),
+    predict: () => predictor(points, tool, camera), verifyBasis: weights => verifyBasis(weights, symmetry),
+  };
+  const trials = await gestures(job, trace, `${mode}/${framing}/${symmetry}`);
+  const { edge: checkedEdge, ...cold } = await reference(job, trace);
   const runs = trials.map(({ edge, ...trial }) => ({ ...trial, maxContourErrorPx: difference(edge, checkedEdge) }));
   return { mode, symmetry, inspectionMs, runs, ...cold, ...await undo(), faces, framing, pixelsPerMm: scales[framing],
     projectionControl: projectionControl(points, camera, tool) };

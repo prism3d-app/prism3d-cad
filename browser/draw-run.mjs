@@ -9,13 +9,14 @@ const framing = process.argv[local ? 5 : 4] ?? "detail";
 const symmetry = process.argv[local ? 6 : 5] ?? "none";
 assert.ok(framing === "detail" || framing === "whole");
 assert.ok(symmetry === "none" || (symmetry === "mirror-x" && framing === "whole"));
+if (mode === "pocket") assert.equal(framing, "detail");
 const memory = name => readFileSync(`/sys/fs/cgroup/memory.${name}`, "utf8").trim();
 
 function checkTiming(run) {
   const { preparationMs, firstMs, firstFeedbackMs, copyMs, contextMs, workerMs, basisMs, rendererMs, baselineMs } = run;
   const baseline = [run.profileMs, run.drawMs, run.readbackMs, run.contourMs];
   for (const ms of [preparationMs, firstMs, firstFeedbackMs, copyMs, contextMs, workerMs,
-    basisMs, rendererMs, run.cullMs, baselineMs, ...baseline]) {
+    run.guardMs, basisMs, rendererMs, run.cullMs, baselineMs, ...baseline]) {
     assert.ok(Number.isFinite(ms) && ms >= 0);
   }
   assert.ok(run.cullMs <= rendererMs);
@@ -23,10 +24,33 @@ function checkTiming(run) {
   // Worker time can overlap the context. Allow for separate clock rounding.
   assert.ok(workerMs <= basisMs + 1);
   assert.ok(copyMs + contextMs <= basisMs + 0.001);
-  assert.ok(basisMs + rendererMs + baselineMs <= preparationMs + 0.001);
+  assert.ok(run.guardMs + basisMs + rendererMs + baselineMs <= preparationMs + 0.001);
   assert.ok(Math.abs(firstFeedbackMs - preparationMs - firstMs) < 0.001);
   assert.ok(run.longestFrameGapMs > 0 && run.longestFrameGapMs <= run.longestGapMs);
   assert.ok(run.longestGapMs <= run.durationMs);
+}
+
+function checkPocket(result) {
+  assert.equal(result.control, "protected-draw");
+  for (const ms of [result.inspectionMs, result.previewMs, result.refusalMs, result.rebuildMs]) assert.ok(ms > 0);
+  const threat = { ok: false, reason: "threat" };
+  assert.deepEqual(result.refused, { masked: threat, reflected: threat, tight: { ok: false, reason: "clearance" } });
+  assert.equal(result.referenceFaces, 24_128);
+  assert.equal(result.work.faces, 3 * 24_128 + 12);
+  assert.equal(result.moved, 24);
+  assert.notEqual(result.source, result.sha256);
+  assert.equal(result.evidence.length, 1);
+  const plan = result.evidence[0];
+  assert.equal(plan.name, "figure/pin");
+  for (const report of [plan.original, plan.current, plan.candidate]) {
+    assert.equal(report.faces.length, 160);
+    assert.deepEqual(report.faces, plan.original.faces);
+    assert.equal(report.deviationUpperMm, 0);
+    assert.ok(Math.abs(report.opening.measuredDiameterMm - Math.cos(Math.PI / 32)) < 1e-6);
+    assert.equal(report.clearance.distanceMm, 0.125);
+    assert.ok(report.clearance.distanceMm - report.clearance.errorMm >= 0.124);
+  }
+  checkRuns(result, 12_066 * 16, 0);
 }
 
 if (!local) {
@@ -46,13 +70,28 @@ try {
   page.on("crash", () => console.error("Draw page crashed"));
   const origin = "https://draw.invalid";
   await page.route(`${origin}/`, route => route.fulfill({ contentType: "text/html", body: "<!doctype html><body style='margin:0'>" }));
-  for (const name of ["draw-trial", "draw-worker", "dense-worker"]) {
+  for (const name of ["draw-trial", "draw-pocket", "draw-worker", "dense-worker"]) {
     await page.route(`${origin}/${name}.js`, route => route.fulfill({ path: `${directory}/${name}.js` }));
   }
   await page.goto(`${origin}/`);
-  const result = await page.evaluate(async ([kind, view, mirror]) =>
-    (await import("/draw-trial.js")).exercise(kind, view, mirror), [mode, framing, symmetry]);
+  const result = mode === "pocket"
+    ? await page.evaluate(async () => (await import("/draw-pocket.js")).protectedDraw())
+    : await page.evaluate(async ([kind, view, mirror]) =>
+      (await import("/draw-trial.js")).exercise(kind, view, mirror), [mode, framing, symmetry]);
   console.log(JSON.stringify({ browser: browser.version(), isolated: !local, ...result }));
+  if (mode === "pocket") checkPocket(result);
+  else checkBrush(result);
+} finally {
+  await browser.close();
+  if (!local) {
+    const peakBytes = Number(memory("peak")), events = memory("events");
+    console.log(JSON.stringify({ peakBytes, events }));
+    assert.ok(peakBytes > 0 && peakBytes < 1024 ** 3);
+    assert.doesNotMatch(events, /^oom(?:_kill)? [1-9]/m);
+  }
+}
+
+function checkBrush(result) {
   assert.equal(result.mode, mode);
   assert.equal(result.symmetry, symmetry);
   assert.equal(result.framing, framing);
@@ -64,28 +103,24 @@ try {
   // brush radius. Every other mode follows the crest exactly.
   assert.equal(result.moved - result.reflected, mode === "flatten" ? 32 : 34);
   assert.equal(result.reflected, symmetry === "mirror-x" ? 25 : 0);
-  assert.equal(result.runs.length, 3);
   const vertexBytes = 50_002 * (["inflate", "deflate", "smooth"].includes(mode) ? 28 : 16);
+  // In the whole view a single pixel may be the entire deformation.
+  checkRuns(result, vertexBytes, framing === "whole" ? 0 : 1);
+}
+
+function checkRuns(result, vertexBytes, finalTolerancePx) {
+  assert.equal(result.runs.length, 3);
   for (const run of result.runs) {
     assert.ok(run.changed > 1);
     assert.ok(run.directPx > 0);
     if (symmetry === "mirror-x") assert.ok(run.reflectedPx > 0);
     else assert.equal(run.reflectedPx, 0);
     assert.equal(run.finalDisplacementPx, Math.max(run.directPx, run.reflectedPx));
-    if (framing === "whole") assert.equal(run.drawnFaces, result.faces);
-    else assert.ok(run.drawnFaces > 0 && run.drawnFaces < result.faces);
+    if (framing === "whole") assert.equal(run.drawnFaces, result.referenceFaces);
+    else assert.ok(run.drawnFaces > 0 && run.drawnFaces < result.referenceFaces);
     assert.equal(run.uploadBytes, vertexBytes + 12 * run.drawnFaces);
     checkTiming(run);
     assert.ok(run.maxTraceErrorPx <= 1);
-    // In the whole view a single pixel may be the entire deformation.
-    assert.ok(run.maxContourErrorPx <= (framing === "whole" ? 0 : 1));
-  }
-} finally {
-  await browser.close();
-  if (!local) {
-    const peakBytes = Number(memory("peak")), events = memory("events");
-    console.log(JSON.stringify({ peakBytes, events }));
-    assert.ok(peakBytes > 0 && peakBytes < 1024 ** 3);
-    assert.doesNotMatch(events, /^oom(?:_kill)? [1-9]/m);
+    assert.ok(run.maxContourErrorPx <= finalTolerancePx);
   }
 }
