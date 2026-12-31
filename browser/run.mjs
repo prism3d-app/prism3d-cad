@@ -6,10 +6,12 @@ import { chromium } from "playwright";
 import { packConsumer } from "./pack.mjs";
 import { exerciseSculpt, reportPeak } from "./sculpt.mjs";
 import { exerciseKeys } from "./keys.mjs";
+import { exerciseCorrection } from "./correction.mjs";
 
 const directory = mkdtempSync(join(tmpdir(), "cad-consumer-"));
 try {
-  packConsumer(["consumer.ts", "analysis.ts", "comparison.ts", "organizer.ts", "sculpt-worker.ts", "keys.ts"], directory);
+  packConsumer(["consumer.ts", "analysis.ts", "comparison.ts", "organizer.ts", "sculpt-worker.ts",
+    "keys.ts", "correction.ts"], directory);
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ offline: true });
@@ -90,6 +92,7 @@ try {
     });
     await exerciseSculpt(page, origin, directory, source);
     await exerciseKeys(page, origin, directory);
+    await exerciseCorrection(page, origin, directory);
     console.log(`Packed CAD reference, evaluation, analysis, manufacturing, comparison and sculpt passed in Chromium ${browser.version()}`);
   } finally {
     await browser.close();

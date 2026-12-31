@@ -4,6 +4,7 @@ export { admitInspection, inspectPackedMesh, inspectionLimits, type InspectionLi
 export { sectionMesh, type Plane, type Segment } from "./section.ts";
 export { distanceToMesh, clearance, deviation } from "./distance.ts";
 export { printability, type Finding, type Process } from "./printability.ts";
+export { compareCorrection, type CorrectionPlan, type CorrectionResult } from "./correction.ts";
 export {
   admitPackedQuery, queryPackedMesh, queryLimits,
   type MeshQuery, type PackedQueryResult, type PackedSurface, type QueryLimits,

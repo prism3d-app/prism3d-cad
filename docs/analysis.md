@@ -71,6 +71,13 @@ already include this allowance. Never infer a positive gap below the error.
 Face selections, local intervals and topology describe the supplied meshes,
 not guaranteed correspondences on the original surfaces.
 
+## Compare a proposed local correction
+
+`compareCorrection` checks a [position-only alternative](correction.md)
+against its original placed bytes. It remeasures the whole surface on
+both sides, including opposite hits on unchanged faces. The caller owns
+the proposal, assumptions, decision and history.
+
 ## Limits and checks
 
 Each mesh must have 1–1024 nondegenerate faces, three valid indices per
