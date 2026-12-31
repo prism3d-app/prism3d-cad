@@ -143,7 +143,8 @@ Run `bun run measure:dense` for the [five-trial offline rehearsal](docs/dense-ev
 including full validation, copies, cancellation, recovery and peak memory.
 The [viewport experiment](docs/draw-trial.md) compares temporary WebGL2
 shading and silhouettes with independently rebuilt surfaces for six position-only
-brushes. It does not add an editing capability to the SDK.
+brushes, including a paired whole-model and magnified view. It does not add
+an editing capability to the SDK.
 
 Use `@prism3d/cad/protection` to [check a named seat or blind pocket](docs/protection.md)
 against the original surface and an independent clearance gauge. Check

@@ -22,6 +22,8 @@ for brush in draw grab inflate deflate smooth flatten; do
   bun run test:draw "$brush" whole mirror-x
 done
 bun run test:draw pocket
+bun run test:draw deflate paired
+bun run test:draw smooth paired
 ```
 
 The [isolated run](../browser/dense.sh) requires Linux ARM64 Docker and
@@ -40,6 +42,34 @@ and labels its output `isolated: false`. It cannot establish peak memory
 or compliance with the limit. Both modes permit SwiftShader only for this
 offline test and report the WebGL renderer. Software rendering is not a
 measurement on a physical graphics device.
+
+## Whole model with a magnified detail pane
+
+`paired` shows the same edited mesh twice in one canvas: the entire
+miniature at 12 pixels/mm on the left, and the fixed +X crest at 160
+pixels/mm on the right. Unlike the two same-scale controls, **both**
+panes receive the identical stroke sample. The close-up covers 1.6 mm ×
+3 mm around the stroke midpoint without changing the radius, mask,
+displacement, or final checked command. It is not an independently
+editable viewport, a tracking lens, or a replacement for either control.
+Mirroring and protected previews remain in their separate controls.
+
+Both panes share the shader, vertex buffers, worker result, gesture
+lifetime and pixel readback. The whole pane submits every face; the
+detail pane gets a separate culled index buffer (`detailFaces`).
+`uploadBytes` includes both index buffers. Resizing, losing the context,
+or cancelling invalidates the entire canvas; clearing must restore both
+panes to baseline. The fixture still starts a disposable worker for each
+gesture. No viewport state goes into the checked rebuild.
+
+The top-level run metrics describe the whole pane. `lens` reports the
+same per-pane signals for the close-up, with the same clock and frame
+completions. Compare them **within a run** to see what magnification
+reveals without confusing it with frame timing. The trace checks each
+pane against its own projected outline; both final panes are compared
+against unfiltered renders of the same independently rebuilt mesh. The
+ARM64 workflow covers paired Deflate and Smooth. The regular tests
+still require their second occurrence to remain unchanged.
 
 ## What the fixture does
 

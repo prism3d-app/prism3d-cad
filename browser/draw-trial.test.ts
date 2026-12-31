@@ -38,6 +38,8 @@ test("lighting feedback excludes coverage changes, noise, repeats and clearing",
   for (const pixels of [base, last, next]) pixels.set([50, 100, 200, 255], 4 * width);
   next[4 * width + 1] = 60;
   expect(lightChanges(base, last, next)).toBe(2);
+  expect(lightChanges(base, last, next, 1)).toBe(1);
+  expect(lightChanges(base, next, next, 1)).toBe(0);
   expect(lightChanges(base, next, next)).toBe(0);
   expect(lightChanges(base, next, base)).toBe(0);
   expect(maxLightError(base, next, 1)).toBe(40);
@@ -118,6 +120,7 @@ test("mirror placement reaches both crests without copying the selection or mask
 
 test("mirror trial rejects a hidden side or ambiguous path, then accepts a separated retry", async () => {
   await expect(exercise("draw", "detail", "mirror-x")).rejects.toThrow("Unsupported mirror view");
+  await expect(exercise("draw", "paired", "mirror-x")).rejects.toThrow("Unsupported mirror view");
   const job = await input(500, shiftX("mirror-x"));
   const tool = { brush: brushes.draw, symmetry: "mirror-x" } as const;
   const points = new Float32Array(job.source.bytes.buffer, 8, 3 * 50_002);

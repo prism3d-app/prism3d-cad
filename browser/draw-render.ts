@@ -10,6 +10,7 @@ export const width = 256, height = 480;
 export const scales = { detail: 160, whole: 12 } as const;
 export type Framing = keyof typeof scales;
 export type Camera = { focus: [number, number]; framing: Framing };
+export type Layout = Framing | "paired";
 
 // Keep the shader's array size and projection in sync with the test oracle.
 const vertex = `#version 300 es
@@ -89,7 +90,7 @@ export function displayIndices(
 
 export function renderer(
   gl: WebGL2RenderingContext, mesh: Uint8Array, { weights, vectors }: Basis, camera: Camera, { brush, symmetry }: Tool,
-  pass: "display" | "reference",
+  pass: "display" | "reference", detail?: Camera,
 ) {
   const program = gl.createProgram();
   if (!program) throw Error("No program");
@@ -109,11 +110,13 @@ export function renderer(
     const source = new Uint32Array(mesh.buffer, points.byteOffset + points.byteLength);
     const start = performance.now();
     const indices = pass === "display" ? displayIndices(points, source, weights, camera) : source;
+    const detailIndices = detail && pass === "display" ? displayIndices(points, source, weights, detail) : indices;
     const cullMs = performance.now() - start;
     upload(gl, buffers, points, 0, 3);
     upload(gl, buffers, weights, 1, 1);
     if (vectors) upload(gl, buffers, vectors, 2, 3);
-    upload(gl, buffers, indices);
+    const primaryBuffer = upload(gl, buffers, indices);
+    const detailBuffer = detailIndices === indices ? primaryBuffer : upload(gl, buffers, detailIndices);
     const scale = configure(gl, program, brush);
     gl.uniform1i(gl.getUniformLocation(program, "mirrorX"), Number(symmetry === "mirror-x"));
     gl.uniform1i(gl.getUniformLocation(program, "localVector"), Number(needsVectors(brush.kind)));
@@ -121,28 +124,33 @@ export function renderer(
     // Transparent clear: read coverage from alpha, never from lighting.
     gl.clearColor(0, 0, 0, 0);
     gl.disable(gl.DITHER);
-    gl.uniform2f(gl.getUniformLocation(program, "focus"), ...camera.focus);
-    gl.uniform1f(gl.getUniformLocation(program, "pixelsPerMm"), scales[camera.framing]);
+    const focus = gl.getUniformLocation(program, "focus");
+    const density = gl.getUniformLocation(program, "pixelsPerMm");
     const amount = gl.getUniformLocation(program, "amount");
     const centres = gl.getUniformLocation(program, "centres[0]");
     const radius = gl.getUniformLocation(program, "radius");
     const debug = gl.getExtension("WEBGL_debug_renderer_info");
+    function pane(side: number, view: Camera, buffer: WebGLBuffer, count: number, strength: number) {
+      gl.uniform1f(amount, strength * scale);
+      gl.uniform2f(focus, ...view.focus);
+      gl.uniform1f(density, scales[view.framing]);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer);
+      gl.viewport(side * width, 0, width, height);
+      gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
+    }
     return {
       device: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) as string : "unknown",
-      drawnFaces: indices.length / 3, cullMs,
-      uploadBytes: points.byteLength + indices.byteLength + weights.byteLength + (vectors?.byteLength ?? 0),
+      drawnFaces: indices.length / 3, detailFaces: detail ? detailIndices.length / 3 : null, cullMs,
+      uploadBytes: points.byteLength + indices.byteLength + weights.byteLength + (vectors?.byteLength ?? 0)
+        + (detailBuffer === primaryBuffer ? 0 : detailIndices.byteLength),
       release,
       draw(path: Float32Array, radiusMm: number, strength: number) {
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         gl.uniform3fv(centres, path);
         gl.uniform1f(radius, radiusMm);
-        gl.uniform1f(amount, strength * scale);
-        gl.viewport(0, 0, width, height);
-        gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_INT, 0);
-        // The second occurrence shares the exact same GPU buffers.
-        gl.uniform1f(amount, 0);
-        gl.viewport(width, 0, width, height);
-        gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_INT, 0);
+        pane(0, camera, primaryBuffer, indices.length, strength);
+        // Without a lens, the second pane is the original untouched occurrence.
+        pane(1, detail ?? camera, detailBuffer, detailIndices.length, detail ? strength : 0);
         if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw Error("Draw unavailable");
       },
       // Test instrumentation reads only the 2D colour buffer, not geometry.
@@ -168,4 +176,5 @@ function upload(gl: WebGL2RenderingContext, buffers: WebGLBuffer[], data: ArrayB
     gl.vertexAttribPointer(slot, size, gl.FLOAT, false, 0, 0);
     gl.enableVertexAttribArray(slot);
   }
+  return buffer;
 }
