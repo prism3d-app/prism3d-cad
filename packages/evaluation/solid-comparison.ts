@@ -81,14 +81,16 @@ function rectangularStock(recipe: Recipe) {
     source.references.length === 1 && source.references[0] === "stock/top";
 }
 
+function validStock(stock: NonNullable<SolidEvidence["stock"]>) {
+  return hash(stock.revisionSha256) && [stock.lengthMm, stock.widthMm, stock.heightMm].every(positive);
+}
+
 async function input(recipe: Recipe, stock: SolidEvidence["stock"]) {
   const source = recipe.inputs[0];
   if (!source) return stock === null ? undefined : "invalid-request";
   if (!stock) return "missing-input";
   if (!rectangularStock(recipe)) return "unsupported";
-  if (!hash(stock.revisionSha256) || ![stock.lengthMm, stock.widthMm, stock.heightMm].every(positive)) {
-    return "invalid-request";
-  }
+  if (!validStock(stock)) return "invalid-request";
   if (source.bytes > bodyLimit) return "limit";
   return await bytesMatch(stock.data, source) ? undefined : "source-mismatch";
 }
