@@ -32,7 +32,8 @@ function slots(p: Recipe["parameters"]) {
   const count = p["count"]!, pitch = p["pitchMm"]!, mask = p["omitMask"]!;
   if (!Number.isInteger(count) || count < 2 || count > 8) return;
   if (!(pitch >= 0.01 && pitch <= 1000) || !validMask(count, mask)) return;
-  return Array.from({ length: count }, (_, i) => i).filter(i => i === 0 || !(mask & (1 << i)));
+  // Bit zero was rejected above, so the seed is always present.
+  return Array.from({ length: count }, (_, i) => i).filter(i => !(mask & (1 << i)));
 }
 
 function producer(recipe: Recipe, seed: string) {
@@ -54,8 +55,7 @@ function expected(recipe: Recipe, seed: string, name: string) {
   }
   if (!plane(parameters)) return;
   if (operation === "solid.mirror-body") return [seed, `${name}/mirror`];
-  if (operation === "solid.split-x") return [`${name}/negative`, `${name}/positive`];
-  return;
+  return [`${name}/negative`, `${name}/positive`];
 }
 
 function matches(recipe: Recipe, names: string[]) {
@@ -64,10 +64,14 @@ function matches(recipe: Recipe, names: string[]) {
     && names.every(id => identifier(id) && ids.has(id));
 }
 
+function validOperands({ inputs, operation }: Recipe) {
+  if (inputs.length !== (operation === "solid.join-overlap" ? 2 : 1)) return false;
+  return inputs.every(input => input.space === "design" && !input.references.length);
+}
+
 export function occurrenceAdmission(recipe: Recipe) {
   const { inputs, operation, parameters } = recipe;
-  if (inputs.length !== (operation === "solid.join-overlap" ? 2 : 1)) return false;
-  if (inputs.some(input => input.space !== "design" || input.references.length)) return false;
+  if (!validOperands(recipe)) return false;
   const seed = inputs[0]!.id;
   if (operation === "solid.join-overlap") return fields(parameters, []) && matches(recipe, [seed]);
   const name = producer(recipe, seed);

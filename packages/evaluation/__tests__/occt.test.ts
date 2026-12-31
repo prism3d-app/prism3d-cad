@@ -170,16 +170,22 @@ test("require exact unclipped slots and one producing namespace before reading a
   expect(await client.evaluate(JSON.stringify(eight), [])).toEqual({ ok: false, reason: "limit" });
 });
 
-test("passthrough the original seed only for copies; order and other producers do not change slot positions", async () => {
+async function checkCopy({ id, data }: { id: string; data: Blob }) {
+  if (id === "stock") {
+    expect(data).toBe(blob);
+    return;
+  }
+  const position = id.endsWith("mirror") ? 42 : id.endsWith("/1") ? 6 : 18;
+  expect([...new Uint8Array(await data.arrayBuffer())]).toEqual([position, 99]);
+}
+
+test("pass through the original seed only for copies; order and other producers do not change slot positions", async () => {
   const k = { ...kernel(), translate: (_shape: number, x: number) => x, mirror: () => 42 };
   k.toBREPBinary = shape => new Uint8Array([shape, 99]);
   for (const request of [members, { ...members, outputs: ports("stock", "other/copy/1", "other/copy/3") }, mirror]) {
     const result = await run(request, k);
     if (!result.ok) throw Error(result.reason);
-    for (const { id, data } of result.outputs) {
-      if (id === "stock") expect(data).toBe(blob);
-      else expect([...new Uint8Array(await data.arrayBuffer())]).toEqual([id.endsWith("mirror") ? 42 : id.endsWith("/1") ? 6 : 18, 99]);
-    }
+    for (const port of result.outputs) await checkCopy(port);
   }
   expect(await run(mirror)).toMatchObject({ reason: "unsupported" });
   expect(await run(split)).toMatchObject({ reason: "unsupported" });
@@ -216,11 +222,11 @@ test("resolve both split halves by the signed plane and complete extents, not pi
     : Array.from({ length: 6 }, (_, i) => 10 * (shape + 1) + 1 + i);
   k.getVolume = shape => shape === 1 ? 4800 : shape === 2 ? 14400 : 19200;
   k.getBoundingBox = id => {
-    const shape = id < 10 ? id : Math.floor(id / 10) - 1;
+    if (id < 10) return { ...getBoundingBox(id), xmin: id === 2 ? 10 : 0, xmax: id === 1 ? 10 : 40 };
+    const shape = Math.floor(id / 10) - 1;
     const plane = id % 10;
     const xmin = shape === 2 ? 10 : 0, xmax = shape === 1 ? 10 : 40;
-    return { ...getBoundingBox(id < 10 ? id : 10 + plane),
-      xmin: id >= 10 && plane === 1 ? xmax : xmin, xmax: id >= 10 && plane === 2 ? xmin : xmax };
+    return { ...getBoundingBox(10 + plane), xmin: plane === 1 ? xmax : xmin, xmax: plane === 2 ? xmin : xmax };
   };
   for (halves of [[2, 1], [1, 2]]) {
     const result = await run(split, k);
