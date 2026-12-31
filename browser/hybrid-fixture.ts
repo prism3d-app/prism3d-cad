@@ -1,4 +1,4 @@
-import { inspectMesh, type Mesh, type Point } from "@prism3d/cad/analysis";
+import type { Mesh, Point } from "@prism3d/cad/analysis";
 import { createPrimitive, editRegion, selectRegion } from "@prism3d/cad/polygon";
 import { sculpt } from "@prism3d/cad/sculpt";
 
@@ -9,24 +9,6 @@ function encode({ points, indices }: Mesh) {
   points.flat().forEach((v, i) => view.setFloat32(8 + 4 * i, v, true));
   indices.forEach((v, i) => view.setUint32(8 + 12 * points.length + 4 * i, v, true));
   return new Blob([view.buffer]);
-}
-
-// Only this planar box: OCCT duplicates corners across face-normal seams.
-// Never weld nearby points or treat curved tessellations as exact.
-export function plinth({ positions, indices }: { positions: Float32Array; indices: Uint32Array }) {
-  const points: Point[] = [];
-  const corners = new Map<string, number>();
-  const faces = Array.from(indices, id => {
-    const [x, y, z] = positions.subarray(3 * id, 3 * id + 3);
-    const p: Point = [x!, y!, z!];
-    if (!corners.has(String(p))) corners.set(String(p), points.push(p) - 1);
-    return corners.get(String(p))!;
-  });
-  const mesh: Mesh = { points, indices: faces, space: "design", units: "mm", errorMm: 0 };
-  if (points.length !== 8 || faces.length !== 36 || inspectMesh(mesh).volumeMm3 !== 2400) {
-    throw Error("Expected the 24 × 20 × 5 mm plinth");
-  }
-  return encode(mesh);
 }
 
 export function miniature() {

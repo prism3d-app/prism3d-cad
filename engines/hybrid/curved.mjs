@@ -1,0 +1,83 @@
+import { brepFormat, meshFormat, validateManufacturing } from "./occt.js";
+
+function run(request) {
+  const worker = new Worker("/conversion-worker.mjs", { type: "module" });
+  let timer;
+  return new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(Error("Conversion timeout")), 15000);
+    worker.onmessage = event => resolve(event.data);
+    worker.onerror = event => reject(Error(event.message));
+    worker.postMessage(request);
+  }).finally(() => {
+    clearTimeout(timer);
+    worker.terminate();
+  });
+}
+
+async function digest(blob) {
+  const hash = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+const sleeve = { outerMm: 10, innerMm: 3, heightMm: 6, floorMm: 0 };
+const cup = { ...sleeve, innerMm: 8, floorMm: 2 };
+const mount = { lengthMm: 20, widthMm: 15, heightMm: 6, filletMm: 3 };
+const box = { lengthMm: 24, widthMm: 20, heightMm: 5, filletMm: 0 };
+
+// Predicted from the independent blank and its placement, not the mesh.
+function landmarks(p, x) {
+  if (p === box) return [[0, 0, 0], [24, 0, 0], [0, 20, 0]];
+  if (p === mount) return [[x + 3, 10, 0], [x + 17, 10, 0], [x + 3, 10, 6]];
+  return [[x + 10, 10, 0], [x + 10, 10, 6], [x + p.innerMm, 10, 6]];
+}
+
+async function convert(pins, id, source, dimensions, deflectionMm, toleranceMm, x = 12) {
+  const placement = dimensions === box ? { space: "design" }
+    : { space: "local", transform: [1, 0, 0, x, 0, 1, 0, 10, 0, 0, 1, 0] };
+  const input = { id, ...placement, units: "mm", references: [], representation: brepFormat,
+    sha256: await digest(source), bytes: source.size };
+  const json = JSON.stringify({
+    pins, protocol: 1, operation: "solid.tessellate", version: 1, inputs: [input],
+    outputs: [{ id, representation: meshFormat }], parameters: { ...dimensions, deflectionMm }, toleranceMm,
+  });
+  const converted = await run({ pins, json, source });
+  if (!converted.ok) return converted.reason;
+  const { result, evidence } = converted;
+  const { id: invocation, bodyId, recipeSha256, sourceSha256, outputSha256, surfaceErrorMm, spans } = evidence;
+  if (invocation !== result.provenance.id || bodyId !== id || recipeSha256 !== await digest(new Blob([json]))
+    || input.sha256 !== sourceSha256 || sourceSha256 !== await digest(source)) throw Error("Stale evidence");
+  const part = { id, recipeJson: json, sha256: outputSha256, surfaceErrorMm, pose: landmarks(dimensions, x) };
+  const plan = { mode: "joined", parts: [part], surfaceToleranceMm: toleranceMm };
+  const report = await validateManufacturing(plan, [result]);
+  if (!report.ok) throw Error(`${id}: ${report.reason}`);
+  const [checked] = report.parts;
+  if (checked.sha256 !== outputSha256) throw Error("Wrong placed mesh");
+  return { id, recipeSha256, sourceSha256, outputSha256, surfaceErrorMm, spans,
+    volumeMm3: checked.volumeMm3, data: checked.data };
+}
+
+export async function exerciseConversion(pins, solid) {
+  const base = await convert(pins, "plinth", solid, box, 0.01, 0.001);
+  if (base.volumeMm3 !== 2400) throw Error(`Plinth conversion: ${base}`);
+  const sources = await run("fixtures");
+  const reports = [];
+  async function check(id, data, dimensions, setting, x) {
+    const result = await convert(pins, id, data, dimensions, setting, setting, x);
+    if (typeof result === "string") throw Error(`${id}: ${result}`);
+    const { data: placed, ...evidence } = result;
+    reports.push({ ...evidence, bytes: Array.from(new Uint8Array(await placed.arrayBuffer())) });
+  }
+  for (const [name, dimensions] of [["sleeve", sleeve], ["mount", mount], ["cup", cup]]) {
+    await check(name, sources[name], dimensions, 0.18);
+    await check(name, sources[name], dimensions, 0.02);
+  }
+  await check("sleeve", sources.sleeve, sleeve, 0.02, 27);
+  await check("sleeve", sources.wider, { ...sleeve, innerMm: 4 }, 0.02);
+  for (const [blob, setting] of [[sources.sleeve, 0.18], [sources.premeshed, 0.02], [sources.wider, 0.02]]) {
+    if (await convert(pins, "sleeve", blob, sleeve, setting, 0.02) !== "unsupported") {
+      throw Error("Expected refusal of coarse, premeshed or changed source");
+    }
+  }
+  await check("sleeve", sources.sleeve, sleeve, 0.02);
+  return { plinth: base.data, reports };
+}

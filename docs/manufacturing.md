@@ -1,9 +1,9 @@
 # Validate a manufacturing mesh handoff
 
-`@prism3d/cad/manufacturing` checks an existing mesh against current design
+`validateManufacturing` in `@prism3d/cad/manufacturing` checks an existing mesh against current design
 requirements, not a preview label. It does not tessellate solids, repair
 meshes, qualify providers, plan a plate or write a file. The same checks
-apply to a newly tessellated result and to reuse. This implements the SDK
+apply to a [newly tessellated result](tessellation.md) and to reuse. This implements the SDK
 side of [ARCH-0003](https://github.com/prism3d-app/prism3d-architecture/blob/main/docs/adr/0003-hybrid-cad.md).
 
 ```ts
