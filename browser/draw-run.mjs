@@ -9,9 +9,13 @@ const memory = name => readFileSync(`/sys/fs/cgroup/memory.${name}`, "utf8").tri
 
 function checkTiming(run) {
   const { preparationMs, firstMs, firstFeedbackMs, copyMs, contextMs, workerMs, basisMs, rendererMs, baselineMs } = run;
-  for (const ms of [preparationMs, firstMs, firstFeedbackMs, copyMs, contextMs, workerMs, basisMs, rendererMs, baselineMs]) {
+  const baseline = [run.profileMs, run.drawMs, run.readbackMs, run.contourMs];
+  for (const ms of [preparationMs, firstMs, firstFeedbackMs, copyMs, contextMs, workerMs,
+    basisMs, rendererMs, run.cullMs, baselineMs, ...baseline]) {
     assert.ok(Number.isFinite(ms) && ms >= 0);
   }
+  assert.ok(run.cullMs <= rendererMs);
+  assert.ok(Math.abs(baseline.reduce((a, b) => a + b) - baselineMs) < 0.001);
   // Worker time can overlap the context. Allow for separate clock rounding.
   assert.ok(workerMs <= basisMs + 1);
   assert.ok(copyMs + contextMs <= basisMs + 0.001);
@@ -44,12 +48,16 @@ try {
   console.log(JSON.stringify({ browser: browser.version(), isolated: !local, ...result }));
   assert.equal(result.mode, mode);
   assert.equal(result.faces, 100_000);
+  assert.equal(result.referenceFaces, result.faces);
   // The offset plane puts the two outermost dabs beyond the end vertices'
   // brush radius. Every other mode follows the crest exactly.
   assert.equal(result.moved, mode === "flatten" ? 32 : 34);
   assert.equal(result.runs.length, 3);
+  const vertexBytes = 50_002 * (["inflate", "deflate", "smooth"].includes(mode) ? 28 : 16);
   for (const run of result.runs) {
     assert.ok(run.changed > 1);
+    assert.ok(run.drawnFaces > 0 && run.drawnFaces < result.faces);
+    assert.equal(run.uploadBytes, vertexBytes + 12 * run.drawnFaces);
     checkTiming(run);
     assert.ok(run.maxTraceErrorPx <= 1);
     assert.ok(run.maxContourErrorPx <= 1);
