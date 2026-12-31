@@ -54,19 +54,21 @@ export async function input(rings = 500): Promise<SculptJob> {
 }
 
 async function invoke(job: SculptJob, interrupt = false) {
-  if (!admitPackedSculpt(job, limits).ok) throw new Error("Brush preflight failed");
   const start = performance.now();
+  if (!admitPackedSculpt(job, limits).ok) throw new Error("Brush preflight failed");
+  const copyStart = performance.now();
   const source = { ...job.source, bytes: job.source.bytes.slice() };
   const mask = { ...job.mask, bytes: job.mask.bytes.slice() };
-  const copyMs = performance.now() - start;
+  const copyMs = performance.now() - copyStart;
   const sculpt = { ...job, source, mask };
   const buffers = [source.bytes.buffer, mask.bytes.buffer];
+  const sent = performance.now();
   const response = await dispatch<PackedSculptResult>({ sculpt, limits }, buffers, interrupt, 90_000);
-  const elapsedMs = performance.now() - start;
+  const dispatchMs = performance.now() - sent;
   for (const item of [job.source, job.mask]) {
     if (await digest(item.bytes as Uint8Array<ArrayBuffer>) !== item.sha256) throw new Error("Changed sculpt input");
   }
-  return { response, copyMs, elapsedMs };
+  return { response, copyMs, dispatchMs, elapsedMs: performance.now() - start };
 }
 
 // JSON member order is not part of the SDK contract. Arrays (including
@@ -84,7 +86,8 @@ function sameMembers(a: Record<string, unknown>, b: Record<string, unknown>) {
 }
 
 export async function checked(job: SculptJob) {
-  const { response, elapsedMs, copyMs } = await invoke(job);
+  const start = performance.now();
+  const { response, dispatchMs, copyMs } = await invoke(job);
   if (response === "cancelled" || !response.result.ok) throw new Error(JSON.stringify(response));
   const { result, inspectionMs, replyBytes } = response;
   const { binding, patches, work } = result;
@@ -94,10 +97,27 @@ export async function checked(job: SculptJob) {
   };
   if (!same(binding, expected)) throw new Error("Stale reply");
   if (!same(patches.map(p => p.request), alternatives)) throw new Error("Wrong operation");
-  return { patches, candidate: result.candidate, evidence: { elapsedMs, copyMs, inspectionMs, replyBytes, work, ...result.timing } };
+  const elapsedMs = performance.now() - start;
+  const transferMs = dispatchMs - inspectionMs;
+  const sentBytes = source.bytes.byteLength + mask.bytes.byteLength;
+  return {
+    patches, candidate: result.candidate,
+    evidence: { elapsedMs, copyMs, transferMs, inspectionMs, sentBytes, replyBytes, work, ...result.timing },
+  };
 }
 
 type Checked = Awaited<ReturnType<typeof checked>>;
+
+export function retained(job: SculptJob) {
+  // Keep a separate prior revision alive through cancellation and recovery.
+  const mesh = job.source.bytes.slice(), mask = job.mask.bytes.slice();
+  return async () => {
+    if (await digest(mesh) !== job.source.sha256 || await digest(mask) !== job.mask.sha256) {
+      throw new Error("Lost retained undo inputs");
+    }
+    return { source: job.source.sha256, mask: job.mask.sha256, undoBytes: mesh.length + mask.length };
+  };
+}
 
 async function checkBytes(job: SculptJob, cold: Checked) {
   const candidate = cold.candidate;
@@ -115,15 +135,21 @@ async function checkBytes(job: SculptJob, cold: Checked) {
   return candidate.sha256;
 }
 
-export async function brushes() {
+export async function brushes(single = false) {
   const job = await input();
+  const verifyUndo = retained(job);
   const cancelled = await invoke({ ...job, invocation: "cancel" }, true);
   if (cancelled.response !== "cancelled") throw new Error("Did not stop worker");
+  const recovery = performance.now();
   const refusal = admitPackedSculpt(job, { ...limits, alternatives: 7 });
-  const { patches, evidence } = await checked(job);
+  const alternatives = single ? [job.alternatives[0]!] : job.alternatives;
+  const { patches, evidence } = await checked({ ...job, alternatives });
+  const recoveryMs = performance.now() - recovery;
+  const coldStart = performance.now();
   const cold = await checked({ ...job, invocation: "cold", mode: "rebuild", alternatives: [job.alternatives[0]!] });
   if (!same(patches[0], cold.patches[0])) throw new Error("Cold disagreement");
   const sha256 = await checkBytes(job, cold);
+  cold.evidence.elapsedMs = performance.now() - coldStart;
   const points = new Float32Array(job.source.bytes.buffer, 8, 3 * 50_002);
   const changes = patches.map(patch => {
     if (patch.positions.some(p => p.vertex === fixed)) throw new Error("Moved masked vertex");
@@ -131,8 +157,16 @@ export async function brushes() {
     return point.map((x, i) => x - points[3 * tip + i]!);
   });
   const mirrored = patches[0]!.positions.find(p => p.vertex === opposite)!;
+  const moved = patches[0]!.positions.map(p => p.vertex);
+  const indices = new Uint32Array(points.buffer, points.byteOffset + points.byteLength);
+  const affectedFaces = [];
+  for (let i = 0; i < indices.length; i += 3) {
+    if (indices.subarray(i, i + 3).some(id => moved.includes(id))) affectedFaces.push(i / 3);
+  }
+  if (!same(affectedFaces, patches[0]!.affectedFaces)) throw new Error("Incomplete changed-face set");
   return {
-    cancelMs: cancelled.elapsedMs, refusal, evidence, cold: cold.evidence, changes,
+    ...await verifyUndo(), cancelMs: cancelled.elapsedMs, recoveryMs, refusal, evidence, cold: cold.evidence, changes,
+    affectedFaces, moved,
     mirroredZ: mirrored.point[2] - points[3 * opposite + 2]!, sha256,
   };
 }

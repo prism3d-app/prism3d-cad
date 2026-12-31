@@ -135,15 +135,18 @@ async function coldBrush(page) {
 }
 
 async function brushes(page) {
-  const report = await page.evaluate(async () => (await import("/dense-brush.js")).brushes());
+  const single = fixture === "draw";
+  const report = await page.evaluate(async one => (await import("/dense-brush.js")).brushes(one), single);
   assert.deepEqual(report.refusal, { ok: false, reason: "limit", limit: "alternatives" });
   assert.equal(report.evidence.work.faces, 100_000);
-  assert.equal(report.evidence.work.alternatives, 8);
+  assert.equal(report.evidence.work.alternatives, single ? 1 : 8);
+  assert.deepEqual(report.moved, [14402, 14502, 14552]);
   assert.ok(report.evidence.sourceMs > 0 && report.evidence.indexMs > 0);
   assert.equal(report.evidence.recheckMs, 0);
   checkCold(report.cold, report.sha256);
   const [draw, grab, inflate, deflate, smooth, flatten, raised, recessed] = report.changes;
   assert.ok(Math.abs(draw[2] - 0.01) < 1e-6 && Math.abs(report.mirroredZ - 0.02) < 1e-6);
+  if (single) return report;
   assert.ok(Math.abs(grab[1] - 0.005) < 1e-6);
   assert.ok(inflate[0] > 0 && deflate[0] < 0 && smooth[0] < 0 && flatten[0] > 0);
   assert.ok(raised[0] > 0 && recessed[0] < 0);
@@ -167,7 +170,8 @@ async function detail(page) {
   assert.ok(adaptive.deviationUpperMm <= 0.002 && restored.deviationUpperMm <= 0.002);
   assert.notEqual(report.source, report.refined);
   return {
-    source: report.source, refined: report.refined, runs: report.runs, refused: report.refused,
+    source: report.source, mask: report.mask, undoBytes: report.undoBytes, refined: report.refined,
+    refinedMask: report.refinedMask, runs: report.runs, refused: report.refused,
     splitUpperMm: split.deviationUpperMm, adaptiveUpperMm: adaptive.deviationUpperMm, inverseUpperMm: restored.deviationUpperMm,
   };
 }
@@ -194,6 +198,7 @@ function runFixture(page) {
   switch (fixture) {
     case "pocket": return pocket(page);
     case "detail": return detail(page);
+    case "draw":
     case "brushes": return brushes(page);
     case "cold-1":
     case "cold-2":
@@ -219,10 +224,12 @@ try {
   }
   await page.goto(`${origin}/`);
   const baselineBytes = memory("current");
+  const started = performance.now();
   const report = await runFixture(page);
+  const workflowMs = performance.now() - started;
   const peakBytes = memory("peak");
   assert.ok(peakBytes > 0 && peakBytes < 1024 ** 3);
-  console.log(JSON.stringify({ fixture, browser: browser.version(), baselineBytes, peakBytes, ...report }));
+  console.log(JSON.stringify({ fixture, browser: browser.version(), baselineBytes, peakBytes, workflowMs, ...report }));
 } finally {
   await browser.close();
 }
