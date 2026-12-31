@@ -65,18 +65,25 @@ function side(ring: readonly Point[], corners: Map<number, number>, direction: 1
   return { append, finish };
 }
 
+// A linear triangle stays in a closed half-space iff all three corners do.
+function region(face: readonly number[], heights: number[], capped: boolean) {
+  const above = face.some(id => heights[id]! > 0);
+  const below = face.some(id => heights[id]! < 0);
+  if (above && (below || capped)) throw new RangeError("Crossed seam");
+  return above ? "detail" : below ? "foot" : "closure";
+}
+
 function partition(mesh: Mesh, seam: Seam, capped: boolean) {
   const { corners, heights } = locate(mesh, seam);
   const upper = side(seam.ring, corners, 1), lower = side(seam.ring, corners, -1);
   let closure = 0;
   for (let i = 0; i < mesh.indices.length; i += 3) {
     const face = mesh.indices.slice(i, i + 3);
-    const above = face.some(id => heights[id]! > 0);
-    const below = face.some(id => heights[id]! < 0);
-    if (above && (below || capped)) throw new RangeError("Crossed seam");
-    if (above) upper.append(mesh, face);
-    else if (below) lower.append(mesh, face);
-    else closure++;
+    switch (region(face, heights, capped)) {
+      case "detail": upper.append(mesh, face); break;
+      case "foot": lower.append(mesh, face); break;
+      case "closure": closure++; break;
+    }
   }
   // The checked lower solid may retriangulate the lid, but without extra
   // planar vertices a disk on the same rim has exactly n - 2 triangles.
