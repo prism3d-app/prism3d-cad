@@ -1,5 +1,5 @@
 import { maxFaces } from "../analysis/geometry.ts";
-import { admitInspection, Exhausted, inspectionLimits, unchanged, validDigest, verifiedCopy } from "../analysis/packed.ts";
+import { admitInspection, inspectionLimits, unchanged, validDigest, verifiedCopy } from "../analysis/packed.ts";
 import type { PackedSurface } from "../analysis/query.ts";
 import { fields } from "../evaluation/protocol.ts";
 import {
@@ -53,6 +53,11 @@ function reserveCandidate(job: Prepared) {
 function prepare(input: ProtectedJob, trusted: ProtectionScope, limits: PackedSculptLimits) {
   const { edit, baseline, plans } = input;
   const job = prepareJob(edit, limits);
+  // Unlike a standalone cold sculpt, charge all surfaces together against
+  // one inspection envelope, even when the caller allows more work.
+  for (const key of ["bytes", "projectedPairs", "candidatePairs"] as const) {
+    job.limits[key] = Math.min(job.limits[key], inspectionLimits[key]);
+  }
   const scope = snapshot(trusted, edit);
   if (!fields(input, ["edit", "baseline", "plans"]) || baseline.sha256 !== scope.baselineSha256) {
     throw new ProtectionError("binding");
@@ -67,7 +72,6 @@ function prepare(input: ProtectedJob, trusted: ProtectionScope, limits: PackedSc
   });
   // Three measurements and the original lineage per plan, including IDs.
   job.charge("reportBytes", 2048 + 24_576 * checked.length);
-  if (job.work.bytes > inspectionLimits.bytes) throw new Exhausted("bytes");
   return { job, scope, checked };
 }
 
@@ -91,13 +95,16 @@ async function checkDigests({ job, scope, checked }: Ready) {
   }
 }
 
-function view(read: () => { bytes: Uint8Array; sha256: string }) {
+function view(read: () => PackedSurface | SculptJob["mask"]) {
   const source = read();
   const { bytes, sha256 } = source;
   return {
     copy: verifiedCopy(bytes, sha256),
-    current: (copy: Uint8Array) => read() === source && source.bytes === bytes &&
-      source.sha256 === sha256 && unchanged(bytes, copy),
+    current(copy: Uint8Array) {
+      if (read() !== source || source.bytes !== bytes || source.sha256 !== sha256) return false;
+      if ("errorMm" in source && source.errorMm !== 0) return false;
+      return unchanged(bytes, copy);
+    },
   };
 }
 
@@ -108,6 +115,9 @@ async function verified(input: ProtectedJob, ready: Ready) {
   ];
   const copies = await Promise.all(views.map(v => v.copy));
   function check() {
+    if (input.edit.mask.sourceSha256 !== ready.scope.sourceSha256 || input.plans.length !== ready.checked.length) {
+      throw new ProtectionError("binding");
+    }
     if (views.some((v, i) => !copies[i] || !v.current(copies[i]!))) throw new ProtectionError("binding");
   }
   check();

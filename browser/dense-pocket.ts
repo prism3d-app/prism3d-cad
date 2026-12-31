@@ -105,8 +105,7 @@ function stroke(points: Point[], ids: number[]): StrokeRequest {
   };
 }
 
-export async function pocket() {
-  const original = await figure();
+async function prepare(original: Awaited<ReturnType<typeof figure>>) {
   const { source, retainedFaces, points, ids } = original;
   const weights = new Float32Array(points.length);
   for (const face of retainedFaces) for (const id of ids.slice(3 * face, 3 * face + 3)) weights[id] = 1;
@@ -132,6 +131,11 @@ export async function pocket() {
     edit: { ...preview, mode: "rebuild", invocation: "retry" },
     baseline: { ...source, bytes: source.bytes.slice() }, plans: [pin],
   };
+  return { input, trusted, request, selected };
+}
+
+export async function pocket() {
+  const { input, trusted, request, selected } = await prepare(await figure());
   const cancelled = await invoke({ ...input, edit: { ...input.edit, invocation: "cancel" } }, trusted, true);
   if (cancelled.response !== "cancelled") throw new Error("Cancellation failed");
   const crossing = await cross(input, trusted, request);

@@ -195,6 +195,50 @@ test("reject an unsupported plan, an invalid original and stale gauge or mask du
   expect(await altered).toEqual({ ok: false, reason: "binding" });
 });
 
+test("a genuine later generation can retain the seat, but a lost reference stays lost after exact restoration", async () => {
+  const { input, trusted } = await host();
+  const previous = await run(input, trusted);
+  if (!previous.ok) throw new Error(previous.reason);
+  const source = { ...previous.candidate, errorMm: 0 };
+  const next = { ...input.edit, source, generation: 4, invocation: "next",
+    mask: { ...input.edit.mask, sourceSha256: source.sha256 } };
+  const preview = { ...next, invocation: "next-preview", mode: "preview" as const };
+  const cold = await sculptPackedMesh(next, limits);
+  if (!cold.ok || !cold.candidate) throw new Error("Missing next generation");
+  const scope = {
+    ...trusted, sourceSha256: source.sha256, generation: 4,
+    preview: { ...trusted.preview, invocation: preview.invocation, meshSha256: cold.candidate.sha256,
+      requestSha256: await previewDigest(preview, limits, 8) },
+  };
+  const nextInput = { ...input, edit: next };
+  expect((await run(nextInput, scope)).ok).toBe(true);
+  const reused = { ...scope.required[0]!, retainedFaces: [0, 0] };
+  expect(await run(nextInput, { ...scope, required: [reused] })).toEqual({ ok: false, reason: "lineage" });
+  expect(await run(nextInput, { ...scope, required: [] })).toEqual({ ok: false, reason: "plan" });
+  expect(await run(nextInput, { ...scope, baselineGeneration: 4 })).toEqual({ ok: false, reason: "binding" });
+});
+
+test("reject direct pocket contact before any candidate escapes, with and without a brush mask", async () => {
+  const motion = grab(miniature, [[0, 0, 4], [0, 0, 2]], [0, 0, 0.05]);
+  for (const masked of [[], [1]]) {
+    const { input, trusted } = await host(miniature, [pocket], motion, masked);
+    expect(await run(input, trusted)).toEqual({ ok: false, reason: "threat" });
+  }
+});
+
+test("preflight refuses before copying when full operands together exceed inspection ceilings", async () => {
+  const { input, trusted } = await host();
+  const faces = 40_000;
+  const bytes = new Uint8Array(8 + 12 * (3 + faces));
+  new Uint32Array(bytes.buffer, 0, 2).set([3, faces]);
+  const source = { ...input.edit.source, bytes };
+  const mask = { ...input.edit.mask, bytes: new Uint8Array(12) };
+  const combined = { ...input, baseline: source, edit: { ...input.edit, source, mask } };
+  expect(admitProtectedSculpt(combined, trusted, limits)).toEqual({ ok: false, reason: "limit", limit: "faces" });
+  const bad = { ...input.plans[0]!, gauge: { ...source, errorMm: 1 } };
+  expect(admitProtectedSculpt({ ...input, plans: [bad] }, trusted, limits)).toEqual({ ok: false, reason: "plan" });
+});
+
 test("one shared budget covers the original, current, rebuilt, all gauges and combined evidence", async () => {
   const { input, trusted } = await host();
   const admitted = admitProtectedSculpt(input, trusted, limits);

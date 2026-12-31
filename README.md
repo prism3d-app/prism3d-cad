@@ -143,6 +143,8 @@ This is not approval to adopt a protected edit or a frame-rate guarantee.
 Use `@prism3d/cad/protection` to [check a named seat or blind pocket](docs/protection.md)
 against the original surface and an independent clearance gauge. Check
 again after every edit, even when the sculpt mask was preserved.
+For a [protected packed rebuild](docs/packed-protection.md), retain the
+original plans and lineage separately from the selected preview.
 
 ## Qualification reference
 

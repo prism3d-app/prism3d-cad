@@ -1,8 +1,7 @@
 import { validDigest } from "../analysis/packed.ts";
 import type { PackedSurface } from "../analysis/query.ts";
 import { fields, identifier, sha256 } from "../evaluation/protocol.ts";
-import type { PackedSculptLimits, SculptJob } from "../sculpt/job.ts";
-import { prepareJob } from "../sculpt/job.ts";
+import { prepareJob, type PackedSculptLimits, type SculptJob } from "../sculpt/job.ts";
 import type { InterfacePlan } from "./index.ts";
 import { anchorSeat } from "./seat.ts";
 
@@ -121,13 +120,19 @@ export function snapshot(scope: ProtectionScope, job: SculptJob): ProtectionScop
   };
 }
 
+function checkedAnchor(anchor: InterfacePlan["anchor"], name: string) {
+  const keys = anchor.kind === "pocket" ? ["mouth", "diameterMm", "depthMm", "toleranceMm"] : ["origin"];
+  if (!fields(anchor, ["kind", "name", "inward", ...keys]) || anchor.name !== name || !anchorSeat(anchor)) {
+    throw new ProtectionError("plan");
+  }
+  return structuredClone(anchor);
+}
+
 export function checkedPlan(plan: PackedInterface, name: string) {
   const { anchor, gauge, minClearanceMm, maxDeviationMm } = plan;
   if (!fields(plan, ["anchor", "gauge", "minClearanceMm", "maxDeviationMm"])) throw new ProtectionError("plan");
-  const keys = anchor.kind === "pocket" ? ["mouth", "diameterMm", "depthMm", "toleranceMm"] : ["origin"];
-  if (!fields(anchor, ["kind", "name", "inward", ...keys]) || anchor.name !== name) throw new ProtectionError("plan");
-  if (!anchorSeat(anchor) || maxDeviationMm !== 0 || !Number.isFinite(minClearanceMm) || minClearanceMm < 0 || minClearanceMm > 1e6) {
+  if (maxDeviationMm !== 0 || !Number.isFinite(minClearanceMm) || minClearanceMm < 0 || minClearanceMm > 1e6) {
     throw new ProtectionError("plan");
   }
-  return { anchor: structuredClone(anchor), minClearanceMm, maxDeviationMm, gauge };
+  return { anchor: checkedAnchor(anchor, name), minClearanceMm, maxDeviationMm, gauge };
 }

@@ -5,6 +5,8 @@ originally protected one. It does not infer identity from triangle numbers,
 a mask or the last accepted preview. Keep one trusted plan per named
 interface. Check **all** required plans before adoption; a missing plan,
 failed check or ambiguous reference requires repair, not automatic removal.
+For a dense sculpt job use the narrower [protected rebuild](packed-protection.md)
+with a zero-deviation policy and independently retained lineage.
 
 ```ts
 import { createPrimitive } from "@prism3d/cad/polygon";

@@ -4,6 +4,7 @@ import { measureOpening } from "../manufacturing/opening.ts";
 import type { Opening, OpeningCheck } from "../manufacturing/contract.ts";
 import { displacement, patch } from "./patch.ts";
 import { anchorSeat, resolve, separateExtents, type Seat } from "./seat.ts";
+
 export {
   admitProtectedSculpt, rebuildProtectedSculpt, type ProtectedJob, type ProtectedResult,
 } from "./packed.ts";
