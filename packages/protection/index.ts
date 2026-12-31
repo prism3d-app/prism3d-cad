@@ -1,10 +1,14 @@
 import { clearance, inspectMesh, type Mesh } from "../analysis/index.ts";
 import type { Triangle } from "../analysis/geometry.ts";
 import { measureOpening } from "../manufacturing/opening.ts";
-import { validFrame, validOpening } from "../manufacturing/plan.ts";
 import type { Opening, OpeningCheck } from "../manufacturing/contract.ts";
 import { displacement, patch } from "./patch.ts";
-import { frame, resolve, type Seat } from "./seat.ts";
+import { anchorSeat, resolve, separateExtents, type Seat } from "./seat.ts";
+
+export {
+  admitProtectedSculpt, rebuildProtectedSculpt, type ProtectedJob, type ProtectedResult,
+} from "./packed.ts";
+export { interfaceDigest, previewDigest, type PackedInterface, type ProtectionScope } from "./plan.ts";
 
 export interface InterfacePlan {
   readonly anchor: ({ kind: "seat" } & Seat) | ({ kind: "pocket" } & Opening);
@@ -43,23 +47,10 @@ function solid(mesh: Mesh) {
   return readGeometry(() => mesh.errorMm === 0 && inspectMesh(mesh).volumeMm3 !== null);
 }
 
-function anchor({ anchor }: InterfacePlan): Seat | undefined {
-  if (anchor.kind === "pocket" && validOpening(anchor)) {
-    const axis = anchor.inward.findIndex(x => x !== 0);
-    const floor = anchor.mouth[axis]! + anchor.inward[axis]! * anchor.depthMm;
-    if (Math.abs(floor) > 1e6) return;
-    return { name: anchor.name, origin: anchor.mouth, inward: anchor.inward };
-  }
-  if (anchor.kind === "seat" && validFrame(anchor.name, anchor.origin, anchor.inward)) return anchor;
-  return;
-}
-
 function gaugeClearance(mesh: Mesh, seat: Seat, plan: InterfacePlan) {
   // A positive boundary gap alone also admits nested solids. Each shell
   // must have a witness strictly beyond the other one's axial extent.
-  const { depth } = frame(seat);
-  const gauge = plan.gauge.points.map(depth);
-  if (Math.min(...gauge) >= 0 || Math.max(...gauge) >= Math.max(...mesh.points.map(depth))) return;
+  if (!separateExtents(mesh, seat, plan.gauge)) return;
   const gap = clearance(mesh, plan.gauge);
   if (gap.distanceMm - gap.errorMm >= plan.minClearanceMm) return gap;
   return;
@@ -90,7 +81,7 @@ function checkedPlan(plan: InterfacePlan) {
   return readGeometry(() => {
     const limits = [plan.minClearanceMm, plan.maxDeviationMm];
     if (!limits.every(x => Number.isFinite(x) && x >= 0 && x <= 1e6)) return;
-    const seat = anchor(plan);
+    const seat = anchorSeat(plan.anchor);
     return seat && solid(plan.gauge) ? seat : undefined;
   });
 }

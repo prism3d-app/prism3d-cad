@@ -2,15 +2,18 @@ import {
   inspectPackedMesh, queryPackedMesh, type InspectionLimits, type MeshQuery, type PackedSurface, type QueryLimits,
 } from "@prism3d/cad/analysis";
 import { sculptPackedMesh, type PackedSculptLimits, type SculptJob } from "@prism3d/cad/sculpt";
+import { rebuildProtectedSculpt, type ProtectedJob, type ProtectionScope } from "@prism3d/cad/protection";
 
 type Job = {
   bytes: Uint8Array;
   digest: string;
   limits: InspectionLimits;
 } | { source: PackedSurface; query: MeshQuery; limits: QueryLimits }
-  | { sculpt: SculptJob; limits: PackedSculptLimits };
+  | { sculpt: SculptJob; limits: PackedSculptLimits }
+  | { protected: ProtectedJob; trusted: ProtectionScope; limits: PackedSculptLimits };
 
 function evaluate(data: Job) {
+  if ("protected" in data) return rebuildProtectedSculpt(data.protected, data.trusted, data.limits);
   if ("sculpt" in data) return sculptPackedMesh(data.sculpt, data.limits);
   if ("query" in data) return queryPackedMesh(data.source, data.query, data.limits);
   return inspectPackedMesh(data.bytes, 0, data.limits, data.digest);

@@ -87,7 +87,7 @@ changed faces. Use closed boxes and exact intersection predicates, including
 nonadjacent surfaces. This checks the final pose, not a swept path.
 
 Before any adoption the host must independently check the complete
-required set of [original protected interface plans](protection.md),
+required set of [original protected interface plans](packed-protection.md),
 current source, invocation, generation, recipe and authority. **This
 operation alone cannot approve a protected edit.** If proof is missing,
 ambiguous or out of budget, discard it. On cancellation, timeout or loss

@@ -26,7 +26,7 @@ function weights(bytes: Uint8Array) {
   });
 }
 
-function surface(bytes: Uint8Array, job: Prepared) {
+export function surface(bytes: Uint8Array, job: Prepared) {
   const admission = admitInspection(bytes, bytes.length, inspectionLimits);
   if (!admission.ok) throw new SculptError("surface");
   const mesh: Mesh = { ...design, errorMm: 0, ...readMesh(bytes, admission.bytes) };
@@ -116,12 +116,19 @@ async function outputBytes({ bytes, mask }: ReturnType<typeof serialize>) {
   return mask ? { ...output, mask: { bytes: mask, sha256: await sha256(mask) } } : output;
 }
 
+/** Internal callers must admit the job and verify both private copies first. */
+export async function evaluateVerified(bytes: Uint8Array, mask: Uint8Array, prepared: Prepared) {
+  const { patches, candidate, timing } = verify(bytes, mask, prepared);
+  const output = candidate && await outputBytes(candidate);
+  return { ok: true as const, binding: prepared.identity, work: prepared.work, patches, timing, candidate: output };
+}
+
 /** One disposable invocation. Rebuild one alternative from source to obtain
  * a cold candidate, not permission to apply the preview or bypass protection. */
 export async function sculptPackedMesh(job: SculptJob, limits: PackedSculptLimits): Promise<PackedSculptResult> {
   try {
     const prepared = prepareJob(job, limits);
-    const { identity: binding, work } = prepared;
+    const { identity: binding } = prepared;
     const original = job.source.bytes, originalMask = job.mask.bytes;
     const [bytes, mask] = await Promise.all([
       verifiedCopy(original, binding.sourceSha256), verifiedCopy(originalMask, binding.maskSha256),
@@ -131,10 +138,9 @@ export async function sculptPackedMesh(job: SculptJob, limits: PackedSculptLimit
       job.source.sha256 === binding.sourceSha256 && job.mask.sha256 === binding.maskSha256 &&
       job.mask.sourceSha256 === binding.sourceSha256 && unchanged(original, bytes) && unchanged(originalMask, mask);
     if (!current()) return { ok: false, reason: "source-mismatch" };
-    const { patches, candidate, timing } = verify(bytes, mask, prepared);
-    const output = candidate && await outputBytes(candidate);
-    if (output && !current()) return { ok: false, reason: "source-mismatch" };
-    return { ok: true, binding, work, patches, timing, candidate: output };
+    const result = await evaluateVerified(bytes, mask, prepared);
+    if (!current()) return { ok: false, reason: "source-mismatch" };
+    return result;
   } catch (error) {
     return refuse(error);
   }

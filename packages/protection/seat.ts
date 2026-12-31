@@ -1,11 +1,31 @@
 import { cross, dot, sub, triangles, vector, type Mesh, type Point, type Triangle } from "../analysis/geometry.ts";
 import { incidence, inspectMesh } from "../analysis/inspect.ts";
+import { validFrame, validOpening } from "../manufacturing/plan.ts";
+import type { InterfacePlan } from "./index.ts";
 import { patch, uniqueSeat } from "./patch.ts";
 
 export interface Seat {
   readonly name: string;
   readonly origin: Point;
   readonly inward: Point;
+}
+
+export function anchorSeat(anchor: InterfacePlan["anchor"]): Seat | undefined {
+  if (anchor.kind === "pocket" && validOpening(anchor)) {
+    const axis = anchor.inward.findIndex(x => x !== 0);
+    const floor = anchor.mouth[axis]! + anchor.inward[axis]! * anchor.depthMm;
+    if (Math.abs(floor) > 1e6) return;
+    return { name: anchor.name, origin: anchor.mouth, inward: anchor.inward };
+  }
+  if (anchor.kind === "seat" && validFrame(anchor.name, anchor.origin, anchor.inward)) return anchor;
+  return;
+}
+
+export function separateExtents(mesh: Mesh, seat: Seat, gauge: Mesh) {
+  const { depth } = frame(seat);
+  const depths = gauge.points.map(depth);
+  const end = Math.max(...depths);
+  return Math.min(...depths) < 0 && mesh.points.some(p => depth(p) > end);
 }
 
 function interior(mesh: Mesh, origin: Point) {
