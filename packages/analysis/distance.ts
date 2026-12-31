@@ -76,7 +76,25 @@ function directedContact(a: Triangle, b: Triangle) {
     || a.edges.some(edge => pierces(edge, b));
 }
 
+// Signed height is affine. If all non-shared corners lie strictly on one
+// side, only the shared vertex or edge can touch the plane. Shared means
+// the same indexed vector, never a different vertex at equal coordinates.
+function strictlyToOneSide(a: Triangle, plane: Triangle) {
+  let side = 0;
+  for (const p of a.corners) {
+    if (plane.corners.includes(p)) continue;
+    const height = dot(plane.normal, sub(p, plane.corners[0]!));
+    if (height === 0n) return false;
+    const sign = height > 0n ? 1 : -1;
+    if (side !== 0 && side !== sign) return false;
+    side = sign;
+  }
+  // With no non-shared corner these are duplicate faces, not a legal join.
+  return side !== 0;
+}
+
 export function intersects(a: Triangle, b: Triangle) {
+  if (strictlyToOneSide(a, b) || strictlyToOneSide(b, a)) return false;
   return a.corners.every(p => b.corners.includes(p))
     || directedContact(a, b) || directedContact(b, a)
     || a.edges.some(e => b.edges.some(f => skew(e, f)?.n === 0n));

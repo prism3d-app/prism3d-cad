@@ -98,6 +98,14 @@ quadratically many tests and diagnostics. Clearance and deviation have
 separate costs. Keep these synchronous routines in an isolated worker;
 the sweep does not change the face limit or provide cancellation.
 
+For each candidate, test the two triangle planes using exact signed
+heights. If every non-shared corner of one triangle lies strictly on the
+same side of the other plane, any contact is confined to their shared
+vertex or edge. Only the same indexed vertex counts as shared. Duplicate
+faces, coplanar overlaps and contacts at distinct vertices with identical
+coordinates still reach the general contact test. This shortcut does not
+reduce candidate charges or skip validation of any part of the mesh.
+
 For larger surfaces use [packed inspection](dense-inspection.md) or
 [packed queries](packed-queries.md) in a disposable worker.
 Each has its own opt-in limits. A successful report does not admit that

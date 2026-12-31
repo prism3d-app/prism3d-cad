@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { inspectMesh, type Defect, type Mesh, type Point } from "@prism3d/cad/analysis";
-import { intersects } from "../distance.ts";
+import { faceGap, intersects } from "../distance.ts";
 import { boxDistanceSquared, triangles } from "../geometry.ts";
 import { visitOverlaps } from "../overlap.ts";
 
@@ -55,6 +55,44 @@ test("sparse and crowded projections agree with all-pairs checks under translati
 test("indexed shared edges are not intersections but adjacent folds are", () => {
   const points: Point[] = [[0, 0, 0], [4, 0, 0], [0, 4, 0], [4, 4, 0], [1, 1, 0], [0, 0, 1]];
   compare({ ...independent(points), indices: [1, 3, 2, 0, 1, 2, 1, 0, 4, 0, 2, 5, 0, 1, 2] });
+});
+
+test("only shared indices may touch a separating plane, in either winding", () => {
+  const tiny = 2 ** -149;
+  const base: Point[] = [[0, 0, 0], [4, 0, 0], [0, 4, 0]];
+  function check(extra: Point[], other: number[], expected: boolean) {
+    const mesh = independent([...base, ...extra]);
+    for (const left of [[0, 1, 2], [2, 1, 0]]) {
+      for (const right of [other, [...other].reverse()]) {
+        const [a, b] = triangles({ ...mesh, indices: [...left, ...right] });
+        expect(intersects(a!, b!)).toBe(expected);
+        expect(intersects(b!, a!)).toBe(expected);
+      }
+    }
+  }
+  check([[1, 1, tiny], [2, 1, tiny]], [0, 3, 4], false);
+  check([[1, 1, -tiny]], [0, 1, 3], false);
+  check([[1, 1, tiny], [1, 1, -tiny]], [0, 3, 4], true); // straddles beyond the shared vertex
+  check([[1, 1, 0], [2, 1, tiny]], [0, 3, 4], true); // extra contact on the plane
+  check([[0, 0, 0], [1, 1, tiny]], [1, 3, 4], true); // same position, different ID
+  check([[1, 1, 0]], [0, 1, 3], true); // coplanar fold
+  check([], [2, 0, 1], true);
+});
+
+test("independent tilted triangles agree with exact zero clearance, without rounding", () => {
+  // Equal coordinates in different faces are deliberately not welded.
+  // Every box includes the origin, so the sweep cannot filter these cases.
+  const levels = [-1, -(2 ** -149), 0, 2 ** -149, 1];
+  const faces = triangles(independent(levels.flatMap(z => levels.flatMap((tilt): Point[] => [
+    [-2, -2, z], [2, 0, tilt], [0, 2, -z],
+  ]))));
+  for (const a of faces) {
+    for (const b of faces.slice(a.face + 1)) {
+      const touching = faceGap(a, b).n === 0n;
+      expect(intersects(a, b)).toBe(touching);
+      expect(intersects(b, a)).toBe(touching);
+    }
+  }
 });
 
 test("a full stack has no candidate pairs, and refusal does not poison a retry", () => {

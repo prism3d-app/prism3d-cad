@@ -58,6 +58,14 @@ test("charge every allocation and work dimension; equality succeeds and exhausti
   expect(accepted.report.volumeMm3).toBeNull();
 });
 
+test("all six shared edges still cost one candidate each, including on retry", async () => {
+  const bytes = pack(tetra, shell);
+  expect(await inspect(bytes, { candidatePairs: 5 })).toEqual(limit("candidatePairs"));
+  expect(await inspect(bytes, { candidatePairs: 6 })).toMatchObject({
+    ok: true, work: { candidatePairs: 6 }, report: { defects: [], volumeMm3: 4 },
+  });
+});
+
 test("charge a busy projection even when no boxes intersect in three dimensions", async () => {
   const points: Point[] = [];
   for (const x of [0, 2]) for (const y of [0, 2]) for (const z of [0, 2]) {
