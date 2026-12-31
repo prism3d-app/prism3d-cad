@@ -1,12 +1,13 @@
 import { counts, unchanged, verifiedCopy } from "../analysis/packed.ts";
-import { decodeMesh, encodeMesh, maxFaces, maxMeshBytes, vector, type Point } from "../analysis/geometry.ts";
+import { decodeMesh, maxFaces, maxMeshBytes, vector, type Point } from "../analysis/geometry.ts";
 import type { PackedSurface } from "../analysis/query.ts";
 import { fields, hash, identifier, sha256 } from "../evaluation/protocol.ts";
 import { validFrame } from "../manufacturing/plan.ts";
 import { constructKey, positive } from "./feature.ts";
 import type { Key } from "./index.ts";
 import { frame, type Axis } from "./seat.ts";
-import { checkFit, extent, readPart, socketReserveMm, type Oversize, type StoredPart } from "./split-checks.ts";
+import { socketReserveMm } from "./feature-storage.ts";
+import { checkFit, extent, readPart, type Oversize, type StoredPart } from "./split-checks.ts";
 
 interface Binding {
   readonly bodyId: string;
@@ -75,8 +76,8 @@ function build(mesh: ReturnType<typeof decodeMesh>, plan: SplitPlan) {
   const { a, b } = constructKey(mesh, { ...plan, clearanceMm: plan.clearanceMm + socketReserveMm });
   const basis = frame(axis);
   return {
-    negative: readPart(a, plan.negativeId, basis, encodeMesh(a.body.points, a.body.indices)),
-    positive: readPart(b, plan.positiveId, basis, encodeMesh(b.body.points, b.body.indices)),
+    negative: readPart(a, plan.negativeId, basis),
+    positive: readPart(b, plan.positiveId, basis),
   };
 }
 

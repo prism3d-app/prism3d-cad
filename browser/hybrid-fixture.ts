@@ -2,7 +2,7 @@ import type { Mesh, Point } from "@prism3d/cad/analysis";
 import { createPrimitive, editRegion, selectRegion } from "@prism3d/cad/polygon";
 import { sculpt } from "@prism3d/cad/sculpt";
 
-function encode({ points, indices }: Mesh) {
+export function encode({ points, indices }: Mesh) {
   const view = new DataView(new ArrayBuffer(8 + 12 * points.length + 4 * indices.length));
   view.setUint32(0, points.length, true);
   view.setUint32(4, indices.length / 3, true);
