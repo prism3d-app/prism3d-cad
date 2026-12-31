@@ -1,5 +1,6 @@
 import { cross, dot, sub, vector, type Mesh, type Point } from "../analysis/geometry.ts";
-import { canonical, checkBudget, corners, edgesOf, Region, surface, type Edge } from "./region.ts";
+import { edgeKey } from "../analysis/inspect.ts";
+import { checkBudget, corners, edgesOf, Region, surface, type Edge } from "./region.ts";
 import { identity, result } from "./result.ts";
 
 function orderedLoop(edges: Edge[]) {
@@ -39,7 +40,7 @@ function convexLoop(mesh: Mesh, edges: Edge[]) {
 export function fill(mesh: Mesh, region: Region, limit: number) {
   const edges = edgesOf(mesh);
   const boundary = region.edges.map(pair => {
-    const entry = edges.get(pair.join(":"))!;
+    const entry = edges.get(edgeKey(...pair))!;
     if (entry.faces.length !== 1) throw new RangeError("Not an open edge");
     return entry.edge;
   });
@@ -51,12 +52,12 @@ export function fill(mesh: Mesh, region: Region, limit: number) {
 }
 
 function rim(mesh: Mesh, region: Region) {
-  const boundary = new Map<string, Edge>();
+  const boundary = new Map<number, Edge>();
   for (const face of region.faces) {
     const ids = corners(mesh, face);
     ids.forEach((a, i) => {
       const b = ids[(i + 1) % 3]!;
-      const key = canonical(a, b).join(":");
+      const key = edgeKey(a, b);
       if (!boundary.delete(key)) boundary.set(key, [a, b]);
     });
   }

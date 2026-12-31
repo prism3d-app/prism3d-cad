@@ -1,4 +1,5 @@
 import { cross, dot, sub, vector, type Mesh, type Point } from "../analysis/geometry.ts";
+import { edgeKey } from "../analysis/inspect.ts";
 import { placePointMm, type Placement } from "../evaluation/protocol.ts";
 import { fill, patch, type PatchEdit } from "./patch.ts";
 import { checkBudget, corners, edgesOf, Region, surface, type Edge } from "./region.ts";
@@ -52,7 +53,7 @@ function transform(mesh: Mesh, region: Region, matrix: Matrix) {
 
 function checkWeldBoundary(mesh: Mesh, pair: Edge) {
   const edges = edgesOf(mesh);
-  if (edges.get(pair.join(":"))!.faces.length === 1) return;
+  if (edges.get(edgeKey(...pair))!.faces.length === 1) return;
   for (const { edge, faces } of edges.values()) {
     if (faces.length === 1 && pair.some(i => edge.includes(i))) {
       throw new RangeError("Cannot collapse interior edge onto boundary");

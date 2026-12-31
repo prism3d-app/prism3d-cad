@@ -20,58 +20,94 @@ export interface InspectionMeter {
   valence(count: number): void;
 }
 
+// Row hi has hi + 1 slots for lo = 0..hi. Even the last row at the
+// packed vertex ceiling (60,000) fits exactly, without bitwise truncation.
+export function edgeKey(a: number, b: number) {
+  const hi = Math.max(a, b);
+  return hi * (hi + 1) / 2 + Math.min(a, b);
+}
+
 export function incidence(faces: Triangle[], meter?: InspectionMeter) {
-  const edges = new Map<string, Incidence>();
+  const edges = new Map<number, Incidence>();
   const vertices = new Map<number, number[]>();
   for (const { face, ids } of faces) {
-    ids.forEach((from, i) => {
-      const to = ids[(i + 1) % 3]!;
-      const key = `${Math.min(from, to)}:${Math.max(from, to)}`;
-      const entry: Incidence = edges.get(key) ?? { edge: [from, to], faces: [], balance: 0 };
-      const incident = vertices.get(from) ?? [];
-      meter?.valence(1 + Math.max(incident.length, entry.faces.length));
-      entry.balance += from < to ? 1 : -1;
-      entry.faces.push(face);
-      edges.set(key, entry);
-      incident.push(face);
-      vertices.set(from, incident);
-    });
+    for (let i = 0; i < 3; i++) {
+      const from = ids[i]!, to = ids[(i + 1) % 3]!;
+      const key = edgeKey(from, to);
+      const entry = edges.get(key), incident = vertices.get(from);
+      meter?.valence(1 + Math.max(incident?.length ?? 0, entry?.faces.length ?? 0));
+      const direction = from < to ? 1 : -1;
+      if (entry) {
+        entry.balance += direction;
+        entry.faces.push(face);
+      } else {
+        edges.set(key, { edge: [from, to], faces: [face], balance: direction });
+      }
+      if (incident) incident.push(face);
+      else vertices.set(from, [face]);
+    }
   }
   return { edges, vertices };
 }
 
 type Diagnose = (defect: Defect) => void;
 
-function checkEdges(edges: Map<string, Incidence>, count: number, diagnose: Diagnose) {
-  const neighbors = Array.from({ length: count }, () => new Set<number>());
+// Count links at face + 1 so the prefix sum starts at zero. An
+// over-subscribed edge links its first face to the others, never all pairs.
+function neighborOffsets(edges: Map<number, Incidence>, count: number, diagnose: Diagnose) {
+  const offsets = new Uint32Array(count + 1);
   for (const { edge, faces, balance } of edges.values()) {
-    const first = faces[0]!;
-    for (const face of faces.slice(1)) {
-      neighbors[first]!.add(face);
-      neighbors[face]!.add(first);
-    }
     if (faces.length === 1) diagnose({ kind: "open-edge", edge, faces });
     else if (faces.length > 2) diagnose({ kind: "non-manifold-edge", edge, faces });
     else if (balance) diagnose({ kind: "winding", edge, faces });
+    offsets[faces[0]! + 1]! += faces.length - 1;
+    for (let i = 1; i < faces.length; i++) offsets[faces[i]! + 1]! += 1;
   }
-  return neighbors;
+  for (let i = 0; i < count; i++) offsets[i + 1]! += offsets[i]!;
+  return offsets;
 }
 
-function connected(id: number, remaining: Set<number>, neighbors: Set<number>[]) {
+function checkEdges(edges: Map<number, Incidence>, count: number, diagnose: Diagnose) {
+  const offsets = neighborOffsets(edges, count, diagnose);
+  const links = new Uint32Array(offsets[count]!);
+  const next = offsets.slice();
+  // Fill in first-seen edge order to preserve breadth-first report order.
+  for (const { faces } of edges.values()) {
+    const first = faces[0]!;
+    for (let i = 1; i < faces.length; i++) {
+      const face = faces[i]!;
+      links[next[first]!] = face;
+      links[next[face]!] = first;
+      next[first]! += 1;
+      next[face]! += 1;
+    }
+  }
+  return { offsets, links };
+}
+
+type Neighbors = ReturnType<typeof checkEdges>;
+
+function connected(id: number, remaining: Uint8Array, { offsets, links }: Neighbors) {
   const group = [id];
+  remaining[id] = 0;
   for (const face of group) {
-    for (const next of neighbors[face]!) {
-      if (remaining.delete(next)) group.push(next);
+    for (let i = offsets[face]!; i < offsets[face + 1]!; i++) {
+      const next = links[i]!;
+      if (!remaining[next]) continue;
+      remaining[next] = 0;
+      group.push(next);
     }
   }
   return group;
 }
 
-function groups(ids: number[], neighbors: Set<number>[]) {
-  const remaining = new Set(ids);
+// Mark just this fan (or the entire mesh), then consume every mark.
+// Repeated links from coincident faces cannot enqueue a face twice.
+function groups(ids: number[], neighbors: Neighbors, remaining: Uint8Array) {
+  for (const id of ids) remaining[id] = 1;
   const result: number[][] = [];
   for (const id of ids) {
-    if (remaining.delete(id)) result.push(connected(id, remaining, neighbors));
+    if (remaining[id]) result.push(connected(id, remaining, neighbors));
   }
   return result;
 }
@@ -101,14 +137,15 @@ function appendHits(hits: number[][], defects: Defect[]) {
 function topology(faces: Triangle[], diagnose: Diagnose, meter?: InspectionMeter) {
   const { edges, vertices } = incidence(faces, meter);
   const neighbors = checkEdges(edges, faces.length, diagnose);
+  const remaining = new Uint8Array(faces.length);
   // Restrict the same traversal to one vertex's incident faces to detect a
   // pinched vertex even if the fans connect elsewhere on the surface.
   for (const [vertex, incident] of vertices) {
-    if (groups(incident, neighbors).length > 1) {
+    if (groups(incident, neighbors, remaining).length > 1) {
       diagnose({ kind: "non-manifold-vertex", vertex, faces: incident });
     }
   }
-  const components = groups(faces.map(f => f.face), neighbors);
+  const components = groups(faces.map(f => f.face), neighbors, remaining);
   if (components.length > 1) {
     for (const group of components) diagnose({ kind: "disconnected", faces: group });
   }

@@ -153,6 +153,26 @@ test("opt-in never widens the default face envelope or stages a dense defect lis
   expect(await inspect(pack(tetra, shell), { valence: 2 })).toEqual(limit("valence"));
 });
 
+test("repeated links keep first-edge order and charge each component member once", async () => {
+  const shifted = tetra.map(([x, y, z]): Point => [x + 5, y, z]);
+  const bytes = pack([...tetra, ...shifted], [...shell, 0, 2, 1, ...shell.map(i => i + 4)]);
+  // Face 4 repeats face 0. All three over-subscribed edges link them.
+  const first = [0, 2, 4, 3, 1], second = [5, 7, 8, 6];
+  expect(await inspect(bytes, { diagnosticIds: 25 })).toEqual(limit("diagnosticIds"));
+  const accepted = await inspect(bytes, { diagnosticIds: 26 });
+  if (!accepted.ok) throw new Error(accepted.reason);
+  expect(accepted.work).toMatchObject({ adjacency: 108, valence: 4, diagnostics: 6, diagnosticIds: 26 });
+  expect(accepted.report.components).toEqual([first, second]);
+  expect(accepted.report.defects).toEqual([
+    { kind: "non-manifold-edge", edge: [0, 2], faces: [0, 2, 4] },
+    { kind: "non-manifold-edge", edge: [2, 1], faces: [0, 3, 4] },
+    { kind: "non-manifold-edge", edge: [1, 0], faces: [0, 1, 4] },
+    { kind: "disconnected", faces: first },
+    { kind: "disconnected", faces: second },
+    { kind: "self-intersection", faces: [0, 4] },
+  ]);
+});
+
 test("high-valence fan and long disconnected references stop without a partial pass", async () => {
   const points: Point[] = [[0, 0, 0]];
   const indices: number[] = [];
