@@ -5,6 +5,7 @@ import {
   brepFormat, occtAdapter, prismSelectionFormat, profileFormat, runOcct,
   type PrismSelection, type ProfileBinding, type SolidKernel, type SolidRequest,
 } from "@prism3d/cad/occt";
+import { prismOutlineFormat, type PrismOutline } from "@prism3d/cad/occt";
 import { sketchFormat, sketchReferences, solutionFormat, type Sketch } from "@prism3d/cad/planegcs";
 
 const digest = (bytes: string | ArrayBuffer) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
@@ -360,6 +361,87 @@ function prism(spans = [[12, 0]], cap = 2) {
   });
   return { ...model, used };
 }
+
+const outer = { id: "letter", points: [[0, 0], [4, 0], [4, 4], [0, 4]] } as const;
+const inner = { id: "counter", points: [[1, 1], [1, 3], [3, 3], [3, 1]] } as const;
+const layout = { depthMm: 1, minWidthMm: 0.5, offsetXMm: 1, offsetYMm: 1 };
+
+function relief(contours: PrismOutline["contours"] = [outer, inner], changes: Partial<PrismOutline> = {}) {
+  const trial = triangle(), extrudeJson = JSON.stringify(trial.recipe);
+  const pick: PrismOutline = { extrudeJson, recipeSha256: digest(extrudeJson), bodySha256: digest("\x01"),
+    producer: "pad", sketchStep: "panel", contours, ...changes };
+  const text = JSON.stringify(pick);
+  const art = port("feature/outline", prismOutlineFormat, text, contours.map(c => c.id));
+  const inputs = [port("mount/1", brepFormat, "\x01", ["pad/end"]), ...trial.recipe.inputs, art];
+  const recipe = { ...trial.recipe, inputs, operation: "solid.raise-outline", parameters: layout };
+  return { ...trial, recipe, blobs: [new Blob(["\x01"]), ...trial.blobs, new Blob([text])] };
+}
+
+test("bind the pristine cap, contour order and original extrusion to a single raised or engraved target", async () => {
+  const model = prism(), request = relief(), k = model.engine;
+  const changes: number[] = [];
+  Object.assign(k, {
+    addHolesInFace: () => 81, fuse: () => 82, cut: () => 83,
+    getVolume: (id: number) => 360 + (id === 82 ? 12 : id === 83 ? -12 : 0),
+    extrude: (face: number, _x: number, _y: number, d: number) => {
+      if (face === 81) changes.push(d);
+      return 4;
+    },
+  });
+  for (const operation of ["solid.raise-outline", "solid.engrave-outline"]) {
+    const recipe = { ...request.recipe, operation };
+    const { result } = await evaluate({ ...request, recipe }, model);
+    expect(result.ok && result.outputs.map(o => o.id)).toEqual(["mount/1"]);
+  }
+  expect(changes).toEqual([1, -1]);
+  expect((await evaluate(relief([outer]), model)).result).toEqual({ ok: false, reason: "failed" });
+  expect((await evaluate(request, prism())).result).toEqual({ ok: false, reason: "unsupported" });
+  expect((await evaluate(relief([outer]), prism())).result).toEqual({ ok: false, reason: "unsupported" });
+  const through = { ...request.recipe, operation: "solid.engrave-outline", parameters: { ...layout, depthMm: 5 } };
+  expect((await evaluate({ ...request, recipe: through }, model)).result).toMatchObject({ reason: "invalid-feature", reference: "pad/end" });
+  const faces = k.getSubShapes;
+  k.getSubShapes = (id, type) => id === 20 ? [1, 2, 2, 3, 4, 5] : faces(id, type);
+  expect((await evaluate(request, model)).result).toMatchObject({ reason: "ambiguous-reference", reference: "pad/end" });
+});
+
+test("reject unsupported outline ports before dispatch, and stale or reordered witnesses before construction", async () => {
+  const trial = relief(), { recipe } = trial;
+  const stock = recipe.inputs[0]!, outline = recipe.inputs[4]!;
+  for (const parameters of [{ ...layout, extra: 1 }, { ...layout, offsetXMm: 1001 },
+    { ...layout, depthMm: 0 }, { ...layout, minWidthMm: -1 }]) {
+    expect((await evaluate({ ...trial, recipe: { ...recipe, parameters } })).opens).toBe(0);
+  }
+  for (const art of [{ ...outline, references: [] }, { ...outline, bytes: 131073 }, { ...outline, id: "lost" }]) {
+    const inputs = [...recipe.inputs.slice(0, 4), art];
+    expect((await evaluate({ ...trial, recipe: { ...recipe, inputs } })).opens).toBe(0);
+  }
+  for (const edits of [{ bodySha256: pins.engine }, { sketchStep: "lost" }, { producer: "elsewhere" },
+    { contours: [inner, outer] }, { contours: [outer] }, { contours: [{ ...outer, points: [] }, inner] }]) {
+    expect((await evaluate(relief([outer, inner], edits), prism())).result).toEqual({ ok: false, reason: "unsupported" });
+  }
+  const inputs = [{ ...stock, references: ["pad/start"] }, ...recipe.inputs.slice(1)];
+  expect((await evaluate({ ...trial, recipe: { ...recipe, inputs } }, prism())).result).toEqual({ ok: false, reason: "unsupported" });
+  expect((await evaluate(relief([outer, outer]))).opens).toBe(0);
+});
+
+test("decline crossed, retraced, wrongly wound, touching and uncertain outlines before the kernel can normalize them", async () => {
+  for (const points of [
+    [...outer.points].reverse(), [[0, 0], [4, 0], [3, 0], [0, 4]],
+    [[0, 0], [4, 0], [4, 4], [2, 4], [2, -0.25], [0, -0.25]],
+    [[0, 0], [0.501, 0], [0.501, 4], [0, 4]], [[0, 0], [3, 1], [3, 4], [0, 4]],
+    [[0, 0], [6, 0], [6, 4], [0, 4]],
+  ] as const) {
+    expect((await evaluate(relief([{ ...outer, points }]), prism())).result)
+      .toEqual({ ok: false, reason: "invalid-feature", inputId: "feature/outline", reference: "letter" });
+  }
+  for (const points of [
+    [...inner.points].reverse(), [[0, 1], [0, 3], [3, 3], [3, 1]],
+    [[0.5, 1], [0.5, 3], [3, 3], [3, 1]], [[5, 1], [5, 2], [6, 2], [6, 1]],
+  ] as const) {
+    expect((await evaluate(relief([outer, { ...inner, points }]), prism())).result)
+      .toMatchObject({ reason: "invalid-feature", reference: "counter" });
+  }
+});
 
 test("resolve unordered incident names with directed witnesses, not face or curve traversal order", async () => {
   for (const cap of [1, 2]) {

@@ -27,6 +27,10 @@ const controls = {
   "edge-round-edit": finish(48, 4 - Math.PI),
   "edge-bevel": finish(40, 2),
   "edge-bevel-edit": finish(48, 2),
+  letter: [7536 + 2 * 72, [4, 4, 0, 44, 28, 10]],
+  "letter-edit": [7536 + 72, [4, 4, 0, 44, 28, 9]],
+  "letter-recess": [7536 - 1.5 * 72, [4, 4, 0, 44, 28, 8]],
+  "angle-recess": [7536 - 36, [4, 4, 0, 44, 28, 8]],
   revolve: [0.75 * Math.PI * (16 - 4) * 8, [-4, -4, 0, 4, 4, 8]],
   sweep: [4 * 4 * 8, [0, 0, 0, 4, 4, 8]],
   loft: [(16 + 8 + 4) * 8 / 3, [0, 0, 0, 4, 4, 8]],
@@ -196,7 +200,26 @@ function checkEdges({ fillet, chamfer, invalid, reversed, stale, budget, stopped
   assert.equal(retry.stock, resized.stock);
 }
 
+function checkOutlines({ raised, moved, recessed, angle, thin, outside, through, stale, budget, stopped, preserved, replay }) {
+  assert.ok([raised, moved, recessed, angle].every(r => r.id === "mount/1"));
+  assert.notEqual(raised.recipe, moved.recipe);
+  assert.notEqual(raised.digest, moved.digest);
+  assert.deepEqual(raised.section, ["in", "out", "out", "out"]);
+  assert.deepEqual(moved.section, ["out", "in", "out", "out"]);
+  assert.deepEqual(recessed.section, ["out", "in", "in", "out"]);
+  assert.deepEqual(angle.section, ["out", "out", "in", "in"]);
+  const refusal = { ok: false, reason: "invalid-feature", inputId: "feature/outline" };
+  assert.deepEqual(thin, { ...refusal, reference: "letter/counter" });
+  assert.deepEqual(outside, { ...refusal, reference: "letter/O" });
+  assert.deepEqual(through, { ...refusal, inputId: "mount/1", reference: "pad/end" });
+  assert.deepEqual(stale, { ok: false, reason: "source-mismatch" });
+  assert.deepEqual(budget, { ok: false, reason: "limit" });
+  assert.deepEqual(stopped, { ok: false, reason: "cancelled" });
+  assert.ok(preserved && replay);
+}
+
 export function compareFeatures({ bodies, profile, sections, finishes, flank, impossible, preserved }) {
+  checkOutlines(finishes.outlines);
   checkProfile(profile, bodies);
   checkCuts(sections.cuts);
   checkTurns(sections.turns);

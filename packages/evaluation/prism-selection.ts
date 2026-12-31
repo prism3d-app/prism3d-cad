@@ -5,12 +5,15 @@ import { fields, hash, identifier, parseRecipe, sameBuild, sha256, type Recipe, 
 export const prismSelectionFormat = "solid.prism-selection.v1";
 
 /** Invocation witness, not a replacement for the host's saved face pair. */
-export interface PrismSelection {
+export interface PrismReceipt {
   readonly extrudeJson: string;
   readonly recipeSha256: string;
   readonly bodySha256: string;
   readonly producer: string;
   readonly sketchStep: string;
+}
+
+export interface PrismSelection extends PrismReceipt {
   readonly item: string;
   readonly from: string;
   readonly to: string;
@@ -32,11 +35,15 @@ function component(value: unknown) {
   return identifier(value) && typeof value === "string" && !value.includes("/");
 }
 
-function selection(value: unknown): value is PrismSelection {
-  if (!fields(value, ["extrudeJson", "recipeSha256", "bodySha256", "producer", "sketchStep", "item", "from", "to"])) return false;
-  if (![value["sketchStep"], value["from"], value["to"]].every(identifier)) return false;
-  if (!component(value["producer"]) || !component(value["item"])) return false;
+export function prismReceipt(value: unknown, extra: string[]): value is PrismReceipt & Record<string, unknown> {
+  if (!fields(value, ["extrudeJson", "recipeSha256", "bodySha256", "producer", "sketchStep", ...extra])) return false;
+  if (!identifier(value["sketchStep"]) || !component(value["producer"])) return false;
   return typeof value["extrudeJson"] === "string" && hash(value["recipeSha256"]) && hash(value["bodySha256"]);
+}
+
+function selection(value: unknown): value is PrismSelection {
+  return prismReceipt(value, ["item", "from", "to"]) && component(value["item"])
+    && identifier(value["from"]) && identifier(value["to"]);
 }
 
 // Both lists independently pass profilePorts (fixed occurrence IDs, frame
@@ -56,7 +63,7 @@ function compatible(extrusion: Recipe, request: Recipe) {
   return producedStock(extrusion, request.inputs[0]!) && extrusion.inputs.every((s, i) => samePort(s, request.inputs[i + 1]!));
 }
 
-async function producer(request: Recipe, pick: PrismSelection) {
+async function producer(request: Recipe, pick: PrismReceipt) {
   if (pick.bodySha256 !== request.inputs[0]!.sha256) return;
   const extrusion = parseRecipe(pick.extrudeJson);
   if (typeof extrusion === "string" || profilePorts(extrusion.inputs, false)) return;
@@ -77,7 +84,6 @@ function pair(stock: Source, pick: PrismSelection): Pair | undefined {
 }
 
 function witness(pick: PrismSelection, names: Pair, profile: SolvedProfile, depth: number): PrismPick | Repair | "unsupported" {
-  if (profile.hole || profile.sketchStep !== pick.sketchStep) return "unsupported";
   const line = profile.lines.find(([id]) => id === pick.item);
   const { inputId, reference } = names;
   if (!line) return { inputId, reference, reason: "missing-reference" } as const;
@@ -86,14 +92,21 @@ function witness(pick: PrismSelection, names: Pair, profile: SolvedProfile, dept
   return { ...names, profile, edge, depth, producer: pick.producer };
 }
 
+export async function readPrism(request: Recipe, sources: readonly Blob[], pick: PrismReceipt) {
+  const extrusion = await producer(request, pick);
+  if (!extrusion) return "unsupported";
+  const profile = await readProfile(extrusion, sources.slice(1, 4));
+  if (typeof profile === "string" || "reason" in profile) return profile;
+  if (profile.hole || profile.sketchStep !== pick.sketchStep) return "unsupported";
+  return { profile, depth: extrusion.parameters["distanceMm"]! };
+}
+
 export async function readSelection(request: Recipe, sources: readonly Blob[]) {
   const pick = json(await sources[4]!.arrayBuffer(), true);
   if (!selection(pick)) return "unsupported";
   const names = pair(request.inputs[0]!, pick);
   if (!names) return "unsupported";
-  const extrusion = await producer(request, pick);
-  if (!extrusion) return "unsupported";
-  const profile = await readProfile(extrusion, sources.slice(1, 4));
-  if (typeof profile === "string" || "reason" in profile) return profile;
-  return witness(pick, names, profile, extrusion.parameters["distanceMm"]!);
+  const prism = await readPrism(request, sources, pick);
+  if (typeof prism === "string" || "reason" in prism) return prism;
+  return witness(pick, names, prism.profile, prism.depth);
 }
