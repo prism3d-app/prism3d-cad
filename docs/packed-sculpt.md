@@ -135,7 +135,17 @@ the draw to a complete fresh rebuild with **zero byte differences**.
 Small fixtures compare every mode to the whole-mesh path and reject a
 locally upright fan that pierces the remote bottom.
 
-The harness reports copy and wall times, reply bytes, work and whole
-container peak. The cold job includes two full inspections. Neither
-these correctness checks nor a fast local kernel establishes an interactive
-frame rate, an approved timing threshold or production qualification.
+Three more cold rebuilds each use a fresh container, browser and worker
+under the same 1 GiB, no-swap cap. Check the candidate digest on every
+trial. Read `baselineBytes` and `peakBytes` separately: the latter is the
+whole cgroup high-water mark, not a difference or a worker heap estimate.
+
+The SDK's `timing` fields are diagnostics, not identity or adoption
+evidence. `sourceMs` includes mask decoding, mesh expansion and full
+source inspection. `indexMs` measures local index preparation. `editMs`
+measures the batch of local alternatives including collision checks, or
+the cold full edit and serialization. `recheckMs` measures the second
+complete inspection and normal check in a rebuild. The harness also
+records worker time including hashes, host copy time and total round trip.
+Neither these correctness checks nor a fast local kernel establishes
+an interactive frame rate, threshold or production qualification.

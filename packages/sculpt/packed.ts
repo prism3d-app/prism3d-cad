@@ -12,7 +12,8 @@ export type PackedSculptResult = SculptRefusal | {
   ok: true;
   binding: Prepared["identity"];
   work: Prepared["work"];
-  patches: ReturnType<typeof previews>;
+  patches: ReturnType<typeof previews>["patches"];
+  timing: { sourceMs: number; indexMs: number; editMs: number; recheckMs: number };
   candidate: { bytes: Uint8Array; sha256: string } | null;
 };
 
@@ -40,8 +41,11 @@ function surface(bytes: Uint8Array, job: Prepared) {
 }
 
 function evaluate(bytes: Uint8Array, mask: Uint8Array, job: Prepared) {
+  const start = performance.now();
   const source = { weights: weights(mask), ...surface(bytes, job) };
-  if (job.identity.mode === "preview") return { patches: previews(source, job), candidate: null } as const;
+  const ready = performance.now();
+  const sourceMs = ready - start;
+  if (job.identity.mode === "preview") return { ...previews(source, job), candidate: null, sourceMs } as const;
   const patch = rebuild(source, job);
   const candidate = bytes.slice();
   const view = new DataView(candidate.buffer);
@@ -51,19 +55,23 @@ function evaluate(bytes: Uint8Array, mask: Uint8Array, job: Prepared) {
     });
   }
   const normals = patch.affectedFaces.map(id => source.faces[id]!.normal);
-  return { patches: [patch], candidate, normals };
+  return { patches: [patch], candidate, normals, sourceMs, indexMs: 0, editMs: performance.now() - ready };
 }
 
 // The full original face records need not stay live during cold inspection.
 function verify(bytes: Uint8Array, mask: Uint8Array, job: Prepared) {
   const result = evaluate(bytes, mask, job);
+  const { sourceMs, indexMs, editMs } = result;
+  const timing = { sourceMs, indexMs, editMs, recheckMs: 0 };
   if (result.candidate) {
+    const start = performance.now();
     const actual = surface(result.candidate, job);
     result.patches[0]!.affectedFaces.forEach((id, i) => {
       if (dot(result.normals[i]!, actual.faces[id]!.normal) <= 0n) throw new SculptError("surface");
     });
+    timing.recheckMs = performance.now() - start;
   }
-  return result;
+  return { patches: result.patches, candidate: result.candidate, timing };
 }
 
 /** One disposable invocation. Rebuild one alternative from source to obtain
@@ -81,10 +89,10 @@ export async function sculptPackedMesh(job: SculptJob, limits: PackedSculptLimit
       job.source.sha256 === binding.sourceSha256 && job.mask.sha256 === binding.maskSha256 &&
       job.mask.sourceSha256 === binding.sourceSha256 && unchanged(original, bytes) && unchanged(originalMask, mask);
     if (!current()) return { ok: false, reason: "source-mismatch" };
-    const { patches, candidate } = verify(bytes, mask, prepared);
+    const { patches, candidate, timing } = verify(bytes, mask, prepared);
     const output = candidate && { bytes: candidate, sha256: await sha256(candidate) };
     if (output && !current()) return { ok: false, reason: "source-mismatch" };
-    return { ok: true, binding, work, patches, candidate: output };
+    return { ok: true, binding, work, patches, timing, candidate: output };
   } catch (error) {
     return refuse(error);
   }

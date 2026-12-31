@@ -94,11 +94,14 @@ function validate(source: Neighborhood, positions: Position[], charge: Charge) {
 }
 
 export function previews(source: Surface, job: Prepared) {
+  const start = performance.now();
   const prepared = neighborhood(source);
-  return job.alternatives.map(request => {
+  const ready = performance.now();
+  const patches = job.alternatives.map(request => {
     const positions = localPositions(prepared, request, job.maxMove);
     return patch(source, request, positions, validate(prepared, positions, job.charge));
   });
+  return { patches, indexMs: ready - start, editMs: performance.now() - ready };
 }
 
 // A cold rebuild independently visits the entire original surface and

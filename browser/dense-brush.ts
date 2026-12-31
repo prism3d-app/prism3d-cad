@@ -94,17 +94,17 @@ async function checked(job: SculptJob) {
   };
   if (!same(binding, expected)) throw new Error("Stale reply");
   if (!same(patches.map(p => p.request), alternatives)) throw new Error("Wrong operation");
-  return { patches, candidate: result.candidate, evidence: { elapsedMs, copyMs, inspectionMs, replyBytes, work } };
+  return { patches, candidate: result.candidate, evidence: { elapsedMs, copyMs, inspectionMs, replyBytes, work, ...result.timing } };
 }
 
 type Checked = Awaited<ReturnType<typeof checked>>;
 
-async function compare(job: SculptJob, patches: Checked["patches"], cold: Checked) {
+async function checkBytes(job: SculptJob, cold: Checked) {
   const candidate = cold.candidate;
-  if (!candidate || !same(patches[0], cold.patches[0])) throw new Error("Cold disagreement");
+  if (!candidate) throw new Error("Missing cold geometry");
   const expected = job.source.bytes.slice();
   const view = new DataView(expected.buffer);
-  for (const { point, vertex } of patches[0]!.positions) {
+  for (const { point, vertex } of cold.patches[0]!.positions) {
     point.forEach((x, i) => {
       const offset = 8 + 12 * vertex + 4 * i;
       if (view.getFloat32(offset, true) !== x) view.setFloat32(offset, x, true);
@@ -122,7 +122,8 @@ export async function brushes() {
   const refusal = admitPackedSculpt(job, { ...limits, alternatives: 7 });
   const { patches, evidence } = await checked(job);
   const cold = await checked({ ...job, invocation: "cold", mode: "rebuild", alternatives: [job.alternatives[0]!] });
-  const sha256 = await compare(job, patches, cold);
+  if (!same(patches[0], cold.patches[0])) throw new Error("Cold disagreement");
+  const sha256 = await checkBytes(job, cold);
   const points = new Float32Array(job.source.bytes.buffer, 8, 3 * 50_002);
   const changes = patches.map(patch => {
     if (patch.positions.some(p => p.vertex === fixed)) throw new Error("Moved masked vertex");
@@ -134,4 +135,12 @@ export async function brushes() {
     cancelMs: cancelled.elapsedMs, refusal, evidence, cold: cold.evidence, changes,
     mirroredZ: mirrored.point[2] - points[3 * opposite + 2]!, sha256,
   };
+}
+
+/** Separate cgroup per trial so the full rebuild has its own high-water mark. */
+export async function coldBrush(invocation: string) {
+  const job = await input();
+  const cold = await checked({ ...job, invocation, mode: "rebuild", alternatives: [job.alternatives[0]!] });
+  const sha256 = await checkBytes(job, cold);
+  return { ...cold.evidence, sha256 };
 }

@@ -118,11 +118,30 @@ async function sections(page) {
   return { ...details, ...timing, work: result.work, bottomWork: bottom.result.work };
 }
 
+function checkCold(cold, digest) {
+  // Exact float32 output of the independently checked masked draw.
+  assert.equal(digest, "a450badae139d42aa88975f8c9f86882085c62216d88079dceb2e9fe676f9b30");
+  assert.equal(cold.work.faces, 100_000);
+  assert.equal(cold.work.alternatives, 1);
+  assert.ok(cold.sourceMs > 0 && cold.recheckMs > 0);
+  assert.equal(cold.indexMs, 0);
+  assert.ok(cold.replyBytes <= cold.work.reportBytes);
+}
+
+async function coldBrush(page) {
+  const cold = await page.evaluate(async id => (await import("/dense-brush.js")).coldBrush(id), fixture);
+  checkCold(cold, cold.sha256);
+  return cold;
+}
+
 async function brushes(page) {
   const report = await page.evaluate(async () => (await import("/dense-brush.js")).brushes());
   assert.deepEqual(report.refusal, { ok: false, reason: "limit", limit: "alternatives" });
   assert.equal(report.evidence.work.faces, 100_000);
   assert.equal(report.evidence.work.alternatives, 8);
+  assert.ok(report.evidence.sourceMs > 0 && report.evidence.indexMs > 0);
+  assert.equal(report.evidence.recheckMs, 0);
+  checkCold(report.cold, report.sha256);
   const [draw, grab, inflate, deflate, smooth, flatten, raised, recessed] = report.changes;
   assert.ok(Math.abs(draw[2] - 0.01) < 1e-6 && Math.abs(report.mirroredZ - 0.02) < 1e-6);
   assert.ok(Math.abs(grab[1] - 0.005) < 1e-6);
@@ -135,6 +154,9 @@ async function brushes(page) {
 function runFixture(page) {
   switch (fixture) {
     case "brushes": return brushes(page);
+    case "cold-1":
+    case "cold-2":
+    case "cold-3": return coldBrush(page);
     case "mechanical":
     case "organic": return closed(page);
     case "strip": return strip(page);

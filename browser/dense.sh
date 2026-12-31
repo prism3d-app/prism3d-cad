@@ -6,7 +6,7 @@ work=$(mktemp -d "$PWD/target/dense.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 node --input-type=module -e 'import { packConsumer } from "./browser/pack.mjs";
   packConsumer(["dense.ts", "dense-worker.ts", "dense-fixtures.ts", "dense-brush.ts"], process.argv[1])' "$work"
-for case in brushes section-mechanical section-organic separated coincident mechanical organic strip; do
+for case in cold-1 cold-2 cold-3 brushes section-mechanical section-organic separated coincident mechanical organic strip; do
     docker run --rm --init --platform linux/arm64 --network none \
         --memory=1g --memory-swap=1g --shm-size=256m \
         --mount "type=bind,src=$PWD/node_modules,dst=/suite/node_modules,readonly" \
