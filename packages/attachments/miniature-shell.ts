@@ -15,9 +15,7 @@ function surrounds(a: Point, b: Point, axis: Axis) {
   return dot(cross(sub(vector(a), o), sub(vector(b), o)), vector(axis.direction)) > 0n;
 }
 
-function open(mesh: Mesh, faces: Triangle[], { axis, openingFace }: MiniatureRecipe) {
-  const heights = mesh.points.map(frame(axis).height);
-  if (heights.some(h => h > 0)) return;
+function removeCap(mesh: Mesh, faces: Triangle[], heights: number[]) {
   const cap: number[] = [], retained: number[] = [], points: Point[] = [], indices: number[] = [];
   const mapped = new Map<number, number>();
   for (const { ids, face } of faces) {
@@ -31,8 +29,15 @@ function open(mesh: Mesh, faces: Triangle[], { axis, openingFace }: MiniatureRec
       indices.push(mapped.get(i)!);
     }
   }
-  if (!cap.includes(openingFace)) return;
   const stock = { ...design, errorMm: 0, points, indices };
+  return { stock, mapped, cap, retained };
+}
+
+function open(mesh: Mesh, faces: Triangle[], { axis, openingFace }: MiniatureRecipe) {
+  const heights = mesh.points.map(frame(axis).height);
+  if (heights.some(h => h > 0)) return;
+  const { stock, mapped, cap, retained } = removeCap(mesh, faces, heights);
+  if (!cap.includes(openingFace)) return;
   let loop: number[];
   try { loop = boundary(stock); }
   catch (error) {
@@ -42,6 +47,7 @@ function open(mesh: Mesh, faces: Triangle[], { axis, openingFace }: MiniatureRec
   const rim = new Set(loop);
   // No isolated touching vertices, additional mouths or ambiguous coplanar folds.
   for (const [i, j] of mapped) if ((heights[i] === 0) !== rim.has(j)) return;
+  const { points } = stock;
   if (!loop.every((a, i) => surrounds(points[a]!, points[loop[(i + 1) % loop.length]!]!, axis))) return;
   return { stock, cap, retained, loop, rim };
 }
@@ -113,27 +119,33 @@ function checkLip(mesh: Mesh, first: number, axis: Axis) {
   return;
 }
 
-function checkShell(body: ReturnType<typeof bridge>, opening: Opening, faces: Triangle[], axis: Axis) {
+function firstCollapse(body: ReturnType<typeof bridge>, opening: Opening, faces: Triangle[], axis: Axis) {
   const { mesh, lip } = body;
   const { stock, retained, loop, rim } = opening;
   const inner = mesh.points.slice(stock.points.length);
-  const collapse = (face: number) => ({ ok: false, reason: "collapse", faces: [face] } as const);
   const height = frame(axis).height;
   for (const face of faces) {
     const escaped = face.ids.some(i => !rim.has(i) && height(inner[i]!) >= 0);
-    if (escaped || collapsed(face, inner)) return collapse(retained[face.face]!);
+    if (escaped || collapsed(face, inner)) return retained[face.face]!;
   }
   for (const [i, a] of loop.entries()) {
     const b = loop[(i + 1) % loop.length]!;
-    if (height(inner[a]!) !== 0 || !surrounds(inner[a]!, inner[b]!, axis)) return collapse(lip[2 * i]!);
+    if (height(inner[a]!) !== 0 || !surrounds(inner[a]!, inner[b]!, axis)) return lip[2 * i]!;
   }
   const bad = checkLip(mesh, 2 * faces.length, axis);
+  return bad === undefined ? undefined : lip[bad - 2 * faces.length]!;
+}
+
+function checkShell(body: ReturnType<typeof bridge>, opening: Opening, faces: Triangle[], axis: Axis) {
+  const bad = firstCollapse(body, opening, faces, axis);
+  if (bad !== undefined) return { ok: false, reason: "collapse", faces: [bad] } as const;
+  const { mesh, lip } = body;
+  const { retained } = opening;
   const source = [...retained, ...retained, ...lip];
-  if (bad !== undefined) return collapse(source[bad]!);
   const report = inspectMesh(mesh);
   const hit = report.defects.find(d => d.kind === "self-intersection");
   if (hit) return { ok: false, reason: "contact", faces: hit.faces.map(i => source[i]!) } as const;
-  if (report.volumeMm3 === null) return collapse(source[report.defects[0]!.faces[0]!]!);
+  if (report.volumeMm3 === null) return { ok: false, reason: "invalid-mesh" } as const;
   return;
 }
 

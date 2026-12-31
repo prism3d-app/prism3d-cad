@@ -88,6 +88,21 @@ function section(mesh: Mesh) {
   return x;
 }
 
+function scanWall(outer: Point[][], inner: Point[][]) {
+  let minimum = Infinity, paired = Infinity, maximum = 0;
+  for (const [i, a] of outer.entries()) {
+    const reversed = inner[i]!;
+    const corresponding = [reversed[0]!, reversed[2]!, reversed[1]!];
+    for (const [k, p] of a.entries()) maximum = Math.max(maximum, Math.hypot(...delta(p, corresponding[k]!)));
+    for (const [j, b] of inner.entries()) {
+      const gap = distance(a, b);
+      minimum = Math.min(minimum, gap);
+      if (i === j) paired = Math.min(paired, gap);
+    }
+  }
+  return { minimum, paired, maximum };
+}
+
 export async function control(original: Uint8Array, reply: Extract<MiniatureResult, { ok: true }>) {
   const { output, lineage, wall } = reply;
   const mesh = decodeMesh(output.bytes, 0), source = decodeMesh(original, 0);
@@ -101,17 +116,7 @@ export async function control(original: Uint8Array, reply: Extract<MiniatureResu
     return face;
   });
   const inner = lineage.retained.map((_, i) => triangle(mesh, i + n));
-  let minimum = Infinity, paired = Infinity, maximum = 0;
-  for (const [i, a] of outer.entries()) {
-    const reversed = inner[i]!;
-    const corresponding = [reversed[0]!, reversed[2]!, reversed[1]!];
-    for (const [k, p] of a.entries()) maximum = Math.max(maximum, Math.hypot(...delta(p, corresponding[k]!)));
-    for (const [j, b] of inner.entries()) {
-      const gap = distance(a, b);
-      minimum = Math.min(minimum, gap);
-      if (i === j) paired = Math.min(paired, gap);
-    }
-  }
+  const { minimum, paired, maximum } = scanWall(outer, inner);
   const witness = distance(outer[lineage.retained.indexOf(wall.outerFace)]!, inner[lineage.retained.indexOf(wall.innerFace)]!);
   if (Math.abs(witness - minimum) > 1e-8 || minimum < wall.lowerMm || minimum - wall.lowerMm > 2e-8
     || maximum > wall.upperMm || wall.upperMm - maximum > 2e-8) {

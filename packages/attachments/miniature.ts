@@ -93,6 +93,16 @@ function generate(bytes: Uint8Array, recipe: MiniatureRecipe) {
   }
 }
 
+async function verifiedSource(source: PackedSurface, expected: string) {
+  const { bytes } = source;
+  if (!validDigest(expected) || source.sha256 !== expected) return;
+  const copy = await verifiedCopy(bytes, expected);
+  if (!copy) return;
+  const current = () => source.bytes === bytes && source.sha256 === expected
+    && source.errorMm === 0 && unchanged(bytes, copy);
+  return { copy, current };
+}
+
 /** Worker-side, over the exact placed float32 source, never an approximate proxy. */
 export async function hollowMiniature(
   source: PackedSurface, request: MiniatureRecipe, limits: MiniatureLimits,
@@ -101,17 +111,13 @@ export async function hollowMiniature(
   if ("reason" in recipe) return recipe;
   const reserved = reserve(source, snapshotLimits(limits, miniatureLimits));
   if ("reason" in reserved) return reserved;
-  const { bytes, sha256: expected } = source;
   const mismatch = { ok: false, reason: "source-mismatch" } as const;
-  if (!validDigest(expected) || expected !== recipe.sourceSha256) return mismatch;
-  const copy = await verifiedCopy(bytes, expected);
-  const stale = () => source.bytes !== bytes || source.sha256 !== expected || source.errorMm !== 0
-    || !copy || !unchanged(bytes, copy);
-  if (!copy || stale()) return mismatch;
-  const shell = generate(copy, recipe);
-  if (!shell.ok) return shell.reason === "invalid-mesh" ? shell : { ...shell, sourceSha256: expected };
+  const verified = await verifiedSource(source, recipe.sourceSha256);
+  if (!verified || !verified.current()) return mismatch;
+  const shell = generate(verified.copy, recipe);
+  if (!shell.ok) return shell.reason === "invalid-mesh" ? shell : { ...shell, sourceSha256: recipe.sourceSha256 };
   const output = { bytes: shell.bytes, errorMm: 0, sha256: await sha256(shell.bytes) };
-  if (stale()) return mismatch;
+  if (!verified.current()) return mismatch;
   const { wall, lineage, exteriorDeviationMm } = shell;
   return { ok: true, output, recipe, reserved, wall, lineage, exteriorDeviationMm };
 }
