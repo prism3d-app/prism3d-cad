@@ -103,6 +103,10 @@ function scanWall(outer: Point[][], inner: Point[][]) {
   return { minimum, paired, maximum };
 }
 
+function encloses(bound: number, measurement: number) {
+  return bound >= measurement && bound - measurement <= 2e-8;
+}
+
 export async function control(original: Uint8Array, reply: Extract<MiniatureResult, { ok: true }>) {
   const { output, lineage, wall } = reply;
   const mesh = decodeMesh(output.bytes, 0), source = decodeMesh(original, 0);
@@ -118,8 +122,7 @@ export async function control(original: Uint8Array, reply: Extract<MiniatureResu
   const inner = lineage.retained.map((_, i) => triangle(mesh, i + n));
   const { minimum, paired, maximum } = scanWall(outer, inner);
   const witness = distance(outer[lineage.retained.indexOf(wall.outerFace)]!, inner[lineage.retained.indexOf(wall.innerFace)]!);
-  if (Math.abs(witness - minimum) > 1e-8 || minimum < wall.lowerMm || minimum - wall.lowerMm > 2e-8
-    || maximum > wall.upperMm || wall.upperMm - maximum > 2e-8) {
+  if (Math.abs(witness - minimum) > 1e-8 || !encloses(minimum, wall.lowerMm) || !encloses(wall.upperMm, maximum)) {
     throw Error("Wrong wall witness");
   }
   return { minimum, paired, section: section(mesh) };

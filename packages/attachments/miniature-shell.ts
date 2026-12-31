@@ -110,11 +110,13 @@ function collapsed(face: Triangle, inner: Point[]) {
     || moved.some((p, i) => dot(sub(p, face.corners[i]!), face.normal) >= 0n);
 }
 
-function checkLip(mesh: Mesh, first: number, axis: Axis) {
+function checkLip({ mesh, lip }: ReturnType<typeof bridge>, axis: Axis) {
   const outward = vector(axis.direction);
-  for (let j = 3 * first; j < mesh.indices.length; j += 3) {
+  const first = mesh.indices.length - 3 * lip.length;
+  for (const [i, source] of lip.entries()) {
+    const j = first + 3 * i;
     const points = mesh.indices.slice(j, j + 3).map(i => vector(mesh.points[i]!));
-    if (dot(normal(points), outward) <= 0n) return j / 3;
+    if (dot(normal(points), outward) <= 0n) return source;
   }
   return;
 }
@@ -132,8 +134,7 @@ function firstCollapse(body: ReturnType<typeof bridge>, opening: Opening, faces:
     const b = loop[(i + 1) % loop.length]!;
     if (height(inner[a]!) !== 0 || !surrounds(inner[a]!, inner[b]!, axis)) return lip[2 * i]!;
   }
-  const bad = checkLip(mesh, 2 * faces.length, axis);
-  return bad === undefined ? undefined : lip[bad - 2 * faces.length]!;
+  return checkLip(body, axis);
 }
 
 function checkShell(body: ReturnType<typeof bridge>, opening: Opening, faces: Triangle[], axis: Axis) {
