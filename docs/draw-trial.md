@@ -18,6 +18,7 @@ With the [repository tools](../README.md#build-and-test) installed:
 bun install --frozen-lockfile --ignore-scripts
 for brush in draw grab inflate deflate smooth flatten; do
   bun run test:draw "$brush"
+  bun run test:draw "$brush" whole
 done
 ```
 
@@ -28,8 +29,9 @@ under the same 1 GiB limit as packed inspection. Inspect `peakBytes` and
 proof of its cause. Do not run another dense suite concurrently.
 
 Each command starts a separate browser and container. Omitting the brush
-selects the original Draw case. `bun run test:draw --local smooth`, for
-example, uses installed Chromium without a container
+selects Draw. The default `detail` framing zooms in on the edited crest.
+`whole` shows the entire miniature, with the same commands and mask.
+`bun run test:draw --local smooth whole`, for example, uses installed Chromium without a container
 and labels its output `isolated: false`. It cannot establish peak memory
 or compliance with the limit. Both modes permit SwiftShader only for this
 offline test and report the WebGL renderer. Software rendering is not a
@@ -73,7 +75,7 @@ measurement on a physical graphics device.
 
 ## What differs by brush
 
-All cases use the same region and view. Test one command at a time so
+Both framings use the same region. Test one command at a time so
 the checked result for one brush cannot stand in for any other.
 
 | Brush | Motion before mask and falloff |
@@ -106,7 +108,8 @@ float32 rounding. Triangles spanning the view survive even when none of
 their corners are inside. Preserve source order, winding and vertex IDs.
 This needs at most 50,002 bytes of side flags and 1,200,000 bytes of index
 scratch. It does not change the source, brush selection or checked jobs.
-The savings depend on zoom and cannot be assumed for a whole-body view.
+The `detail` view submits only part of the mesh. The `whole` trial
+requires that the display submit all 100,000 faces per occurrence.
 
 Updating the centre list takes 288 bytes per draw plus scalar
 uniforms. The test also reuses a 983,040-byte RGBA readback buffer. These
@@ -147,8 +150,11 @@ Preparation breakdown, in milliseconds:
   match. Reuse that contour for the first change comparison; still check
   the other occurrence on every frame and draw again to verify clearing.
 
-`longestGapMs` includes silence at
-both ends, `maxAgeMs` starts at the scheduled time of the displayed sample,
+`longestGapMs` measures gaps between distinct displaced silhouettes,
+including silence at both ends. `longestFrameGapMs` measures the same
+interval using every completed readback, even unchanged frames. A frame
+completed after the last input counts toward neither. `maxAgeMs` starts
+at the scheduled time of the displayed sample,
 and `finalMs` measures completion after the final input. The test reports
 `checkedMs`, plus the individual `preview` and `rebuild` timings. Inspect
 `preview.sourceMs`, `rebuild.sourceMs` and `rebuild.recheckMs` to separate
@@ -158,8 +164,17 @@ inspection and display are outside `checkedMs`. Synchronous pixel readback
 can stall the GPU. This measures raster completion, not compositor
 presentation, input-to-photon latency or application frame rate.
 
-The orthographic XZ view is zoomed to the +X silhouette at 160 pixels/mm.
-Each row intersects that outline once. An [independent profile](../browser/draw-profile.ts)
+## What the two views can show
+
+The orthographic XZ `detail` view is centred on the +X crest at 160
+pixels/mm. The surface fills every row from the left border. The `whole`
+view is centred at (0, 18) mm at 12 pixels/mm. The 36 mm miniature
+occupies 432 rows with 24 blank rows at each end. Its left and right
+outlines follow slots 50 and 0 on each 100-sided ring. Read both ends
+of every occupied span, reject holes, and require the unedited left
+outline and the entire second occurrence to stay fixed.
+
+An [independent profile](../browser/draw-profile.ts)
 derives the six ordered neighbours of each crest vertex from the loft
 layout, not the worker's face list. It uses the enclosing polygon's area
 vector for the normal and averages the six positions for smoothing.
@@ -168,8 +183,20 @@ displaced edge at every pixel row using its new Z coordinates, then
 compare with the measured edge. `maxTraceErrorPx` covers every sampled
 frame; `maxContourErrorPx`
 compares the final contour to the cold result. Allow one pixel for raster
-rounding and **zero** change in the other occurrence. This fixture-level
-test is not a general error bound or a responsiveness threshold.
+rounding during the trace. Require a nonzero `finalDisplacementPx` from
+the baseline, and exact final agreement with the cold result in `whole`:
+one pixel can be the entire visible change. `detail` retains its one-pixel
+final tolerance. This is not a general error bound or responsiveness threshold.
+
+At 12 pixels/mm, a 0.016 mm deflation moves a vertex at most 0.192 pixels.
+Quick redraws cannot guarantee changes in the rounded silhouette. After
+the timed work, `projectionControl` evaluates the independent profile at
+every scheduled input before release, with no skipped samples or render
+delay. Its `changed` and `longestGapMs` describe predicted pixel changes,
+not observed latency or a strict bound on hardware rasterization. Compare
+with the measured frame and silhouette gaps before attributing a pause
+to rendering. If the outline is too small to judge, use the detail view;
+do not increase the brush strength or count cursor motion as deformation.
 
 Other views, selection changes, occlusion, protected plans, mirroring,
 multiple active viewports, stamps and topology changes are not qualified.

@@ -5,6 +5,8 @@ import { chromium } from "playwright";
 const local = process.argv[2] === "--local";
 const directory = local ? process.argv[3] : "target/dense";
 const mode = process.argv[local ? 4 : 3];
+const framing = process.argv[local ? 5 : 4] ?? "detail";
+assert.ok(framing === "detail" || framing === "whole");
 const memory = name => readFileSync(`/sys/fs/cgroup/memory.${name}`, "utf8").trim();
 
 function checkTiming(run) {
@@ -21,6 +23,8 @@ function checkTiming(run) {
   assert.ok(copyMs + contextMs <= basisMs + 0.001);
   assert.ok(basisMs + rendererMs + baselineMs <= preparationMs + 0.001);
   assert.ok(Math.abs(firstFeedbackMs - preparationMs - firstMs) < 0.001);
+  assert.ok(run.longestFrameGapMs > 0 && run.longestFrameGapMs <= run.longestGapMs);
+  assert.ok(run.longestGapMs <= run.durationMs);
 }
 
 if (!local) {
@@ -44,11 +48,15 @@ try {
     await page.route(`${origin}/${name}.js`, route => route.fulfill({ path: `${directory}/${name}.js` }));
   }
   await page.goto(`${origin}/`);
-  const result = await page.evaluate(async kind => (await import("/draw-trial.js")).exercise(kind), mode);
+  const result = await page.evaluate(async ([kind, view]) =>
+    (await import("/draw-trial.js")).exercise(kind, view), [mode, framing]);
   console.log(JSON.stringify({ browser: browser.version(), isolated: !local, ...result }));
   assert.equal(result.mode, mode);
+  assert.equal(result.framing, framing);
+  assert.equal(result.pixelsPerMm, framing === "whole" ? 12 : 160);
   assert.equal(result.faces, 100_000);
   assert.equal(result.referenceFaces, result.faces);
+  assert.ok(result.projectionControl.changed > 1);
   // The offset plane puts the two outermost dabs beyond the end vertices'
   // brush radius. Every other mode follows the crest exactly.
   assert.equal(result.moved, mode === "flatten" ? 32 : 34);
@@ -56,11 +64,14 @@ try {
   const vertexBytes = 50_002 * (["inflate", "deflate", "smooth"].includes(mode) ? 28 : 16);
   for (const run of result.runs) {
     assert.ok(run.changed > 1);
-    assert.ok(run.drawnFaces > 0 && run.drawnFaces < result.faces);
+    assert.ok(run.finalDisplacementPx > 0);
+    if (framing === "whole") assert.equal(run.drawnFaces, result.faces);
+    else assert.ok(run.drawnFaces > 0 && run.drawnFaces < result.faces);
     assert.equal(run.uploadBytes, vertexBytes + 12 * run.drawnFaces);
     checkTiming(run);
     assert.ok(run.maxTraceErrorPx <= 1);
-    assert.ok(run.maxContourErrorPx <= 1);
+    // In the whole view a single pixel may be the entire deformation.
+    assert.ok(run.maxContourErrorPx <= (framing === "whole" ? 0 : 1));
   }
 } finally {
   await browser.close();
