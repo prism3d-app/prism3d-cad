@@ -32,10 +32,12 @@ async function solve(pins, data, length, diameter = 6) {
   }, null, 1);
   const result = await client.evaluate(solveJson, [data]);
   if (!result.ok) throw new Error(`Profile solve: ${result.reason}`);
-  const [solution] = result.outputs;
+  const source = result.provenance.recipe.inputs.find(item => item.id === "panel");
+  const solution = result.outputs.find(item => item.id === "panel");
+  if (!source || !solution) throw new Error("Missing panel solve identity");
   const binding = {
     solveJson, recipeSha256: result.provenance.recipeSha256, solutionSha256: solution.sha256,
-    sketchStep: result.provenance.recipe.inputs[0].id, solutionId: solution.id, clockwiseHole: "hole",
+    sketchStep: source.id, solutionId: solution.id, clockwiseHole: "hole",
   };
   return { binding, solution: solution.data, invocation: result.provenance.id };
 }
