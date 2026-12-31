@@ -1,6 +1,6 @@
 # Does the surface move while the brush is moving?
 
-This is the first [ARCH-0005 experiment](https://github.com/prism3d-app/prism3d-architecture/pull/26)
+This [ARCH-0005 experiment](https://github.com/prism3d-app/prism3d-architecture/pull/26)
 for [#139](https://github.com/prism3d-app/prism3d-cad/issues/139). It runs
 against an installed SDK tarball, not the application. Nothing is adopted.
 No SDK export, persistent geometry worker, extension or saved format changes.
@@ -11,7 +11,9 @@ With the [repository tools](../README.md#build-and-test) installed:
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
-bun run test:draw
+for brush in draw grab inflate deflate smooth flatten; do
+  bun run test:draw "$brush"
+done
 ```
 
 The [isolated run](../browser/dense.sh) requires Linux ARM64 Docker and
@@ -20,7 +22,9 @@ under the same 1 GiB limit as packed inspection. Inspect `peakBytes` and
 `memory.events` even on failure. A browser crash without counters is not
 proof of its cause. Do not run another dense suite concurrently.
 
-`bun run test:draw --local` uses installed Chromium without a container
+Each command starts a separate browser and container. Omitting the brush
+selects the original Draw case. `bun run test:draw --local smooth`, for
+example, uses installed Chromium without a container
 and labels its output `isolated: false`. It cannot establish peak memory
 or compliance with the limit. Both modes permit SwiftShader only for this
 offline test and report the WebGL renderer. Software rendering is not a
@@ -36,30 +40,56 @@ measurement on a physical graphics device.
    is no general API for submitting a purportedly verified surface.
 2. For each gesture transfer one private mesh and mask copy to a fresh
    [preparation worker](../browser/draw-worker.ts). Repeat admission and
-   check both digests. Return only one scalar per vertex. A vertex touching
+   check both digests. Return a scalar mask factor per vertex plus a
+   [static vector](../browser/draw-basis.ts) only for modes requiring
+   neighbourhood data. A vertex touching
    any unselected face is fixed. Verify every weight, including one half
    mask and one full mask, against the known selection. Terminate the
    worker before drawing. Unknown or nonempty protection requirements
    refuse the experiment; a mask cannot authorize a protected stroke.
 3. Draw two copies in one WebGL2 canvas using the same position, weight
    and index buffers. Only the left copy receives the temporary effect.
-   The [fixed vertex shader](../browser/draw.vert.glsl) uses design +X,
-   0.08 mm height, 0.35 mm radius, linear falloff, no mirroring and no
-   topology changes. Each frame uses the nearest of 24 centres on the
-   **original** mesh. No displaced coordinates return from the viewport.
+   The [fixed vertex shader](../browser/draw.vert.glsl) uses a 0.35 mm
+   radius, unit strength, linear falloff, no mirroring and no topology
+   changes. Each frame uses the nearest of 24 centres on the **original**
+   mesh. No displaced coordinates return from the viewport.
    Cancel once with displacement visible, remove the canvas and retry
    three times with new invocations. Clear the effect after each trace.
 4. Independently run the installed SDK's checked preview and fresh cold
    rebuild from the original source, mask and final command. Require
    exact patch agreement and verify all candidate and retained bytes.
    Render the stored candidate with the effect disabled. Compare its
-   entire visible contour with the last frame of every trace. No display
-   data enters the checked jobs.
+   entire visible contour with the last frame of every trace. The
+   independent profile also checks all three stored coordinates on the
+   selected meridian to 0.000001 mm and rejects remote changes. No
+   display data enters the checked jobs.
+
+## What differs by brush
+
+All cases use the same region and view. Test one command at a time so
+the checked result for one brush cannot stand in for any other.
+
+| Brush | Motion before mask and falloff |
+| --- | --- |
+| Draw | 0.08 mm along design +X |
+| Grab | Translate by (0.045, 0, 0.02) mm, including a vertical component |
+| Inflate | 0.045 mm along the normalized sum of incident area vectors |
+| Deflate | 0.016 mm opposite that same normal |
+| Smooth | Offset to the mean of the unique neighbouring source vertices |
+| Flatten | Project onto the nearest dab's plane, normal +X |
+
+Flatten uses one common plane at X = 9.85 mm. Even if float rounding
+changes which dab wins, the projection plane is unchanged. This is **not**
+evidence for changing planes or general near-tie handling. The fixed
+movements keep this meridian visible; if it folds, the test refuses
+instead of comparing the wrong side of the miniature.
 
 The source has 50,002 vertices and one draw slot per vertex. A gesture
 transfers 2,000,040 bytes of mesh and mask data and returns 200,008 bytes
 of weights. The three GPU buffers total 2,000,032 bytes, shared by both
-copies. Updating the centre list takes 288 bytes per draw plus scalar
+copies. Inflate, Deflate and Smooth return and upload another 600,024
+bytes of vectors once, for 2,600,056 bytes of GPU buffers.
+Updating the centre list takes 288 bytes per draw plus scalar
 uniforms. The test also reuses a 983,040-byte RGBA readback buffer. These
 are payload counts, not a bound on browser, driver or process memory.
 
@@ -77,22 +107,29 @@ distinct displaced silhouettes completed before the end of motion.
 transfer, setup and baseline raster). `longestGapMs` includes silence at
 both ends, `maxAgeMs` starts at the scheduled time of the displayed sample,
 and `finalMs` measures completion after the final input. The test reports
-`checkedMs` and its cold `rebuildMs` separately. Synchronous pixel readback
+`checkedMs`, plus the individual `preview` and `rebuild` timings. Inspect
+`preview.sourceMs`, `rebuild.sourceMs` and `rebuild.recheckMs` to separate
+the two source inspections and the final stored geometry inspection
+from index creation, edit math, copies and transfers. Initial source
+inspection and display are outside `checkedMs`. Synchronous pixel readback
 can stall the GPU. This measures raster completion, not compositor
 presentation, input-to-photon latency or application frame rate.
 
 The orthographic XZ view is zoomed to the +X silhouette at 160 pixels/mm.
-Each row intersects that outline once. The selected meridian is outermost
-at every ring and moves only outward. This allows an independent check:
-compute the expected float32 X at each ring from the stroke, interpolate
-the connecting edge at every pixel row, then compare with the measured
-edge. `maxTraceErrorPx` covers every sampled frame; `maxContourErrorPx`
+Each row intersects that outline once. An [independent profile](../browser/draw-profile.ts)
+derives the six ordered neighbours of each crest vertex from the loft
+layout, not the worker's face list. It uses the enclosing polygon's area
+vector for the normal and averages the six positions for smoothing.
+Compute the expected float32 position at each ring, interpolate the
+displaced edge at every pixel row using its new Z coordinates, then
+compare with the measured edge. `maxTraceErrorPx` covers every sampled
+frame; `maxContourErrorPx`
 compares the final contour to the cold result. Allow one pixel for raster
 rounding and **zero** change in the other occurrence. This fixture-level
 test is not a general error bound or a responsiveness threshold.
 
-Other views, selection changes, occlusion, protected plans, mirror ties,
-multiple active viewports and the other brush modes are not qualified.
+Other views, selection changes, occlusion, protected plans, mirroring,
+multiple active viewports, stamps and topology changes are not qualified.
 Live application work still needs its own approved design, authorization
 and invalidation tests. Keep the [checked protected path](packed-protection.md)
 independent of any visual effect.

@@ -31,8 +31,9 @@ try {
   console.log(JSON.stringify({ browser: browser.version(), isolated: !local, ...result }));
   assert.equal(result.mode, mode);
   assert.equal(result.faces, 100_000);
-  assert.ok(result.moved > 0);
-  if (mode !== "flatten") assert.equal(result.moved, 34);
+  // The offset plane puts the two outermost dabs beyond the end vertices'
+  // brush radius. Every other mode follows the crest exactly.
+  assert.equal(result.moved, mode === "flatten" ? 32 : 34);
   assert.equal(result.runs.length, 3);
   for (const run of result.runs) {
     assert.ok(run.changed > 1);

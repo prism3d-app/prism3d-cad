@@ -141,9 +141,9 @@ on the same immutable source, then rebuild one alternative from scratch.
 This is not approval to adopt a protected edit or a frame-rate guarantee.
 Run `bun run measure:dense` for the [five-trial offline rehearsal](docs/dense-evidence.md)
 including full validation, copies, cancellation, recovery and peak memory.
-The separate [Draw viewport experiment](docs/draw-trial.md) compares a
-temporary WebGL2 silhouette with the independently rebuilt surface. It
-does not add an editing capability to the SDK.
+The [viewport experiment](docs/draw-trial.md) compares temporary WebGL2
+silhouettes with independently rebuilt surfaces for six position-only
+brushes. It does not add an editing capability to the SDK.
 
 Use `@prism3d/cad/protection` to [check a named seat or blind pocket](docs/protection.md)
 against the original surface and an independent clearance gauge. Check
