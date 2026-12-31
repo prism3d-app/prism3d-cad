@@ -5,6 +5,7 @@ import { dispatch } from "./dense.ts";
 import { drawContext, height, renderer, scales, slots, width, type Camera, type Framing, type Layout } from "./draw-render.ts";
 import { needsVectors, type Basis, type Mode, type Tool } from "./draw-basis.ts";
 import { brushes, crest, expectedWeight, flattenPlane, predictor, profile, radiusMm, shiftX, verifyProfile } from "./draw-profile.ts";
+import { rasterBytes, startupRaster, type BaselinePolicy } from "./draw-startup.ts";
 
 // One identity-mapped occurrence of the original loft. Its +X meridian
 // is the visible right contour in the fixed XZ view. The nearest off-axis
@@ -47,18 +48,18 @@ function pathAt(points: Float32Array, progress: number, { brush, symmetry }: Too
   });
 }
 
-export function command(job: SculptJob, tool: Tool): StrokeRequest {
+export function command(job: SculptJob, tool: Tool, progress = 1): StrokeRequest {
   return { ordinal: 0, faces: selection(job.source.bytes, tool.symmetry), stroke: {
     ...tool, radiusMm,
-    centresMm: pathAt(view(job.source.bytes), 1, tool), strength: 1, falloff: "linear", detail: null,
+    centresMm: pathAt(view(job.source.bytes), progress, tool), strength: 1, falloff: "linear", detail: null,
   } };
 }
 
-function eligible(job: SculptJob, tool: Tool, protection: readonly string[] | null) {
+function eligible(job: SculptJob, tool: Tool, protection: readonly string[] | null, progress: number) {
   if (!protection || protection.length || job.alternatives.length !== 1) return false;
   const admission = admitPackedSculpt(job, { ...sculptLimits, maxMoveMm: 0.1 });
   return admission.ok && admission.work.faces === faces && admission.work.vertices === vertices
-    && same(job.alternatives[0], command(job, tool));
+    && same(job.alternatives[0], command(job, tool, progress));
 }
 
 export async function inspectRevision(job: SculptJob) {
@@ -388,9 +389,18 @@ function cancelDisplay(observation: Observation, scope: ReturnType<typeof gestur
   return null;
 }
 
-async function display(job: SculptJob, trace: Trace, cancel = false) {
+type Display = {
+  canvas: HTMLCanvasElement;
+  scope: ReturnType<typeof gesture>;
+  gl: WebGL2RenderingContext;
+  draw: ReturnType<typeof renderer>;
+  timing: {
+    guardMs: number; copyMs: number; contextMs: number; workerMs: number; basisMs: number; rendererMs: number;
+  };
+};
+
+async function withDisplay<T>(job: SculptJob, trace: Trace, run: (display: Display) => Promise<T>) {
   const { camera, tool } = trace;
-  const start = performance.now();
   const canvas = canvasForTrial(), scope = gesture(canvas);
   try {
     const guarding = performance.now();
@@ -405,21 +415,28 @@ async function display(job: SculptJob, trace: Trace, cancel = false) {
     const rendering = performance.now();
     const draw = renderer(gl, job.source.bytes, basis, camera, tool, "display", trace.detail?.camera);
     try {
-      const observing = performance.now();
-      const observation = observe(draw, trace);
-      if (cancel) return cancelDisplay(observation, scope, canvas);
-      console.info("Rendering brush trace", tool.brush.kind);
-      const result = await motion(observation, scope.current, start);
-      return { ...result, device: draw.device, uploadBytes: draw.uploadBytes,
-        drawnFaces: draw.drawnFaces, detailFaces: draw.detailFaces, cullMs: draw.cullMs,
-        guardMs, copyMs, contextMs, workerMs: basis.workerMs, basisMs: rendering - preparing,
-        rendererMs: observing - rendering, ...observation.timing };
+      const timing = { guardMs, copyMs, contextMs, workerMs: basis.workerMs,
+        basisMs: rendering - preparing, rendererMs: performance.now() - rendering };
+      return await run({ canvas, scope, gl, draw, timing });
     } finally {
       draw.release();
     }
   } finally {
     scope.cancel();
   }
+}
+
+async function display(job: SculptJob, trace: Trace, cancel = false) {
+  const start = performance.now();
+  return withDisplay(job, trace, async ({ canvas, scope, draw, timing }) => {
+    const observation = observe(draw, trace);
+    if (cancel) return cancelDisplay(observation, scope, canvas);
+    console.info("Rendering brush trace", trace.tool.brush.kind);
+    const result = await motion(observation, scope.current, start);
+    return { ...result, device: draw.device, uploadBytes: draw.uploadBytes,
+      drawnFaces: draw.drawnFaces, detailFaces: draw.detailFaces, cullMs: draw.cullMs,
+      ...timing, ...observation.timing };
+  });
 }
 
 export async function gestures(job: SculptJob, trace: Trace, invocation: string) {
@@ -434,7 +451,7 @@ export async function gestures(job: SculptJob, trace: Trace, invocation: string)
   return trials;
 }
 
-async function reference(job: SculptJob, trace: Trace) {
+async function reference(job: SculptJob, trace: Trace, progress = 1) {
   const { tool } = trace;
   const start = performance.now();
   console.info("Checking independent preview");
@@ -446,7 +463,7 @@ async function reference(job: SculptJob, trace: Trace) {
   const checkedMs = performance.now() - start;
   const points = view(job.source.bytes);
   const moved = cold.patches[0]!.positions.map(p => p.vertex);
-  verifyProfile(profile(points, tool), pathAt(points, 1, tool), view(cold.candidate.bytes), moved);
+  verifyProfile(profile(points, tool), trace.path(progress), view(cold.candidate.bytes), moved);
   const reflected = moved.filter(id => points[3 * id]! < 0).length;
   return { raster: renderReference(cold.candidate.bytes, trace), sha256, checkedMs, moved: moved.length, reflected,
     preview: preview.evidence, rebuild: cold.evidence };
@@ -481,13 +498,15 @@ export function compareTrials(trials: Awaited<ReturnType<typeof gestures>>, chec
   });
 }
 
-function fixture(source: SculptJob, tool: Tool) {
-  const job = { ...source, invocation: `${tool.brush.kind}/display`, alternatives: [command(source, tool)] };
-  if (!eligible(job, tool, []) || eligible(job, tool, null) || eligible(job, tool, ["protected"])) {
+function fixture(source: SculptJob, tool: Tool, progress: number) {
+  const job = { ...source, invocation: `${tool.brush.kind}/display`, alternatives: [command(source, tool, progress)] };
+  if (!eligible(job, tool, [], progress) || eligible(job, tool, null, progress) || eligible(job, tool, ["protected"], progress)) {
     throw Error("Unexpected protection admission");
   }
   const wrong = tool.brush.kind === "draw" ? brushes.grab : brushes.draw;
-  if (eligible(source, tool, []) || eligible(job, { ...tool, brush: wrong }, [])) throw Error("Unexpected brush admission");
+  if (eligible(source, tool, [], progress) || eligible(job, { ...tool, brush: wrong }, [], progress)) {
+    throw Error("Unexpected brush admission");
+  }
   return job;
 }
 
@@ -498,11 +517,11 @@ function trialTool(mode: Mode, framing: Layout, symmetry: Tool["symmetry"]): Too
   return { brush: brushes[mode], symmetry };
 }
 
-export async function exercise(mode: Mode, framing: Layout = "detail", symmetry: Tool["symmetry"] = "none") {
+async function scenario(mode: Mode, framing: Layout, symmetry: Tool["symmetry"], progress = 1) {
   const tool = trialTool(mode, framing, symmetry);
   const source = await input(500, shiftX(symmetry));
   const undo = retained(source);
-  const job = fixture(source, tool);
+  const job = fixture(source, tool, progress);
   const points = view(source.source.bytes);
   const detail: Camera = { framing: "detail", focus: [points[3 * crest(145)]!, points[3 * crest(145) + 2]!] };
   const camera: Camera = framing === "detail" ? detail : { framing: "whole", focus: [0, 18] };
@@ -512,11 +531,96 @@ export async function exercise(mode: Mode, framing: Layout = "detail", symmetry:
     predict: () => predictor(points, tool, camera), verifyBasis: weights => verifyBasis(weights, symmetry),
     ...(framing === "paired" ? { detail: { camera: detail, predict: () => predictor(points, tool, detail) } } : {}),
   };
+  return { job, trace, camera, inspectionMs, points, undo };
+}
+
+export async function exercise(mode: Mode, framing: Layout = "detail", symmetry: Tool["symmetry"] = "none") {
+  const { job, trace, camera, inspectionMs, points, undo } = await scenario(mode, framing, symmetry);
   const trials = await gestures(job, trace, `${mode}/${framing}/${symmetry}`);
   const { raster, ...cold } = await reference(job, trace);
   const runs = compareTrials(trials, raster);
   return { mode, symmetry, inspectionMs, runs, referenceFaces: raster.referenceFaces,
     ...cold, ...await undo(), faces, framing, pixelsPerMm: scales[camera.framing],
     detailPixelsPerMm: trace.detail ? scales.detail : null,
-    projectionControl: projectionControl(points, camera, tool) };
+    projectionControl: projectionControl(points, camera, trace.tool) };
+}
+
+function checkStartupRaster(pixels: Uint8Array, expected: ReturnType<typeof renderReference>, trace: Trace) {
+  const detail = trace.detail;
+  if (!detail || !expected.detailEdge) throw Error("Missing startup detail");
+  return {
+    wholeContourError: difference(contour(pixels, 0, trace.camera.framing), expected.edge),
+    detailContourError: difference(contour(pixels, 1, detail.camera.framing), expected.detailEdge),
+    maxLightError: Math.max(maxLightError(pixels, expected.pixels, 0), maxLightError(pixels, expected.pixels, 1)),
+  };
+}
+
+async function startupRun(
+  job: SculptJob, trace: Trace, path: Float32Array, policy: BaselinePolicy, warm: boolean,
+) {
+  const entered = performance.now();
+  return withDisplay(job, trace, async ({ draw, gl, scope, timing }) => {
+    // Prime the already-admitted source, never the edited raster. Include
+    // this time as explicit preflight rather than moving it out of sight.
+    if (warm) {
+      draw.draw(new Float32Array(slots * 3), trace.radiusMm, 0);
+      draw.capture(new Uint8Array(rasterBytes));
+    }
+    const start = warm ? performance.now() : entered;
+    const { base, edited, baselineCallMs, submitted, rasterObserved, downloaded } =
+      await startupRaster(gl, draw, trace.radiusMm, path, policy, scope.current);
+    if (!scope.current()) throw Error("Stale startup result");
+    return {
+      base, edited, policy, warm, preflightMs: start - entered, baselineCallMs,
+      submitMs: submitted - start, rasterMs: rasterObserved - start, downloadMs: downloaded - start,
+      packBytes: rasterBytes,
+      device: draw.device, drawnFaces: draw.drawnFaces, detailFaces: draw.detailFaces, uploadBytes: draw.uploadBytes,
+      ...timing,
+    };
+  });
+}
+
+async function cancelStartup(job: SculptJob, trace: Trace, path: Float32Array) {
+  await withDisplay(job, trace, async ({ draw, gl, scope, canvas }) => {
+    try {
+      await startupRaster(gl, draw, trace.radiusMm, path, "preview-first", scope.current, scope.cancel);
+    } catch (error) {
+      if (error instanceof Error && error.message === "Expired startup raster" && !canvas.isConnected) return;
+      throw error;
+    }
+    throw Error("Accepted a cancelled startup raster");
+  });
+}
+
+function startupPair(pair: number) {
+  const temperatures = pair % 2 ? [true, false] : [false, true];
+  const order: BaselinePolicy[] = pair % 2 ? ["preview-first", "blocking"] : ["blocking", "preview-first"];
+  return temperatures.flatMap(warm => order.map(policy => ({ pair, warm, policy })));
+}
+
+export async function startup() {
+  // Use one fixed early descriptor (16 ms into the original trace) as a
+  // discrete input. No later sample can hide a failure of the first one.
+  const sample = 4, progress = sample / samples;
+  const { job, trace, inspectionMs, undo } = await scenario("deflate", "paired", "none", progress);
+  const path = new Float32Array(trace.path(progress).flat());
+  const probes = [];
+  for (const { pair, warm, policy } of [0, 1, 2].flatMap(startupPair)) {
+    const invocation = `startup/${pair}/${warm ? "warm" : "cold"}/${policy}`;
+    probes.push({ pair, ...await startupRun({ ...job, invocation }, trace, path, policy, warm) });
+  }
+  // Keep refusal out of the timing sequence, then prove a fresh retry.
+  await cancelStartup({ ...job, invocation: "startup/cancel" }, trace, path);
+  const retry = await startupRun({ ...job, invocation: "startup/retry" }, trace, path, "preview-first", false);
+  const source = renderReference(job.source.bytes, trace);
+  const { raster, ...cold } = await reference(job, trace, progress);
+  const compare = ({ base, edited, ...probe }: typeof retry) => ({
+    ...probe, baseline: checkStartupRaster(base, source, trace), edit: checkStartupRaster(edited, raster, trace),
+    detailDisplacementPx: difference(contour(base, 1, "detail"), contour(edited, 1, "detail")),
+    detailLitPixels: lightChanges(base, base, edited, 1),
+  });
+  return {
+    control: "startup", sample, inspectionMs, ...cold, ...await undo(),
+    trials: probes.map(({ pair, ...probe }) => ({ pair, ...compare(probe) })), retry: compare(retry),
+  };
 }
