@@ -7,7 +7,7 @@ const directory = local ? process.argv[3] : "target/dense";
 const mode = process.argv[local ? 4 : 3];
 const framing = process.argv[local ? 5 : 4] ?? "detail";
 const symmetry = process.argv[local ? 6 : 5] ?? "none";
-assert.ok(framing === "detail" || framing === "whole");
+assert.ok(["detail", "whole", "paired"].includes(framing));
 assert.ok(symmetry === "none" || (symmetry === "mirror-x" && framing === "whole"));
 if (mode === "pocket") assert.equal(framing, "detail");
 const memory = name => readFileSync(`/sys/fs/cgroup/memory.${name}`, "utf8").trim();
@@ -30,19 +30,19 @@ function checkTiming(run) {
   assert.ok(run.longestGapMs <= run.durationMs);
 }
 
-function checkShading(run) {
+function checkShading(run, { samples, superseded, preparationMs }) {
   const { shading, combined } = run;
   assert.ok(run.maxLightError <= 1);
   assert.ok(run.finalLitPixels > 0);
   assert.ok(combined.changed >= Math.max(run.changed, shading.changed));
   assert.ok(combined.changed <= run.changed + shading.changed);
-  assert.ok(combined.changed <= run.samples - run.superseded - 1);
+  assert.ok(combined.changed <= samples - superseded - 1);
   assert.ok(combined.longestGapMs >= run.longestFrameGapMs);
   assert.ok(combined.longestGapMs <= Math.min(run.longestGapMs, shading.longestGapMs));
   assert.equal(combined.firstFeedbackMs, Math.min(run.firstFeedbackMs, shading.firstFeedbackMs ?? Infinity));
   if (shading.changed) {
-    assert.ok(shading.firstFeedbackMs >= run.preparationMs);
-    assert.ok(shading.firstFeedbackMs < run.preparationMs + run.durationMs);
+    assert.ok(shading.firstFeedbackMs >= preparationMs);
+    assert.ok(shading.firstFeedbackMs < preparationMs + run.durationMs);
   } else {
     assert.equal(shading.firstFeedbackMs, null);
     assert.equal(shading.longestGapMs, run.durationMs);
@@ -114,7 +114,8 @@ function checkBrush(result) {
   assert.equal(result.mode, mode);
   assert.equal(result.symmetry, symmetry);
   assert.equal(result.framing, framing);
-  assert.equal(result.pixelsPerMm, framing === "whole" ? 12 : 160);
+  assert.equal(result.pixelsPerMm, framing === "detail" ? 160 : 12);
+  assert.equal(result.detailPixelsPerMm, framing === "paired" ? 160 : null);
   assert.equal(result.faces, 100_000);
   assert.equal(result.referenceFaces, result.faces);
   assert.ok(result.projectionControl.changed > 1);
@@ -124,7 +125,7 @@ function checkBrush(result) {
   assert.equal(result.reflected, symmetry === "mirror-x" ? 25 : 0);
   const vertexBytes = 50_002 * (["inflate", "deflate", "smooth"].includes(mode) ? 28 : 16);
   // In the whole view a single pixel may be the entire deformation.
-  checkRuns(result, vertexBytes, framing === "whole" ? 0 : 1);
+  checkRuns(result, vertexBytes, framing === "detail" ? 1 : 0);
 }
 
 function checkRuns(result, vertexBytes, finalTolerancePx) {
@@ -135,12 +136,32 @@ function checkRuns(result, vertexBytes, finalTolerancePx) {
     if (symmetry === "mirror-x") assert.ok(run.reflectedPx > 0);
     else assert.equal(run.reflectedPx, 0);
     assert.equal(run.finalDisplacementPx, Math.max(run.directPx, run.reflectedPx));
-    if (framing === "whole") assert.equal(run.drawnFaces, result.referenceFaces);
+    if (framing !== "detail") assert.equal(run.drawnFaces, result.referenceFaces);
     else assert.ok(run.drawnFaces > 0 && run.drawnFaces < result.referenceFaces);
-    assert.equal(run.uploadBytes, vertexBytes + 12 * run.drawnFaces);
+    assert.equal(run.uploadBytes, vertexBytes + 12 * (run.drawnFaces + (run.detailFaces ?? 0)));
     checkTiming(run);
-    checkShading(run);
+    checkShading(run, run);
     assert.ok(run.maxTraceErrorPx <= 1);
     assert.ok(run.maxContourErrorPx <= finalTolerancePx);
+    checkDetail(run, result.referenceFaces);
   }
+}
+
+function checkDetail(run, referenceFaces) {
+  const { detailFaces, lens } = run;
+  if (framing !== "paired") {
+    assert.equal(detailFaces, null);
+    assert.equal(lens, null);
+    return;
+  }
+  assert.ok(detailFaces > 0 && detailFaces < referenceFaces);
+  assert.ok(lens.directPx > run.directPx);
+  assert.equal(lens.reflectedPx, 0);
+  assert.equal(lens.finalDisplacementPx, lens.directPx);
+  assert.equal(lens.longestFrameGapMs, run.longestFrameGapMs);
+  assert.ok(lens.changed > 1);
+  assert.ok(Math.abs(lens.firstFeedbackMs - run.preparationMs - lens.firstMs) < 0.001);
+  assert.ok(lens.maxTraceErrorPx <= 1);
+  assert.ok(lens.maxContourErrorPx <= 1);
+  checkShading(lens, run);
 }

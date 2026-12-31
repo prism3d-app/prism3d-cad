@@ -2,7 +2,7 @@ import { inspectionLimits, type PackedInspection, type Point } from "@prism3d/ca
 import { admitPackedSculpt, sculptLimits, type SculptJob, type StrokeRequest } from "@prism3d/cad/sculpt";
 import { checkBytes, checked, input, retained, same } from "./dense-brush.ts";
 import { dispatch } from "./dense.ts";
-import { drawContext, height, renderer, scales, slots, width, type Camera, type Framing } from "./draw-render.ts";
+import { drawContext, height, renderer, scales, slots, width, type Camera, type Framing, type Layout } from "./draw-render.ts";
 import { needsVectors, type Basis, type Mode, type Tool } from "./draw-basis.ts";
 import { brushes, crest, expectedWeight, flattenPlane, predictor, profile, radiusMm, shiftX, verifyProfile } from "./draw-profile.ts";
 
@@ -157,11 +157,11 @@ export function maxLightError(a: Uint8Array, b: Uint8Array, side: 0 | 1) {
   return maximum;
 }
 
-// Time changes in the dominant green channel on the edited (left) copy.
+// Time changes in the dominant green channel on the requested pane.
 // Ignore newly covered pixels, small fluctuations and returns to baseline.
-export function lightChanges(base: Uint8Array, previous: Uint8Array, current: Uint8Array) {
+export function lightChanges(base: Uint8Array, previous: Uint8Array, current: Uint8Array, side: 0 | 1 = 0) {
   let count = 0;
-  for (let start = 0; start < current.length; start += 8 * width) {
+  for (let start = side * 4 * width; start < current.length; start += 8 * width) {
     for (let i = start; i < start + 4 * width; i += 4) {
       if (!base[i + 3] || !previous[i + 3] || !current[i + 3]) continue;
       const value = current[i + 1]!;
@@ -173,14 +173,34 @@ export function lightChanges(base: Uint8Array, previous: Uint8Array, current: Ui
 
 // Each offline fixture owns its fixed selection, path and independent
 // silhouette prediction. No interface plans or gauges go to the renderer.
-export interface Trace {
+interface TraceView {
   camera: Camera;
+  predict(): (path: Point[]) => Int32Array;
+}
+
+export interface Trace extends TraceView {
   tool: Tool;
   radiusMm: number;
+  detail?: TraceView;
   guard?(job: SculptJob): Promise<void>;
   path(progress: number): Point[];
-  predict(): (path: Point[]) => Int32Array;
   verifyBasis(weights: Float32Array): void;
+}
+
+function paneObserver({ camera, predict: makePredictor }: TraceView, side: 0 | 1, mirror: boolean) {
+  const predict = makePredictor();
+  const read = (pixels: Uint8Array) => contour(pixels, side, camera.framing);
+  function baseline(pixels: Uint8Array) {
+    const edge = read(pixels);
+    if (difference(edge, predict([])) > 1) throw Error("Unexpected baseline silhouette");
+    return edge;
+  }
+  function measure(base: Int32Array, pixels: Uint8Array, centres: Point[]) {
+    const edge = read(pixels);
+    if (!mirror && difference(base.subarray(height), edge.subarray(height))) throw Error("Changed opposite edge");
+    return { edge, displacement: difference(base, edge), error: difference(edge, predict(centres)) };
+  }
+  return { baseline, measure };
 }
 
 function observe(draw: ReturnType<typeof renderer>, trace: Trace) {
@@ -189,44 +209,49 @@ function observe(draw: ReturnType<typeof renderer>, trace: Trace) {
   const base = new Uint8Array(width * 2 * height * 4);
   let previous = new Uint8Array(base.length), pixels = new Uint8Array(base.length);
   const path = new Float32Array(slots * 3);
-  const predict = trace.predict();
+  const primary = paneObserver(trace, 0, tool.symmetry === "mirror-x");
+  const detail = trace.detail && paneObserver(trace.detail, 1, false);
   const ready = performance.now();
   draw.draw(path, radiusMm, 0);
   const submitted = performance.now();
   draw.capture(base);
   const read = performance.now();
-  const reference = contour(base, 0, camera.framing);
+  const reference = primary.baseline(base);
+  const detailBaseline = detail?.baseline(base) ?? null;
   previous.set(base);
-  if (difference(reference, contour(base, 1, camera.framing))) throw Error("Different baseline occurrences");
-  if (difference(reference, predict([])) > 1) throw Error("Unexpected baseline silhouette");
+  if (!detail && difference(reference, contour(base, 1, camera.framing))) throw Error("Different baseline occurrences");
   const compared = performance.now();
   const timing = {
     baselineMs: compared - start, profileMs: ready - start, drawMs: submitted - ready,
     readbackMs: read - submitted, contourMs: compared - read,
   };
+  function readSecond(centres: Point[]) {
+    if (detail && detailBaseline) return {
+      ...detail.measure(detailBaseline, pixels, centres), lit: lightChanges(base, previous, pixels, 1),
+    };
+    const other = contour(pixels, 1, camera.framing);
+    if (difference(reference, other) || maxLightError(base, pixels, 1)) throw Error("Changed shared occurrence");
+    return null;
+  }
   function capture(sample: number) {
     const centres = sample ? trace.path(sample / samples) : [];
     if (sample) path.set(centres.flat());
     draw.draw(path, radiusMm, sample ? 1 : 0);
     draw.capture(pixels);
     const captured = performance.now();
-    const other = contour(pixels, 1, camera.framing);
-    if (difference(reference, other) || maxLightError(base, pixels, 1)) throw Error("Changed shared occurrence");
-    const edge = contour(pixels, 0, camera.framing);
-    if (tool.symmetry === "none" && difference(reference.subarray(height), edge.subarray(height))) {
-      throw Error("Changed opposite edge");
-    }
-    const error = difference(edge, predict(centres));
+    const main = primary.measure(reference, pixels, centres);
+    const lens = readSecond(centres);
     const lit = lightChanges(base, previous, pixels);
     // Alternate readbacks so clearing does not overwrite the final frame.
     [previous, pixels] = [pixels, previous];
-    return { edge, captured, displacement: difference(reference, edge), error, pixels: previous, lit };
+    return { ...main, captured, pixels: previous, lit, lens };
   }
   function clear() {
     const frame = capture(0);
     if (frame.displacement || maxLightError(base, frame.pixels, 0)) throw Error("Stale Draw effect");
+    if (frame.lens && (frame.lens.displacement || maxLightError(base, frame.pixels, 1))) throw Error("Stale detail effect");
   }
-  return { capture, clear, baseline: reference, base, timing };
+  return { capture, clear, baseline: reference, detailBaseline, base, timing };
 }
 
 type Observation = ReturnType<typeof observe>;
@@ -269,10 +294,31 @@ export function responses(frames: Frame[], preparationMs: number) {
   };
 }
 
-async function motion({ capture, clear, baseline, base }: Observation, current: () => boolean, gestureStart: number) {
-  let submitted = 0, draws = 0, maxTraceErrorPx = 0;
-  let previous = baseline;
+function timeline(baseline: Int32Array, side: 0 | 1) {
+  let edge = baseline, maxTraceErrorPx = 0;
   const frames: Frame[] = [];
+  return {
+    record(frame: { edge: Int32Array; displacement: number; error: number; lit: number }, timeMs: number, sample: number) {
+      maxTraceErrorPx = Math.max(maxTraceErrorPx, frame.error);
+      const outline = frame.displacement > 0 && difference(edge, frame.edge) > 0;
+      edge = frame.edge;
+      // Keep the final raster for cold comparison, never as motion feedback.
+      if (timeMs < durationMs) frames.push({ timeMs, ageMs: timeMs - sample * intervalMs, outline, shaded: frame.lit > 0 });
+    },
+    finish(preparationMs: number, base: Uint8Array, pixels: Uint8Array) {
+      const directPx = difference(baseline.subarray(0, height), edge.subarray(0, height));
+      const reflectedPx = difference(baseline.subarray(height), edge.subarray(height));
+      return { edge, directPx, reflectedPx, finalDisplacementPx: Math.max(directPx, reflectedPx),
+        maxTraceErrorPx, finalLitPixels: lightChanges(base, base, pixels, side), ...responses(frames, preparationMs) };
+    },
+  };
+}
+
+async function motion(observation: Observation, current: () => boolean, gestureStart: number) {
+  const { capture, clear, baseline, detailBaseline, base } = observation;
+  const primary = timeline(baseline, 0);
+  const detail = detailBaseline && timeline(detailBaseline, 1);
+  let submitted = 0, draws = 0;
   let pixels = base;
   // Fixed wall-clock trace. In particular, a blocked compositor/readback
   // cannot stretch a 1.2 s gesture by starving a setInterval input source.
@@ -286,20 +332,15 @@ async function motion({ capture, clear, baseline, base }: Observation, current: 
       submitted = latest;
       draws++;
       const frame = capture(submitted);
-      const { edge, captured, displacement, error, lit } = frame;
       pixels = frame.pixels;
-      maxTraceErrorPx = Math.max(maxTraceErrorPx, error);
-      const outline = displacement > 0 && difference(previous, edge) > 0;
-      previous = edge;
-      // Keep the final raster for cold comparison, never as motion feedback.
-      const timeMs = captured - start;
-      if (timeMs < durationMs) frames.push({ timeMs, ageMs: timeMs - submitted * intervalMs, outline, shaded: lit > 0 });
+      const timeMs = frame.captured - start;
+      primary.record(frame, timeMs, submitted);
+      if (frame.lens) detail?.record(frame.lens, timeMs, submitted);
     }
     const finalMs = performance.now() - start - durationMs;
     const preparationMs = start - gestureStart;
-    return { samples, maxTraceErrorPx, superseded: samples - draws, finalMs, edge: previous, pixels,
-      preparationMs, finalLitPixels: lightChanges(base, base, pixels),
-      ...responses(frames, preparationMs) };
+    return { samples, superseded: samples - draws, finalMs, pixels, preparationMs,
+      ...primary.finish(preparationMs, base, pixels), lens: detail?.finish(preparationMs, base, pixels) ?? null };
   } finally {
     clear();
   }
@@ -338,8 +379,10 @@ function verifyBasis(weights: Float32Array, symmetry: Tool["symmetry"]) {
 
 function cancelDisplay(observation: Observation, scope: ReturnType<typeof gesture>, canvas: HTMLCanvasElement) {
   const frame = observation.capture(samples / 2);
-  if (frame.error > 1) throw Error("Wrong pre-cancel silhouette");
-  if (!frame.displacement) throw Error("Missing pre-cancel deformation");
+  for (const pane of frame.lens ? [frame, frame.lens] : [frame]) {
+    if (pane.error > 1) throw Error("Wrong pre-cancel silhouette");
+    if (!pane.displacement) throw Error("Missing pre-cancel deformation");
+  }
   scope.cancel();
   if (scope.current() || canvas.isConnected) throw Error("Stale drawing");
   return null;
@@ -360,18 +403,15 @@ async function display(job: SculptJob, trace: Trace, cancel = false) {
     if (!scope.current()) throw Error("Stale gesture");
     trace.verifyBasis(basis.weights);
     const rendering = performance.now();
-    const draw = renderer(gl, job.source.bytes, basis, camera, tool, "display");
+    const draw = renderer(gl, job.source.bytes, basis, camera, tool, "display", trace.detail?.camera);
     try {
       const observing = performance.now();
       const observation = observe(draw, trace);
       if (cancel) return cancelDisplay(observation, scope, canvas);
       console.info("Rendering brush trace", tool.brush.kind);
       const result = await motion(observation, scope.current, start);
-      const directPx = difference(observation.baseline.subarray(0, height), result.edge.subarray(0, height));
-      const reflectedPx = difference(observation.baseline.subarray(height), result.edge.subarray(height));
       return { ...result, device: draw.device, uploadBytes: draw.uploadBytes,
-        directPx, reflectedPx, finalDisplacementPx: Math.max(directPx, reflectedPx),
-        drawnFaces: draw.drawnFaces, cullMs: draw.cullMs,
+        drawnFaces: draw.drawnFaces, detailFaces: draw.detailFaces, cullMs: draw.cullMs,
         guardMs, copyMs, contextMs, workerMs: basis.workerMs, basisMs: rendering - preparing,
         rendererMs: observing - rendering, ...observation.timing };
     } finally {
@@ -412,16 +452,17 @@ async function reference(job: SculptJob, trace: Trace) {
     preview: preview.evidence, rebuild: cold.evidence };
 }
 
-export function renderReference(bytes: Uint8Array, { camera, tool, radiusMm }: Trace) {
+export function renderReference(bytes: Uint8Array, { camera, tool, radiusMm, detail }: Trace) {
   const canvas = canvasForTrial();
   const count = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true);
   const draw = renderer(drawContext(canvas), bytes,
-    { weights: new Float32Array(count), vectors: null }, camera, tool, "reference");
+    { weights: new Float32Array(count), vectors: null }, camera, tool, "reference", detail?.camera);
   try {
     const pixels = new Uint8Array(width * 2 * height * 4);
     draw.draw(new Float32Array(slots * 3), radiusMm, 0);
     draw.capture(pixels);
-    return { edge: contour(pixels, 0, camera.framing), pixels, referenceFaces: draw.drawnFaces };
+    return { edge: contour(pixels, 0, camera.framing), pixels, referenceFaces: draw.drawnFaces,
+      detailEdge: detail && contour(pixels, 1, detail.camera.framing) };
   } finally {
     draw.release();
     canvas.remove();
@@ -429,9 +470,15 @@ export function renderReference(bytes: Uint8Array, { camera, tool, radiusMm }: T
 }
 
 export function compareTrials(trials: Awaited<ReturnType<typeof gestures>>, checked: ReturnType<typeof renderReference>) {
-  return trials.map(({ edge, pixels, ...trial }) => ({
-    ...trial, maxContourErrorPx: difference(edge, checked.edge), maxLightError: maxLightError(pixels, checked.pixels, 0),
-  }));
+  return trials.map(({ edge, pixels, lens, ...trial }) => {
+    const errors = (actual: Int32Array, target: Int32Array, side: 0 | 1) => ({
+      maxContourErrorPx: difference(actual, target), maxLightError: maxLightError(pixels, checked.pixels, side),
+    });
+    if (Boolean(lens) !== Boolean(checked.detailEdge)) throw Error("Mismatched detail reference");
+    const { edge: detailEdge, ...detail } = lens ?? {};
+    return { ...trial, ...errors(edge, checked.edge, 0),
+      lens: detailEdge && checked.detailEdge ? { ...detail, ...errors(detailEdge, checked.detailEdge, 1) } : null };
+  });
 }
 
 function fixture(source: SculptJob, tool: Tool) {
@@ -444,30 +491,32 @@ function fixture(source: SculptJob, tool: Tool) {
   return job;
 }
 
-function trialTool(mode: Mode, framing: Framing, symmetry: Tool["symmetry"]): Tool {
+function trialTool(mode: Mode, framing: Layout, symmetry: Tool["symmetry"]): Tool {
   if (!Object.hasOwn(brushes, mode)) throw Error("Unknown brush");
-  if (!Object.hasOwn(scales, framing)) throw Error("Unknown framing");
+  if (framing !== "paired" && !Object.hasOwn(scales, framing)) throw Error("Unknown framing");
   if (symmetry !== "none" && (symmetry !== "mirror-x" || framing !== "whole")) throw Error("Unsupported mirror view");
   return { brush: brushes[mode], symmetry };
 }
 
-export async function exercise(mode: Mode, framing: Framing = "detail", symmetry: Tool["symmetry"] = "none") {
+export async function exercise(mode: Mode, framing: Layout = "detail", symmetry: Tool["symmetry"] = "none") {
   const tool = trialTool(mode, framing, symmetry);
   const source = await input(500, shiftX(symmetry));
   const undo = retained(source);
   const job = fixture(source, tool);
   const points = view(source.source.bytes);
-  const camera: Camera = { framing, focus: framing === "whole"
-    ? [0, 18] : [points[3 * crest(145)]!, points[3 * crest(145) + 2]!] };
+  const detail: Camera = { framing: "detail", focus: [points[3 * crest(145)]!, points[3 * crest(145) + 2]!] };
+  const camera: Camera = framing === "detail" ? detail : { framing: "whole", focus: [0, 18] };
   const inspectionMs = await inspectRevision(job);
   const trace: Trace = {
     camera, tool, radiusMm, path: progress => pathAt(points, progress, tool),
     predict: () => predictor(points, tool, camera), verifyBasis: weights => verifyBasis(weights, symmetry),
+    ...(framing === "paired" ? { detail: { camera: detail, predict: () => predictor(points, tool, detail) } } : {}),
   };
   const trials = await gestures(job, trace, `${mode}/${framing}/${symmetry}`);
   const { raster, ...cold } = await reference(job, trace);
   const runs = compareTrials(trials, raster);
   return { mode, symmetry, inspectionMs, runs, referenceFaces: raster.referenceFaces,
-    ...cold, ...await undo(), faces, framing, pixelsPerMm: scales[framing],
+    ...cold, ...await undo(), faces, framing, pixelsPerMm: scales[camera.framing],
+    detailPixelsPerMm: trace.detail ? scales.detail : null,
     projectionControl: projectionControl(points, camera, tool) };
 }

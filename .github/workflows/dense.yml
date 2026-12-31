@@ -103,3 +103,8 @@ jobs:
           for brush in draw grab inflate deflate smooth flatten; do
             bun run test:draw "$brush" whole mirror-x
           done
+      - name: Compare simultaneous whole and magnified views of subtle strokes
+        run: |
+          for brush in deflate smooth; do
+            bun run test:draw "$brush" paired
+          done
