@@ -48,9 +48,10 @@ measurement on a physical graphics device.
    check both digests. Return a scalar mask factor per vertex plus a
    [static vector](../browser/draw-basis.ts) only for modes requiring
    neighbourhood data. A vertex touching
-   any unselected face is fixed. Verify every weight, including one half
-   mask and one full mask, against the known selection. Terminate the
-   worker before drawing. Unknown or nonempty protection requirements
+   any unselected face is fixed. Create only the empty WebGL2 context
+   while the worker runs. Terminate the worker, check the gesture is
+   still current and verify every weight (including one half mask and
+   one full mask) before uploading or drawing. Unknown or nonempty protection requirements
    refuse the experiment; a mask cannot authorize a protected stroke.
 3. Draw two copies in one WebGL2 canvas using the same position, weight
    and index buffers. Only the left copy receives the temporary effect.
@@ -108,8 +109,28 @@ backlog. These are synthetic inputs, not OS pointer events.
 
 The test reads **colour pixels** after each draw. `changed` counts only
 distinct displaced silhouettes completed before the end of motion.
-`firstMs` starts at trace time zero, after `preparationMs` (worker,
-transfer, setup and baseline raster). `longestGapMs` includes silence at
+`firstFeedbackMs` measures from the start of gesture setup on a verified
+revision to readback of the first such silhouette. It includes
+`preparationMs` (through trace time zero) and `firstMs` (from trace time
+zero). Both first-change fields are null if nothing changed in time,
+which fails the trial. Before this measurement, a second baseline draw
+fell between the two timers, so old sums understate the full interval.
+
+Preparation breakdown, in milliseconds:
+
+- `basisMs`: worker creation through reply validation, termination and
+  the fixture's weight check. Includes `copyMs` for the two private byte
+  copies and `contextMs` for creating the empty context. `workerMs` is
+  measured inside the worker from message receipt through admission,
+  digest checks and coefficient calculation. It can overlap `contextMs`;
+  do not add these fields to `basisMs`.
+- `rendererMs`: shader setup, buffer uploads and draw configuration.
+- `baselineMs`: reference profile, first unmodified draw, synchronous
+  readback and contour comparison. Both occurrences must match. Reuse
+  that contour for the first change comparison; still check the other
+  occurrence on every frame and draw again to verify clearing.
+
+`longestGapMs` includes silence at
 both ends, `maxAgeMs` starts at the scheduled time of the displayed sample,
 and `finalMs` measures completion after the final input. The test reports
 `checkedMs`, plus the individual `preview` and `rebuild` timings. Inspect
