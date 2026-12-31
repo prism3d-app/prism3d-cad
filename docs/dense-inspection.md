@@ -69,8 +69,13 @@ Counts alone never guarantee completion.
 At most six digits per ID plus delimiters fit those reservations, including
 component brackets. The example transfers an encoded reply, checking the
 actual size before posting it. This is not a JavaScript heap-size estimate.
-The sweep sorts three projections with linear scratch and one extra
-stopping comparison per face at most. No candidate list is stored.
+The sweep sorts exact endpoints for up to three projections. For each
+input slot it records the start rank and the first rank strictly beyond
+the interval's end. Touching endpoints therefore overlap, including all
+ties. The inner scan compares ranks, never rounded coordinates. The ranks
+fit in 32 bits at the face ceiling, but the total projected pair count
+can exceed 32 bits and is charged in full before scanning. Scratch space
+is linear in faces; no candidate list is stored.
 Over-subscribed edges form stars; the total neighbour traversal across
 all vertex fans visits each face's neighbours three times, not once per
 pair of incident faces. At most one component membership per face is
