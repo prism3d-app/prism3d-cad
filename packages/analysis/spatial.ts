@@ -127,17 +127,25 @@ function crosses(node: Bounds, origin3: Vector, direction: Vector) {
   return true;
 }
 
-export function* lineTargets(tree: Tree, face: Triangle, charge: Charge) {
-  const origin3 = centroidSum(face);
+function* targets(tree: Tree, includes: (node: Bounds) => boolean, charge: Charge) {
   const pending = [tree];
   while (pending.length) {
     charge("nodes");
     const node = pending.pop()!;
-    if (!crosses(node, origin3, face.normal)) continue;
+    if (!includes(node)) continue;
     if ("children" in node) pending.push(...node.children);
     else for (const target of node.leaf) {
       charge("candidates");
       yield target;
     }
   }
+}
+
+export function lineTargets(tree: Tree, face: Triangle, charge: Charge) {
+  const origin3 = centroidSum(face);
+  return targets(tree, node => crosses(node, origin3, face.normal), charge);
+}
+
+export function boxTargets(tree: Tree, face: Triangle, charge: Charge) {
+  return targets(tree, node => boxDistanceSquared(face, node) === 0n, charge);
 }

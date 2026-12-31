@@ -6,6 +6,10 @@ import { displace } from "./displace.ts";
 import { checkedStroke, SculptError, type Stroke } from "./stroke.ts";
 
 export { SculptError, type Brush, type Stroke } from "./stroke.ts";
+export {
+  admitPackedSculpt, sculptLimits, type PackedSculptLimits, type SculptJob, type StrokeRequest,
+} from "./job.ts";
+export { sculptPackedMesh, type PackedSculptResult } from "./packed.ts";
 
 export interface SculptBudget {
   maxFaces: number;

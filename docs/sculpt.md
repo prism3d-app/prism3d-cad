@@ -3,6 +3,8 @@
 `@prism3d/cad/sculpt` takes a [polygon mesh and face region](polygon.md),
 vertex mask, stroke and limits. It returns a disposable candidate, not a
 document command. The caller owns source identity, masks, undo and adoption.
+For larger, closed surfaces use the separate [packed stroke job](packed-sculpt.md)
+with its own admission, mask format and cold verification.
 
 ```ts
 import { createPrimitive, selectRegion } from "@prism3d/cad/polygon";

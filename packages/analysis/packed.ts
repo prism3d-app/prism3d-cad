@@ -1,6 +1,6 @@
 import { readMesh } from "../qualification/mesh.ts";
 import { sha256 } from "../evaluation/protocol.ts";
-import { design, triangles, validSurfaceError } from "./geometry.ts";
+import { design, triangles, validSurfaceError, type Triangle } from "./geometry.ts";
 import { inspectFaces, type inspectMesh } from "./inspect.ts";
 
 const vertices = 60_000, faces = 100_000;
@@ -41,7 +41,7 @@ export function invalidBudget<K extends string>(limits: Record<K, number>, ceili
   return;
 }
 
-function fixedView(bytes: Uint8Array, length: number) {
+export function fixedView(bytes: Uint8Array, length: number) {
   return bytes instanceof Uint8Array && bytes.buffer instanceof ArrayBuffer
     && !bytes.buffer.resizable && bytes.byteLength >= 8
     && (bytes.byteLength === 8 || bytes.byteLength === length);
@@ -81,18 +81,19 @@ export class Exhausted<K extends string> {
   }
 }
 
-function inspect(bytes: Uint8Array, errorMm: number, limits: InspectionLimits, admitted: Admission): PackedInspection {
+export function inspectAdmitted(
+  records: Triangle[], errorMm: number, limits: InspectionLimits, admitted: Admission,
+): PackedInspection {
   const { vertices, faces, adjacency, reportBytes } = admitted;
   const work = {
-    bytes: bytes.byteLength, vertices, faces, adjacency, valence: 0, projectedPairs: 0,
+    bytes: admitted.bytes, vertices, faces, adjacency, valence: 0, projectedPairs: 0,
     candidatePairs: 0, diagnostics: 0, diagnosticIds: 0, reportBytes,
   };
   function charge(key: Resource, amount: number) {
     if (amount > limits[key]) throw new Exhausted(key);
     work[key] = amount;
   }
-  const mesh = { ...design, errorMm, ...readMesh(bytes, limits.bytes) };
-  const report = inspectFaces(triangles(mesh, limits.faces), errorMm, {
+  const report = inspectFaces(records, errorMm, {
     projected: count => charge("projectedPairs", count),
     candidate: () => charge("candidatePairs", work.candidatePairs + 1),
     valence: count => charge("valence", Math.max(work.valence, count)),
@@ -138,7 +139,8 @@ export async function inspectPackedMesh(
   const snapshot = await verifiedCopy(bytes, expectedSha256);
   if (!snapshot || !unchanged(bytes, snapshot)) return { ok: false, reason: "source-mismatch" };
   try {
-    return inspect(snapshot, errorMm, limits, admission);
+    const mesh = { ...design, errorMm, ...readMesh(snapshot, limits.bytes) };
+    return inspectAdmitted(triangles(mesh, limits.faces), errorMm, limits, admission);
   } catch (error) {
     if (error instanceof Exhausted) return over(error.limit);
     if (error instanceof RangeError) return { ok: false, reason: "invalid-mesh" };

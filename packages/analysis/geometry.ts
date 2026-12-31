@@ -49,8 +49,7 @@ function vertex(points: Vector[], index: number) {
   return points[index];
 }
 
-function triangle(points: Vector[], ids: number[], face: number) {
-  const corners = ids.map(i => vertex(points, i));
+export function triangle(corners: Vector[], ids: number[], face: number) {
   const a = corners[0]!, b = corners[1]!, c = corners[2]!;
   const normal = cross(sub(b, a), sub(c, a));
   if (!dot(normal, normal)) throw new RangeError(`Degenerate triangle ${face}`);
@@ -102,7 +101,8 @@ export function triangles(mesh: Mesh, faceLimit = maxFaces) {
   const vertices = Array.from(points, vector);
   const faces = Array.from({ length: indices.length / 3 }, (_, i) => {
     const j = 3 * i;
-    return triangle(vertices, [indices[j]!, indices[j + 1]!, indices[j + 2]!], i);
+    const ids = [indices[j]!, indices[j + 1]!, indices[j + 2]!];
+    return triangle(ids.map(id => vertex(vertices, id)), ids, i);
   });
   if (new Set(indices).size !== points.length) throw new RangeError("Unused vertex");
   return faces;
