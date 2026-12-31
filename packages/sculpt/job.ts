@@ -5,6 +5,7 @@ import {
 } from "../analysis/packed.ts";
 import type { PackedSurface } from "../analysis/query.ts";
 import { fields, identifier } from "../evaluation/protocol.ts";
+import { areaThreshold } from "../polygon/detail.ts";
 import { checkedStroke, SculptError, type Brush, type Stroke } from "./stroke.ts";
 
 export interface StrokeRequest {
@@ -12,6 +13,18 @@ export interface StrokeRequest {
   readonly faces: readonly number[];
   readonly stroke: Stroke;
 }
+
+export type FanEdit = { maxDeviationMm: number } & (
+  | { kind: "subdivide" }
+  | { kind: "adaptive"; splitAboveMm2: number }
+  | { kind: "simplify"; centres: readonly number[] }
+);
+
+export type PackedEdit = StrokeRequest | {
+  readonly ordinal: number;
+  readonly faces: readonly number[];
+  readonly detail: FanEdit;
+};
 
 export interface SculptJob {
   readonly version: "sculpt.v1";
@@ -28,7 +41,7 @@ export interface SculptJob {
     readonly bytes: Uint8Array;
   };
   readonly mode: "preview" | "rebuild";
-  readonly alternatives: readonly StrokeRequest[];
+  readonly alternatives: readonly PackedEdit[];
 }
 
 const countsCeiling = {
@@ -43,10 +56,13 @@ export type PackedSculptLimits = { readonly [K in keyof typeof sculptLimits]: nu
 type Resource = keyof PackedSculptLimits | keyof InspectionLimits;
 type Work = Record<keyof typeof countsCeiling, number>;
 export type SculptRefusal =
-  | { ok: false; reason: SculptError["code"] | "invalid-job" | "source-mismatch" }
+  | { ok: false; reason: SculptError["code"] | "invalid-job" | "source-mismatch" | "lineage" }
   | { ok: false; reason: "limit"; limit: Resource };
 
+export class LineageError extends Error {}
+
 export function refuse(error: unknown): SculptRefusal {
+  if (error instanceof LineageError) return { ok: false, reason: "lineage" };
   if (error instanceof Exhausted) return { ok: false, reason: "limit", limit: error.limit };
   if (error instanceof SculptError) return { ok: false, reason: error.code };
   if (error instanceof RangeError) return { ok: false, reason: "surface" };
@@ -107,11 +123,41 @@ function copyBrush(brush: Brush): Brush {
 // used by the evaluator. Copy only a bounded, validated wire shape.
 function snapshotStroke(stroke: Stroke) {
   const keys = ["centresMm", "radiusMm", "strength", "falloff", "symmetry", "detail", "brush"];
-  if (!fields(stroke, keys) || stroke.detail !== null) throw new SculptError("stroke");
+  if (!fields(stroke, keys)) throw new SculptError("stroke");
   checkedStroke(stroke);
   const brush = copyBrush(stroke.brush);
   if (!fields(stroke.brush, Object.keys(brush))) throw new SculptError("stroke");
-  return { ...stroke, brush, centresMm: stroke.centresMm.map(copyPoint) };
+  const detail = stroke.detail === null ? null : adaptive(stroke.detail, "stroke");
+  return { ...stroke, detail, brush, centresMm: stroke.centresMm.map(copyPoint) };
+}
+
+function adaptive(detail: NonNullable<Stroke["detail"]>, reason: "stroke" | "selection") {
+  if (!fields(detail, ["maxDeviationMm", "splitAboveMm2"])) throw new SculptError(reason);
+  try {
+    areaThreshold(detail.splitAboveMm2);
+  } catch (error) {
+    if (error instanceof RangeError) throw new SculptError(reason);
+    throw error;
+  }
+  return { maxDeviationMm: detail.maxDeviationMm, splitAboveMm2: detail.splitAboveMm2 };
+}
+
+function fanEdit(detail: FanEdit, count: number): FanEdit {
+  const { kind, maxDeviationMm } = detail;
+  if (kind === "subdivide" && fields(detail, ["kind", "maxDeviationMm"])) return { kind, maxDeviationMm };
+  if (kind === "adaptive") {
+    const { kind: _, ...options } = detail;
+    return { kind, ...adaptive(options, "selection") };
+  }
+  if (kind !== "simplify" || !fields(detail, ["kind", "maxDeviationMm", "centres"])) throw new TypeError();
+  return { kind, maxDeviationMm, centres: centreIds(detail.centres, count) };
+}
+
+function centreIds(ids: readonly number[], count: number) {
+  if (!Array.isArray(ids) || ids.length !== count) throw new LineageError();
+  const centres = [...ids];
+  if (!centres.every(Number.isSafeInteger)) throw new LineageError();
+  return centres;
 }
 
 function selection(faces: readonly number[], work: Work, charge: Charge) {
@@ -124,16 +170,42 @@ function selection(faces: readonly number[], work: Work, charge: Charge) {
   }
 }
 
-function prepareRequest(request: StrokeRequest, work: Work, charge: Charge, seen: Set<number>) {
-  if (!fields(request, ["ordinal", "faces", "stroke"])) throw new TypeError();
+function checkShape(request: PackedEdit) {
+  if (!fields(request, ["ordinal", "faces", "stroke" in request ? "stroke" : "detail"])) throw new TypeError();
+}
+
+function prepareRequest(request: PackedEdit, work: Work, charge: Charge, seen: Set<number>): PackedEdit {
+  checkShape(request);
   const { ordinal, faces } = request;
   if (!Number.isSafeInteger(ordinal) || ordinal < 0 || seen.has(ordinal)) throw new TypeError();
   seen.add(ordinal);
   selection(faces, work, charge);
-  const stroke = snapshotStroke(request.stroke);
   // Per selected face: its ID, one affected ID, and at most three XYZ edits.
-  charge("reportBytes", 1024 + 96 * stroke.centresMm.length + 400 * faces.length);
+  charge("reportBytes", 1024 + 400 * faces.length);
+  if ("detail" in request) return { ordinal, faces: [...faces], detail: fanEdit(request.detail, faces.length) };
+  const stroke = snapshotStroke(request.stroke);
+  charge("reportBytes", 96 * stroke.centresMm.length);
   return { ordinal, faces: [...faces], stroke };
+}
+
+export function requestedDetail(request: PackedEdit): FanEdit | null {
+  if ("detail" in request) return request.detail;
+  return request.stroke.detail && { kind: "adaptive", ...request.stroke.detail };
+}
+
+function reserveDetail(request: PackedEdit, work: Work, limits: PackedSculptLimits, charge: Charge, cold: boolean) {
+  const detail = requestedDetail(request);
+  if (!detail) return;
+  if (!Number.isFinite(detail.maxDeviationMm) || detail.maxDeviationMm < 0) throw new SculptError("budget");
+  const n = request.faces.length;
+  // Reserve for every selected face before decoding, even if the threshold
+  // will later exclude some. Alternatives share input, never growth.
+  const growth = detail.kind === "simplify" ? 0 : n;
+  if (work.faces + 2 * growth > limits.faces) throw new Exhausted("faces");
+  if (work.vertices + growth > limits.vertices) throw new Exhausted("vertices");
+  if (work.bytes + 40 * growth > limits.bytes) throw new Exhausted("bytes");
+  charge("reportBytes", 1024 + 512 * n);
+  if (cold) charge("reportBytes", 4 * work.vertices + 40 * growth);
 }
 
 export type Charge = (key: keyof Work, count?: number) => void;
@@ -174,6 +246,7 @@ export function prepareJob(job: SculptJob, requested: PackedSculptLimits) {
   charge("reportBytes", 1024 + (identity.mode === "rebuild" ? admission.bytes : 0));
   const seen = new Set<number>();
   const alternatives = Array.from(requests, item => prepareRequest(item, work, charge, seen));
+  for (const request of alternatives) reserveDetail(request, work, limits, charge, identity.mode === "rebuild");
   return { identity, admission, alternatives, charge, work, limits, maxMove: vector([limits.maxMoveMm, 0, 0])[0] };
 }
 

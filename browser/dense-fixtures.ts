@@ -6,9 +6,9 @@ function profile(t: number, organic: boolean) {
   return 1 + 8 * bump(0.29, 0.24) + 6 * bump(0.76, 0.16);
 }
 
-export function loft(organic: boolean, constantRadius?: number) {
+export function loft(organic: boolean, constantRadius?: number, organicRings = 500) {
   const { sides, rings, height } = organic
-    ? { sides: 100, rings: 500, height: 36 }
+    ? { sides: 100, rings: organicRings, height: 36 }
     : { sides: 50, rings: 100, height: 24 };
   const vertices = sides * rings + 2, faces = sides * rings * 2;
   const step = height / (rings - 1);

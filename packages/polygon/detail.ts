@@ -33,7 +33,7 @@ export interface DetailResult extends EditResult {
 // centre strictly inside partitions the base into three triangles. Pair
 // those with the fan by barycentric coordinates: only the centre moves,
 // so its distance bounds every point in BOTH directions, even at a crease.
-function fanDeviation(mesh: Mesh, ids: number[], centre: Point) {
+export function fanDeviation(mesh: Mesh, ids: number[], centre: Point) {
   const base: Mesh = {
     ...design, errorMm: 0, points: ids.map(i => mesh.points[i]!), indices: [0, 1, 2],
   };
@@ -47,19 +47,31 @@ function fanDeviation(mesh: Mesh, ids: number[], centre: Point) {
   return gap.distanceMm + gap.errorMm;
 }
 
-function splitFaces(mesh: Mesh, region: Region, edit: Exclude<DetailEdit, { kind: "simplify" }>) {
-  if (!region.faces.length) throw new RangeError("Select faces to refine");
-  if (edit.kind === "subdivide") return region.faces;
-  const area = edit.splitAboveMm2;
+export function areaThreshold(area: number) {
   if (!Number.isFinite(area) || area <= 0 || area > 1e13 || !Number.isInteger(area * scale ** 2)) {
     throw new RangeError("Invalid area threshold");
   }
   const twice = BigInt(area * scale ** 2) * 2n;
+  return twice * twice;
+}
+
+function splitFaces(mesh: Mesh, region: Region, edit: Exclude<DetailEdit, { kind: "simplify" }>) {
+  if (!region.faces.length) throw new RangeError("Select faces to refine");
+  if (edit.kind === "subdivide") return region.faces;
+  const threshold = areaThreshold(edit.splitAboveMm2);
   const faces = triangles(mesh);
   return region.faces.filter(id => {
     const { normal } = faces[id]!;
-    return dot(normal, normal) > twice * twice;
+    return dot(normal, normal) > threshold;
   });
+}
+
+export function centroid(points: readonly Point[], a: number, b: number, c: number): Point {
+  const mean = (i: number) => {
+    const x = points[a]![i]!, y = points[b]![i]!, z = points[c]![i]!;
+    return x === y && y === z ? x : (x + y + z) / 3;
+  };
+  return [mean(0), mean(1), mean(2)];
 }
 
 function subdivide(mesh: Mesh, ids: readonly number[], limit: number) {
@@ -69,11 +81,7 @@ function subdivide(mesh: Mesh, ids: readonly number[], limit: number) {
   let deviation = 0;
   for (const face of ids) {
     const [a, b, c] = corners(mesh, face) as [number, number, number];
-    const mean = (i: number) => {
-      const x = points[a]![i]!, y = points[b]![i]!, z = points[c]![i]!;
-      return x === y && y === z ? x : (x + y + z) / 3;
-    };
-    const centre: Point = [mean(0), mean(1), mean(2)];
+    const centre = centroid(points, a, b, c);
     deviation = Math.max(deviation, fanDeviation(mesh, [a, b, c], centre));
     const id = points.push(centre) - 1;
     faces[face] = null;

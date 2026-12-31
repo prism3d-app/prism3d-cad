@@ -151,8 +151,30 @@ async function brushes(page) {
   return report;
 }
 
+async function detail(page) {
+  const report = await page.evaluate(async () => (await import("/dense-detail.js")).detail());
+  assert.deepEqual(report.refused, { ok: false, reason: "limit", limit: "faces" });
+  const { split, adaptive, restored } = report;
+  const slots = Array.from({ length: 100 }, (_, i) => 290 + i * 998);
+  assert.deepEqual(adaptive.affectedAfter, [...slots, ...Array.from({ length: 200 }, (_, i) => 99_800 + i)]);
+  assert.deepEqual(restored.affectedFaces, adaptive.affectedAfter);
+  assert.deepEqual(restored.affectedAfter, slots);
+  assert.deepEqual(restored.after, { vertices: 49_902, faces: 99_800 });
+  assert.deepEqual(adaptive.after, { vertices: 50_002, faces: 100_000 });
+  assert.equal(adaptive.fans[0].weight, split.fans[0].weight);
+  assert.equal(split.fans[0].weight, Math.fround(1 / 6));
+  assert.ok(Math.abs(adaptive.fans[0].point[0] - split.fans[0].point[0] - 0.001 * 5 / 6) < 1e-6);
+  assert.ok(adaptive.deviationUpperMm <= 0.002 && restored.deviationUpperMm <= 0.002);
+  assert.notEqual(report.source, report.refined);
+  return {
+    source: report.source, refined: report.refined, runs: report.runs, refused: report.refused,
+    splitUpperMm: split.deviationUpperMm, adaptiveUpperMm: adaptive.deviationUpperMm, inverseUpperMm: restored.deviationUpperMm,
+  };
+}
+
 function runFixture(page) {
   switch (fixture) {
+    case "detail": return detail(page);
     case "brushes": return brushes(page);
     case "cold-1":
     case "cold-2":
@@ -173,7 +195,7 @@ try {
   const page = await browser.newPage({ offline: true });
   const origin = "https://inspect.invalid";
   await page.route(`${origin}/`, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
-  for (const name of ["dense.js", "dense-worker.js", "dense-brush.js"]) {
+  for (const name of ["dense.js", "dense-worker.js", "dense-brush.js", "dense-detail.js"]) {
     await page.route(`${origin}/${name}`, route => route.fulfill({ path: `target/dense/${name}` }));
   }
   await page.goto(`${origin}/`);
