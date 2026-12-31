@@ -1,5 +1,5 @@
 import { inspectMesh, type Point } from "../analysis/index.ts";
-import { design, maxFaces, maxMeshBytes } from "../analysis/geometry.ts";
+import { design, encodeMesh, maxFaces, maxMeshBytes } from "../analysis/geometry.ts";
 import { Evaluator, type Pins, type Recipe, type Result, type Source } from "../evaluation/index.ts";
 import { meshFormat } from "../evaluation/manifold.ts";
 import { brepFormat } from "../evaluation/occt.ts";
@@ -79,15 +79,6 @@ function place(source: Source, corners: Point[]) {
   return { points, indices, placementMm };
 }
 
-function encode(points: Point[], indices: number[]) {
-  const view = new DataView(new ArrayBuffer(8 + 12 * points.length + 4 * indices.length));
-  view.setUint32(0, points.length, true);
-  view.setUint32(4, indices.length / 3, true);
-  points.flat().forEach((v, i) => view.setFloat32(8 + 4 * i, v, true));
-  indices.forEach((v, i) => view.setUint32(8 + 12 * points.length + 4 * i, v, true));
-  return new Blob([view.buffer]);
-}
-
 function measure(raw: Raw, patches: Patch[], recipe: Recipe) {
   if (raw.indices.length > maxFaces * 3 || raw.positions.length > maxFaces * 9) return "limit";
   const vertices = corners(raw);
@@ -106,7 +97,7 @@ function measure(raw: Raw, patches: Patch[], recipe: Recipe) {
     deflectionMm: recipe.parameters["deflectionMm"]!, angularDeflection,
     spans: faces.map(f => f.span), volumeMm3: inspection.volumeMm3,
   };
-  return { evidence, data: encode(points, indices) };
+  return { evidence, data: new Blob([encodeMesh(points, indices)]) };
 }
 
 function convert(k: TessellationKernel, recipe: Recipe, source: Uint8Array) {
