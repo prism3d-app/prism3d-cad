@@ -33,9 +33,8 @@ export function sectionsAdmission({ inputs, operation, parameters }: Recipe) {
   if (inputs.length !== 6 || Object.keys(parameters).length) return "unsupported";
   if (inputs.some((s, i) => s.bytes > profileLimits[i % 3]!)) return "limit";
   if (!inputs.every(s => s.units === "mm")) return "unsupported";
-  const sweep = operation === "solid.sweep-profile";
-  if (!role(inputs.slice(0, 3), sweep ? "section" : "start")) return "unsupported";
-  if (!role(inputs.slice(3), sweep ? "path" : "end")) return "unsupported";
+  const roles = operation === "solid.sweep-profile" ? ["section", "path"] : ["start", "end"];
+  if (!roles.every((name, i) => role(inputs.slice(i * 3, i * 3 + 3), name))) return "unsupported";
   return undefined;
 }
 
