@@ -292,13 +292,11 @@ function blank() {
   const { getBoundingBox, getSubShapes, getVolume } = k;
   k.fromBREPBinary = () => 20;
   k.cut = stock => stock === 20 ? 30 : 7;
+  const planes = [{}, { xmax: 0 }, { xmin: 16 }, { ymax: 0 }, { ymin: 16 }, { zmax: 0 }, { zmin: 8 }];
   k.getBoundingBox = id => {
-    if (id < 20) {
-      const b = getBoundingBox(id);
-      return id < 10 ? b : { ...b, xmin: b.xmin + 1, xmax: b.xmax + 1, ymin: b.ymin + 1, ymax: b.ymax + 1 };
-    }
-    return { xmin: id === 22 ? 16 : 0, xmax: id === 21 ? 0 : 16, ymin: id === 24 ? 16 : 0,
-      ymax: id === 23 ? 0 : 16, zmin: id === 26 ? 8 : 0, zmax: id === 25 ? 0 : 8 };
+    if (id >= 20) return { xmin: 0, xmax: 16, ymin: 0, ymax: 16, zmin: 0, zmax: 8, ...planes[id - 20] };
+    const b = getBoundingBox(id);
+    return id < 10 ? b : { ...b, xmin: b.xmin + 1, xmax: b.xmax + 1, ymin: b.ymin + 1, ymax: b.ymax + 1 };
   };
   k.getSubShapes = (id, type) => {
     if (id === 20) return [21, 22, 23, 24, 25, 26];

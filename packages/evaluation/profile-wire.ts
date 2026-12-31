@@ -93,12 +93,13 @@ function section(source: Source, problem: Problem, xy: Float64Array, circle: str
 export function wire(source: Source, problem: Problem, xy: Float64Array, circle: string | null, binding: Source) {
   const points = new Map<number, Point>();
   for (const i of problem.slots.values()) points.set(i, { x: xy[i]!, y: xy[i + 1]!, z: 0 });
+  if (!binding.references.length) return section(source, problem, xy, circle, points, problem.lines);
+  const axis = selectedAxis(binding, problem, points);
+  if ("reason" in axis) return axis;
   const lines = new Map(problem.lines);
-  const axis = binding.references.length ? selectedAxis(binding, problem, points) : undefined;
-  if (axis && "reason" in axis) return axis;
-  if (axis) lines.delete(axis.id);
+  lines.delete(axis.id);
   const profile = section(source, problem, xy, circle, points, lines);
-  return axis && typeof profile !== "string" && "edges" in profile ? turn(profile, axis, binding) : profile;
+  return typeof profile === "string" || "reason" in profile ? profile : turn(profile, axis, binding);
 }
 
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6;

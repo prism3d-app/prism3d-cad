@@ -99,6 +99,7 @@ function checkEdit(first, edit, id) {
   assert.deepEqual(refs(first), refs(edit));
   const before = first.inputs.slice(-3), after = edit.inputs.slice(-3);
   assert.deepEqual(before.map(s => s.id), ["profile/source", "profile/solution", "profile/binding"]);
+  assert.deepEqual(before[0].references, ["front", "right", "back", "left", "hole"]);
   assert.deepEqual(before[0], after[0]);
   assert.notEqual(before[1].sha256, after[1].sha256);
   assert.notEqual(before[2].sha256, after[2].sha256);
@@ -107,10 +108,13 @@ function checkEdit(first, edit, id) {
 function checkCuts(cuts) {
   const { island, wider, window, deeper } = cuts;
   checkEdit(island, wider, "blank");
+  assert.deepEqual(island.inputs[0], wider.inputs[0]);
+  assert.deepEqual(island.inputs[0].references, ["stock/bottom"]);
   assert.deepEqual(island.section, ["out", "in", "in", "in"]);
   assert.deepEqual(wider.section, ["out", "in", "in", "out"]);
   assert.deepEqual(window.section, ["out", "in"]);
   assert.deepEqual(deeper.section, window.section);
+  assert.deepEqual([window.id, deeper.id], ["blank", "blank"]);
   assert.deepEqual(window.inputs.slice(1), deeper.inputs.slice(1));
   assert.notEqual(window.inputs[0].sha256, deeper.inputs[0].sha256);
   const datum = { ok: false, inputId: "blank", reference: "stock/bottom" };
@@ -132,6 +136,7 @@ function checkTurns(turns) {
   assert.deepEqual(near.section, ["out"]);
   assert.deepEqual(full.section, ["in"]);
   assert.deepEqual(replay.section, ["in", "in", "out", "in"]);
+  for (const row of [near, full, replay]) assert.deepEqual(row.inputs, wider.inputs);
   assert.notEqual(replay.invocation, full.invocation);
   assert.equal(replay.digest, full.digest);
   const badAxis = { ok: false, reason: "invalid-feature", inputId: "profile/binding", reference: "spindle" };
