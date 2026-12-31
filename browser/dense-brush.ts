@@ -69,26 +69,34 @@ async function invoke(job: SculptJob, interrupt = false) {
   return { response, copyMs, elapsedMs };
 }
 
+// JSON member order is not part of the SDK contract. Arrays (including
+// dab order, face IDs and ordinal order) must match exactly.
+function canonical(value: unknown) {
+  return JSON.stringify(value, (_, item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+    return Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]]));
+  });
+}
+
 async function checked(job: SculptJob) {
   const { response, elapsedMs, copyMs } = await invoke(job);
   if (response === "cancelled" || !response.result.ok) throw new Error(JSON.stringify(response));
   const { result, inspectionMs, replyBytes } = response;
   const { binding, patches, work } = result;
-  if (binding.invocation !== job.invocation || binding.body !== job.body || binding.generation !== job.generation ||
-    binding.sourceSha256 !== job.source.sha256 || binding.maskSha256 !== job.mask.sha256) throw new Error("Stale reply");
-  if (JSON.stringify(patches.map(p => p.request)) !== JSON.stringify(job.alternatives)) throw new Error("Wrong operation");
+  const { source, mask, alternatives, ...identity } = job;
+  const expected = {
+    ...identity, sourceSha256: source.sha256, maskSha256: mask.sha256, maskFormat: mask.format, maxMoveMm: limits.maxMoveMm,
+  };
+  if (canonical(binding) !== canonical(expected)) throw new Error("Stale reply");
+  if (canonical(patches.map(p => p.request)) !== canonical(alternatives)) throw new Error("Wrong operation");
   return { patches, candidate: result.candidate, evidence: { elapsedMs, copyMs, inspectionMs, replyBytes, work } };
 }
 
-export async function brushes() {
-  const job = await input();
-  const cancelled = await invoke({ ...job, invocation: "cancel" }, true);
-  if (cancelled.response !== "cancelled") throw new Error("Did not stop worker");
-  const refusal = admitPackedSculpt(job, { ...limits, alternatives: 7 });
-  const { patches, evidence } = await checked(job);
-  const cold = await checked({ ...job, invocation: "cold", mode: "rebuild", alternatives: [job.alternatives[0]!] });
+type Checked = Awaited<ReturnType<typeof checked>>;
+
+async function compare(job: SculptJob, patches: Checked["patches"], cold: Checked) {
   const candidate = cold.candidate;
-  if (!candidate || JSON.stringify(patches[0]) !== JSON.stringify(cold.patches[0])) throw new Error("Cold disagreement");
+  if (!candidate || canonical(patches[0]) !== canonical(cold.patches[0])) throw new Error("Cold disagreement");
   const expected = job.source.bytes.slice();
   const view = new DataView(expected.buffer);
   for (const { point, vertex } of patches[0]!.positions) {
@@ -99,6 +107,17 @@ export async function brushes() {
   }
   if (!expected.every((x, i) => candidate.bytes[i] === x) || candidate.bytes.length !== expected.length ||
     await digest(expected) !== candidate.sha256) throw new Error("Unexplained exterior change");
+  return candidate.sha256;
+}
+
+export async function brushes() {
+  const job = await input();
+  const cancelled = await invoke({ ...job, invocation: "cancel" }, true);
+  if (cancelled.response !== "cancelled") throw new Error("Did not stop worker");
+  const refusal = admitPackedSculpt(job, { ...limits, alternatives: 7 });
+  const { patches, evidence } = await checked(job);
+  const cold = await checked({ ...job, invocation: "cold", mode: "rebuild", alternatives: [job.alternatives[0]!] });
+  const sha256 = await compare(job, patches, cold);
   const points = new Float32Array(job.source.bytes.buffer, 8, 3 * 50_002);
   const changes = patches.map(patch => {
     if (patch.positions.some(p => p.vertex === fixed)) throw new Error("Moved masked vertex");
@@ -108,6 +127,6 @@ export async function brushes() {
   const mirrored = patches[0]!.positions.find(p => p.vertex === opposite)!;
   return {
     cancelMs: cancelled.elapsedMs, refusal, evidence, cold: cold.evidence, changes,
-    mirroredZ: mirrored.point[2] - points[3 * opposite + 2]!, sha256: candidate.sha256,
+    mirroredZ: mirrored.point[2] - points[3 * opposite + 2]!, sha256,
   };
 }

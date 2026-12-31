@@ -1,6 +1,7 @@
 import { design, vector, type Point } from "../analysis/geometry.ts";
 import {
   admitInspection, Exhausted, fixedView, inspectionLimits, invalidBudget, snapshotLimits, validDigest,
+  type InspectionLimits,
 } from "../analysis/packed.ts";
 import type { PackedSurface } from "../analysis/query.ts";
 import { fields, identifier } from "../evaluation/protocol.ts";
@@ -38,8 +39,8 @@ const countsCeiling = {
 };
 export const sculptLimits = Object.freeze({ ...countsCeiling, maxMoveMm: 1_000_000 });
 export type PackedSculptLimits = { readonly [K in keyof typeof sculptLimits]: number };
-type Resource = keyof PackedSculptLimits;
-type Work = Record<Exclude<Resource, "maxMoveMm">, number>;
+type Resource = keyof PackedSculptLimits | keyof InspectionLimits;
+type Work = Record<keyof typeof countsCeiling, number>;
 type Reason = SculptError["code"] | "invalid-job" | "source-mismatch" | "limit";
 export type SculptRefusal = { ok: false; reason: Reason; limit?: Resource };
 
@@ -53,21 +54,24 @@ export function refuse(error: unknown): SculptRefusal {
 
 function binding(job: SculptJob, maxMoveMm: number) {
   const { version, space, units, invocation, body, generation, mode } = job;
-  if (version !== "sculpt.v1" || space !== design.space || units !== design.units ||
-    !identifier(invocation) || !identifier(body) || !Number.isSafeInteger(generation) || generation < 0 ||
+  if (version !== "sculpt.v1" || space !== design.space || units !== design.units) throw new TypeError();
+  if (![invocation, body].every(identifier) || !Number.isSafeInteger(generation) || generation < 0 ||
     (mode !== "preview" && mode !== "rebuild")) throw new TypeError();
   return { version, space, units, invocation, body, generation, mode, maxMoveMm, maskFormat: job.mask.format,
     sourceSha256: job.source.sha256, maskSha256: job.mask.sha256 };
+}
+
+function checkMask(mask: SculptJob["mask"], size: number) {
+  if (mask?.format !== "mask.f32le.v1" || mask.bytes?.byteLength !== size || !fixedView(mask.bytes, size)) {
+    throw new SculptError("mask");
+  }
 }
 
 function inputs(job: SculptJob) {
   const { source, mask } = job;
   const admission = admitInspection(source.bytes, source.bytes.byteLength, inspectionLimits);
   if (!admission.ok || source.errorMm !== 0) throw new SculptError("surface");
-  const size = 4 * admission.vertices;
-  if (mask?.format !== "mask.f32le.v1" || mask.bytes?.byteLength !== size || !fixedView(mask.bytes, size)) {
-    throw new SculptError("mask");
-  }
+  checkMask(mask, 4 * admission.vertices);
   if (mask.sourceSha256 !== source.sha256 || !validDigest(source.sha256) || !validDigest(mask.sha256)) {
     throw new TypeError();
   }
@@ -103,10 +107,7 @@ function snapshotStroke(stroke: Stroke) {
   return { ...stroke, brush, centresMm: stroke.centresMm.map(copyPoint) };
 }
 
-function prepareRequest(request: StrokeRequest, work: Work, charge: Charge, seen: Set<number>) {
-  const { ordinal, faces } = request;
-  if (!Number.isSafeInteger(ordinal) || ordinal < 0 || seen.has(ordinal)) throw new TypeError();
-  seen.add(ordinal);
+function selection(faces: readonly number[], work: Work, charge: Charge) {
   if (!Array.isArray(faces) || !faces.length) throw new SculptError("selection");
   charge("selectedFaces", faces.length);
   let previous = -1;
@@ -114,6 +115,13 @@ function prepareRequest(request: StrokeRequest, work: Work, charge: Charge, seen
     if (!Number.isInteger(face) || face <= previous || face >= work.faces) throw new SculptError("selection");
     previous = face;
   }
+}
+
+function prepareRequest(request: StrokeRequest, work: Work, charge: Charge, seen: Set<number>) {
+  const { ordinal, faces } = request;
+  if (!Number.isSafeInteger(ordinal) || ordinal < 0 || seen.has(ordinal)) throw new TypeError();
+  seen.add(ordinal);
+  selection(faces, work, charge);
   const stroke = snapshotStroke(request.stroke);
   // Per selected face: its ID, one affected ID, and at most three XYZ edits.
   charge("reportBytes", 1024 + 96 * stroke.centresMm.length + 400 * faces.length);
