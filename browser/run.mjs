@@ -1,3 +1,4 @@
+import { exerciseMiniature } from "./miniature.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,6 +21,7 @@ try {
     await page.route(`${origin}/comparison.js`, route => route.fulfill({ path: join(directory, "comparison.js") }));
     await page.route(`${origin}/organizer.js`, route => route.fulfill({ path: join(directory, "organizer.js") }));
     await page.goto(`${origin}/`);
+    await exerciseMiniature(page, origin, directory);
     const replies = await page.evaluate(async () => {
       const worker = new Worker("/worker.js", { type: "module" });
       const analysis = new Worker("/analysis.js", { type: "module" });
