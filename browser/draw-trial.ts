@@ -592,6 +592,12 @@ async function cancelStartup(job: SculptJob, trace: Trace, path: Float32Array) {
   });
 }
 
+function startupPair(pair: number) {
+  const temperatures = pair % 2 ? [true, false] : [false, true];
+  const order: BaselinePolicy[] = pair % 2 ? ["preview-first", "blocking"] : ["blocking", "preview-first"];
+  return temperatures.flatMap(warm => order.map(policy => ({ pair, warm, policy })));
+}
+
 export async function startup() {
   // Use one fixed early descriptor (16 ms into the original trace) as a
   // discrete input. No later sample can hide a failure of the first one.
@@ -599,14 +605,9 @@ export async function startup() {
   const { job, trace, inspectionMs, undo } = await scenario("deflate", "paired", "none", progress);
   const path = new Float32Array(trace.path(progress).flat());
   const probes = [];
-  for (let pair = 0; pair < 3; pair++) {
-    for (const warm of pair % 2 ? [true, false] : [false, true]) {
-      const order: BaselinePolicy[] = pair % 2 ? ["preview-first", "blocking"] : ["blocking", "preview-first"];
-      for (const policy of order) {
-        const invocation = `startup/${pair}/${warm ? "warm" : "cold"}/${policy}`;
-        probes.push({ pair, ...await startupRun({ ...job, invocation }, trace, path, policy, warm) });
-      }
-    }
+  for (const { pair, warm, policy } of [0, 1, 2].flatMap(startupPair)) {
+    const invocation = `startup/${pair}/${warm ? "warm" : "cold"}/${policy}`;
+    probes.push({ pair, ...await startupRun({ ...job, invocation }, trace, path, policy, warm) });
   }
   // Keep refusal out of the timing sequence, then prove a fresh retry.
   await cancelStartup({ ...job, invocation: "startup/cancel" }, trace, path);

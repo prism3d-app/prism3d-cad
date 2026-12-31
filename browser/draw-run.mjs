@@ -121,7 +121,7 @@ function checkStartup(result) {
   assert.equal(result.trials.length, 12);
   assert.equal(result.retry.policy, "preview-first");
   assert.equal(result.retry.warm, false);
-  const { detailDisplacementPx, detailLitPixels, detailFaces, uploadBytes, device } = result.retry;
+  const { detailDisplacementPx, detailLitPixels, detailFaces, device } = result.retry;
   assert.ok(detailDisplacementPx > 0 || detailLitPixels > 0);
   assert.ok(detailFaces > 0 && detailFaces < 100_000);
   if (hardware) assert.doesNotMatch(device, /unknown|swiftshader|software|llvmpipe|softpipe|basic render/i);
@@ -132,28 +132,34 @@ function checkStartup(result) {
   }
   assert.equal(keys.size, 12);
   for (const run of [...result.trials, result.retry]) {
-    assert.ok(run.policy === "blocking" || run.policy === "preview-first");
-    assert.equal(typeof run.warm, "boolean");
-    assert.equal(run.device, device);
-    assert.equal(run.drawnFaces, 100_000);
-    assert.equal(run.detailFaces, detailFaces);
-    assert.equal(run.uploadBytes, uploadBytes);
-    assert.equal(run.detailDisplacementPx, detailDisplacementPx);
-    assert.equal(run.detailLitPixels, detailLitPixels);
-    assert.equal(run.packBytes, 983_040);
-    for (const raster of [run.baseline, run.edit]) {
-      assert.equal(raster.wholeContourError, 0);
-      assert.ok(raster.detailContourError <= 1);
-      assert.ok(raster.maxLightError <= 1);
-    }
-    for (const ms of [run.preflightMs, run.baselineCallMs, run.submitMs, run.rasterMs, run.downloadMs]) {
-      assert.ok(Number.isFinite(ms) && ms >= 0);
-    }
-    assert.ok(run.warm ? run.preflightMs > 0 : run.preflightMs === 0);
-    if (run.policy === "preview-first") assert.equal(run.baselineCallMs, 0);
-    else assert.ok(run.baselineCallMs <= run.submitMs);
-    assert.ok(run.submitMs <= run.rasterMs && run.rasterMs <= run.downloadMs);
+    checkStartupRaster(run, result.retry);
+    checkStartupTiming(run);
   }
+}
+
+function checkStartupRaster(run, retry) {
+  assert.equal(run.drawnFaces, 100_000);
+  assert.equal(run.packBytes, 983_040);
+  for (const key of ["device", "detailFaces", "uploadBytes", "detailDisplacementPx", "detailLitPixels"]) {
+    assert.equal(run[key], retry[key]);
+  }
+  for (const raster of [run.baseline, run.edit]) {
+    assert.equal(raster.wholeContourError, 0);
+    assert.ok(raster.detailContourError <= 1);
+    assert.ok(raster.maxLightError <= 1);
+  }
+}
+
+function checkStartupTiming(run) {
+  assert.ok(run.policy === "blocking" || run.policy === "preview-first");
+  assert.equal(typeof run.warm, "boolean");
+  for (const ms of [run.preflightMs, run.baselineCallMs, run.submitMs, run.rasterMs, run.downloadMs]) {
+    assert.ok(Number.isFinite(ms) && ms >= 0);
+  }
+  assert.equal(run.preflightMs > 0, run.warm);
+  if (run.policy === "preview-first") assert.equal(run.baselineCallMs, 0);
+  else assert.ok(run.baselineCallMs <= run.submitMs);
+  assert.ok(run.submitMs <= run.rasterMs && run.rasterMs <= run.downloadMs);
 }
 
 function checkBrush(result) {
