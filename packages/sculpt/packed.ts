@@ -28,8 +28,14 @@ function weights(bytes: Uint8Array) {
 function surface(bytes: Uint8Array, job: Prepared) {
   const mesh: Mesh = { ...design, errorMm: 0, ...readMesh(bytes, job.admission.bytes) };
   const faces = triangles(mesh, job.admission.faces);
-  const result = inspectAdmitted(faces, 0, inspectionLimits, job.admission);
+  const remaining = (key: "projectedPairs" | "candidatePairs") =>
+    Math.min(inspectionLimits[key], job.limits[key] - job.work[key]);
+  const result = inspectAdmitted(faces, 0, {
+    ...inspectionLimits, projectedPairs: remaining("projectedPairs"), candidatePairs: remaining("candidatePairs"),
+  }, job.admission);
   if (!result.ok || result.report.volumeMm3 === null) throw new SculptError("surface");
+  job.charge("projectedPairs", result.work.projectedPairs);
+  job.charge("candidatePairs", result.work.candidatePairs);
   return { mesh, faces };
 }
 
@@ -71,11 +77,9 @@ export async function sculptPackedMesh(job: SculptJob, limits: PackedSculptLimit
       verifiedCopy(original, binding.sourceSha256), verifiedCopy(originalMask, binding.maskSha256),
     ]);
     if (!bytes || !mask) return { ok: false, reason: "source-mismatch" };
-    function current() {
-      return job.source.bytes === original && job.mask.bytes === originalMask &&
-        job.source.sha256 === binding.sourceSha256 && job.mask.sha256 === binding.maskSha256 &&
-        unchanged(original, bytes!) && unchanged(originalMask, mask!);
-    }
+    const current = () => job.source.bytes === original && job.mask.bytes === originalMask &&
+      job.source.sha256 === binding.sourceSha256 && job.mask.sha256 === binding.maskSha256 &&
+      job.mask.sourceSha256 === binding.sourceSha256 && unchanged(original, bytes) && unchanged(originalMask, mask);
     if (!current()) return { ok: false, reason: "source-mismatch" };
     const { patches, candidate } = verify(bytes, mask, prepared);
     const output = candidate && { bytes: candidate, sha256: await sha256(candidate) };

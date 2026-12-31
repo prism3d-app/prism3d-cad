@@ -34,6 +34,7 @@ export interface SculptJob {
 const countsCeiling = {
   bytes: inspectionLimits.bytes + 4 * inspectionLimits.vertices,
   faces: inspectionLimits.faces, vertices: inspectionLimits.vertices,
+  projectedPairs: 2 * inspectionLimits.projectedPairs, candidatePairs: 2 * inspectionLimits.candidatePairs,
   alternatives: 8, selectedFaces: 4096, nodes: 2_000_000, candidates: 1_000_000,
   reportBytes: inspectionLimits.reportBytes,
 };
@@ -41,8 +42,9 @@ export const sculptLimits = Object.freeze({ ...countsCeiling, maxMoveMm: 1_000_0
 export type PackedSculptLimits = { readonly [K in keyof typeof sculptLimits]: number };
 type Resource = keyof PackedSculptLimits | keyof InspectionLimits;
 type Work = Record<keyof typeof countsCeiling, number>;
-type Reason = SculptError["code"] | "invalid-job" | "source-mismatch" | "limit";
-export type SculptRefusal = { ok: false; reason: Reason; limit?: Resource };
+export type SculptRefusal =
+  | { ok: false; reason: SculptError["code"] | "invalid-job" | "source-mismatch" }
+  | { ok: false; reason: "limit"; limit: Resource };
 
 export function refuse(error: unknown): SculptRefusal {
   if (error instanceof Exhausted) return { ok: false, reason: "limit", limit: error.limit };
@@ -62,6 +64,7 @@ function binding(job: SculptJob, maxMoveMm: number) {
 }
 
 function checkMask(mask: SculptJob["mask"], size: number) {
+  if (!fields(mask, ["bytes", "format", "sha256", "sourceSha256"])) throw new SculptError("mask");
   if (mask?.format !== "mask.f32le.v1" || mask.bytes?.byteLength !== size || !fixedView(mask.bytes, size)) {
     throw new SculptError("mask");
   }
@@ -73,11 +76,10 @@ function inputs(job: SculptJob) {
   }
   const { source, mask } = job;
   if (!fields(source, ["bytes", "errorMm", "sha256"])) throw new TypeError();
-  if (!fields(mask, ["bytes", "format", "sha256", "sourceSha256"])) throw new SculptError("mask");
   const admission = admitInspection(source.bytes, source.bytes.byteLength, inspectionLimits);
   if (!admission.ok || source.errorMm !== 0) throw new SculptError("surface");
   checkMask(mask, 4 * admission.vertices);
-  if (mask.sourceSha256 !== source.sha256 || !validDigest(source.sha256) || !validDigest(mask.sha256)) {
+  if (mask.sourceSha256 !== source.sha256 || ![source.sha256, mask.sha256].every(validDigest)) {
     throw new TypeError();
   }
   return admission;
@@ -158,6 +160,7 @@ export function prepareJob(job: SculptJob, requested: PackedSculptLimits) {
   const identity = binding(job, limits.maxMoveMm);
   const work: Work = {
     bytes: 0, faces: 0, vertices: 0, alternatives: 0, selectedFaces: 0, nodes: 0, candidates: 0, reportBytes: 0,
+    projectedPairs: 0, candidatePairs: 0,
   };
   const charge = meter(limits, work);
   charge("bytes", admission.bytes + job.mask.bytes.length);
@@ -171,7 +174,7 @@ export function prepareJob(job: SculptJob, requested: PackedSculptLimits) {
   charge("reportBytes", 1024 + (identity.mode === "rebuild" ? admission.bytes : 0));
   const seen = new Set<number>();
   const alternatives = Array.from(requests, item => prepareRequest(item, work, charge, seen));
-  return { identity, admission, alternatives, charge, work, maxMove: vector([limits.maxMoveMm, 0, 0])[0] };
+  return { identity, admission, alternatives, charge, work, limits, maxMove: vector([limits.maxMoveMm, 0, 0])[0] };
 }
 
 export type Prepared = ReturnType<typeof prepareJob>;

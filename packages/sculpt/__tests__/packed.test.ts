@@ -136,6 +136,16 @@ test("atomic aggregate refusal, including reply bytes and collision work, admits
   expect(await sculptPackedMesh(input, limits)).toEqual({ ok: false, reason: "invalid-job" });
 });
 
+test("cold validation shares a single inspection budget across source and result", async () => {
+  const input = { ...job(), mode: "rebuild" as const };
+  const cold = await accepted(input);
+  for (const key of ["projectedPairs", "candidatePairs"] as const) {
+    const restricted = { ...limits, [key]: cold.work[key] - 1 };
+    expect(await sculptPackedMesh(input, restricted)).toEqual({ ok: false, reason: "limit", limit: key });
+  }
+  expect(await sculptPackedMesh(input, { ...limits, ...cold.work })).toEqual(cold);
+});
+
 test("reject mismatched masks, stale views, malformed input and ambiguous source IDs", async () => {
   const input = job();
   for (const x of [-1, Infinity, NaN, 1.01]) {

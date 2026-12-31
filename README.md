@@ -132,6 +132,9 @@ reference maps before accepting an edit. History stays with the caller.
 Use `@prism3d/cad/sculpt` to [preview a masked brush stroke or stamp](docs/sculpt.md)
 on a selected region. The packed browser check cancels a preview, refuses
 an over-budget refinement and retries on an unchanged miniature.
+For larger surfaces, [preview a finite set of local strokes](docs/packed-sculpt.md)
+on the same immutable source, then rebuild one alternative from scratch.
+This is not approval to adopt a protected edit or a frame-rate guarantee.
 
 Use `@prism3d/cad/protection` to [check a named seat or blind pocket](docs/protection.md)
 against the original surface and an independent clearance gauge. Check
