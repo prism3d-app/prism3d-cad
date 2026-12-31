@@ -6,6 +6,7 @@ import { prismFaces, type Profile } from "./profile-wire";
 import { isFinish, readSelection } from "./prism-selection";
 import { finishEdge } from "./prism-edge";
 import { isOccurrence, occurrences } from "./occurrences";
+import { isOutline, markPrism, readOutline } from "./prism-outline";
 
 type Point = { x: number; y: number; z: number };
 type Bounds = { xmin: number; ymin: number; zmin: number; xmax: number; ymax: number; zmax: number };
@@ -241,12 +242,12 @@ async function pristine(k: SolidKernel, profile: Profile, depth: number, stock: 
 }
 
 async function finishPrism(k: SolidKernel, recipe: Recipe, sources: readonly Blob[]): Promise<Built> {
-  const pick = await readSelection(recipe, sources);
+  const pick = isOutline(recipe.operation) ? await readOutline(recipe, sources) : await readSelection(recipe, sources);
   if (typeof pick === "string") return { ok: false, reason: pick };
   if ("reason" in pick) return { ok: false, ...pick };
   const stock = await pristine(k, pick.profile, pick.depth, sources[0]!);
   if (typeof stock !== "number") return { ok: false, reason: stock };
-  const result = finishEdge(k, stock, pick, recipe);
+  const result = "outer" in pick ? markPrism(k, stock, pick, recipe) : finishEdge(k, stock, pick, recipe);
   if (typeof result === "object") return { ok: false, ...result };
   return body(pick.inputId, typeof result === "number" ? oneResult(k, result) : result);
 }
@@ -282,7 +283,7 @@ async function fromBodies(k: SolidKernel, recipe: Recipe, sources: readonly Blob
 export async function buildSolid(k: SolidKernel, recipe: Recipe, sources: readonly Blob[]): Promise<Built> {
   const { operation, inputs } = recipe;
   if (isProfile(operation)) return fromSketch(k, recipe, sources);
-  if (isFinish(operation)) return finishPrism(k, recipe, sources);
+  if (isFinish(operation) || isOutline(operation)) return finishPrism(k, recipe, sources);
   if (inputs.length === 0) return construct(k, recipe);
   if (operation === "solid.import") return body(recipe.outputs[0]!.id, await imported(k, sources[0]!));
   return fromBodies(k, recipe, sources);

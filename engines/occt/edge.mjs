@@ -1,6 +1,7 @@
 import { prismSelectionFormat } from "./occt.js";
 import { solveSection, sources } from "./profile.mjs";
 import { digest } from "./precision.js";
+import { outlineCases } from "./outline.mjs";
 
 const sketch = {
   points: [["a", 4, 4], ["b", 44, 4], ["c", 44, 22], ["d", 38, 28], ["e", 4, 28]],
@@ -80,6 +81,7 @@ export async function edgeCases(k, pins, call, input, record) {
   const resized = await measure(k, await bevel(next), "edge-bevel-edit", record);
   const preserved = await Promise.all([...first, ...next, ...original.outputs].map(async s => await digest(s.data) === s.sha256));
   return {
+    outlines: await outlineCases(k, initial, call, input, record),
     fillet, chamfer, invalid, reversed, stale, budget, stopped, retry, resized,
     preserved: preserved.every(Boolean), recipes: [initial.pick.recipeSha256, edited.pick.recipeSha256],
   };

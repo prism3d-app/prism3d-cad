@@ -63,6 +63,7 @@ stated otherwise. No extra parameters or references are accepted.
 | `solid.cut-profile` | One origin-based blank, then the three [profile inputs](#cut-or-revolve-a-solved-profile). Cut from `stock/bottom` along +Z by `distanceMm` or `through: 1`. |
 | `solid.revolve-profile` | Three [profile inputs](#cut-or-revolve-a-solved-profile) with a directed axis on the binding. Turn the section by `angleDeg`. |
 | `solid.fillet-profile`, `solid.chamfer-profile` | [Pristine extrusion and selection](#finish-a-named-prism-edge). Round one cap/wall edge by `radiusMm` or bevel by `distanceMm`. |
+| `solid.raise-outline`, `solid.engrave-outline` | [Named planar contours](outline.md) on a pristine extrusion's positive-Z end. |
 | `solid.enclosure` | No inputs. Same three dimensions plus `wallMm` for the floor and sides, open at +Z. |
 | `solid.bracket` | No inputs. Same three dimensions plus `thicknessMm` for both legs, `centerXMm`, `centerYMm`, `radiusMm`, `depthMm`. The upright begins at x=0. Cut down from the foot's upper face; full thickness means through. |
 | `solid.import` | One `solid.step` Part 21 input, no parameters. OCCT must read one valid solid, not an assembly. The STEP reader performs file-unit conversion; no caller transform. |

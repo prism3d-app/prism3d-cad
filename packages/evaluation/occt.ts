@@ -5,10 +5,12 @@ import { bodyLimit, bore, solidSession, xyz, type SolidRequest } from "./solid-w
 import { isProfile, profileAdmission, profileInputs } from "./profile";
 import { isFinish, prismSelectionFormat, selectionAdmission } from "./prism-selection";
 import { isOccurrence, keepsSeed, occurrenceAdmission } from "./occurrences";
+import { isOutline, outlineAdmission, prismOutlineFormat } from "./prism-outline";
 
 export type { SolidKernel, SolidRequest };
 export { profileFormat, type ProfileBinding } from "./profile";
 export { prismSelectionFormat, type PrismSelection } from "./prism-selection";
+export { prismOutlineFormat, type PrismOutline } from "./prism-outline";
 export const brepFormat = "solid.occt.binary.v4";
 export const stepFormat = "solid.step";
 
@@ -24,6 +26,8 @@ const definitions = [
   operation("revolve-profile", profileInputs, []),
   operation("fillet-profile", [brepFormat, ...profileInputs, prismSelectionFormat], ["radiusMm"]),
   operation("chamfer-profile", [brepFormat, ...profileInputs, prismSelectionFormat], ["distanceMm"]),
+  operation("raise-outline", [brepFormat, ...profileInputs, prismOutlineFormat], []),
+  operation("engrave-outline", [brepFormat, ...profileInputs, prismOutlineFormat], []),
   operation("revolve", [], ["innerMm", "outerMm", "heightMm", "angleDeg"]),
   operation("sweep", [], ["sideMm", "heightMm"]),
   operation("loft", [], ["sideMm", "endMm", "heightMm"]),
@@ -83,6 +87,7 @@ function validParameters(recipe: Recipe) {
 }
 
 function admission(recipe: Recipe) {
+  if (isOutline(recipe.operation)) return outlineAdmission(recipe);
   if (isOccurrence(recipe.operation)) return occurrenceAdmission(recipe) ? undefined : "unsupported";
   if (isProfile(recipe.operation)) return profileAdmission(recipe);
   if (!validParameters(recipe)) return "unsupported";
