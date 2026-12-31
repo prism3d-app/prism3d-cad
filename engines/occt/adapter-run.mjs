@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { checkWallBodies, verifyWalls } from "./wall-checks.mjs";
-import { compareFeatures } from "./feature-checks.mjs";
+import { compareFeatures, comparePaths } from "./feature-checks.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const native = JSON.parse(readFileSync("test/reference.json", "utf8"));
@@ -83,6 +83,7 @@ try {
     await page.route(`${origin}/dist/${name}`, route => route.fulfill({ path: `package/dist/${name}` }));
   }
   for (const [name, body] of [["occt.js", adapter], ["adapter-worker.mjs", worker], ["precision.js", readFileSync("precision.js")],
+    ["path.mjs", readFileSync("test/path.mjs")],
     ["profile.mjs", readFileSync("test/profile.mjs")], ["section.mjs", readFileSync("test/section.mjs")],
     ["sketch-worker.js", sketchWorker], ["edge.mjs", readFileSync("test/edge.mjs")],
     ["outline.mjs", readFileSync("test/outline.mjs")],
@@ -109,6 +110,18 @@ try {
   }
   compare(results);
   compareFeatures(results.features);
+  assert.ok(elapsedMs <= 60000);
+  const pathStart = performance.now();
+  const paths = await page.evaluate(async args => (await import("/path.mjs")).paths(...args), [pins, sketchPins]);
+  const pathMs = performance.now() - pathStart;
+  assert.ok(pathMs <= 30000);
+  comparePaths(paths);
+  for (const [name, part] of Object.entries(paths.bodies)) {
+    assert.ok(!Object.hasOwn(results.features.bodies, name));
+    results.features.bodies[name] = part;
+  }
+  console.log(JSON.stringify({ kind: "occt-paths", pins, sketchPins, browser: browser.version(), pathMs,
+    sweeps: paths.sweeps, lofts: paths.lofts }));
   for (const [name, part] of Object.entries(results.features.bodies)) {
     if (!/^[a-z0-9-]+$/.test(name)) throw new Error("Invalid feature name");
     const bytes = Buffer.from(part.binary, "base64");
@@ -124,7 +137,6 @@ try {
       brackets: results.brackets };
     writeFileSync(`${process.argv[2]}/bracket.json`, JSON.stringify(report));
   }
-  assert.ok(elapsedMs <= 60000);
   console.log(JSON.stringify({ kind: "occt-adapter", pins, browser: browser.version(), elapsedMs, results }));
 } finally {
   await browser.close();

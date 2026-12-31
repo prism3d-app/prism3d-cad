@@ -8,7 +8,7 @@ import { wallCases } from "./walls.mjs";
 
 const box = { lengthMm: 40, widthMm: 24, heightMm: 20 };
 
-async function input(id, data, references = [], representation = brepFormat) {
+export async function input(id, data, references = [], representation = brepFormat) {
   return {
     id, representation, references, bytes: data.size, sha256: await hash(data),
     space: "design", units: "mm", data,
@@ -23,7 +23,7 @@ function output(result, name = "stock") {
 }
 
 // Measure independently, after the producing worker (and all its handles) is gone.
-async function inspect(k, blob) {
+export async function inspect(k, blob) {
   const shape = k.fromBREPBinary(new Uint8Array(await blob.arrayBuffer()));
   if (!k.isValid(shape) || !k.isSolid(shape)) throw new Error("Expected one valid solid");
   const { xmin, ymin, zmin, xmax, ymax, zmax } = k.getBoundingBox(shape);

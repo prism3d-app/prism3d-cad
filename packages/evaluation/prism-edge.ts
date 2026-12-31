@@ -1,28 +1,24 @@
-import { leftDistance, prismFaces, type Point } from "./profile-wire";
+import { leftDistance, prismFaces } from "./profile-wire";
 import type { PrismPick } from "./prism-selection";
 import type { Recipe, Repair } from "./protocol";
 import type { SolidKernel } from "./solid";
+import { lineEnds, supportsCurves, type Curves } from "./section-checks";
 
-interface EdgeKernel {
+interface EdgeKernel extends Curves {
   sharedEdges(a: number, b: number): number[];
-  curveType(edge: number): string;
-  curveParameters(edge: number): { first: number; last: number };
-  curvePointAtParam(edge: number, parameter: number): Point;
 }
 
 function supportsEdges(k: SolidKernel): k is SolidKernel & EdgeKernel {
-  return ["sharedEdges", "curveType", "curveParameters", "curvePointAtParam"]
-    .every(key => typeof Reflect.get(k, key) === "function");
+  return supportsCurves(k) && "sharedEdges" in k && typeof k.sharedEdges === "function";
 }
 
 const epsilon = 1e-6;
 
 function interval(k: EdgeKernel, handle: number, pick: PrismPick) {
-  if (k.curveType(handle) !== "line") return;
-  const { first, last } = k.curveParameters(handle);
+  const points = lineEnds(k, handle);
+  if (!points) return;
   const { edge, cap, depth } = pick;
   const z = cap === "end" ? depth : 0;
-  const points = [first, last].map(t => k.curvePointAtParam(handle, t));
   if (!points.every(p => Math.abs(p.z - z) <= epsilon && Math.abs(leftDistance(edge, p)) <= epsilon)) return;
   const { start, end } = edge;
   const x = end.x - start.x, y = end.y - start.y;

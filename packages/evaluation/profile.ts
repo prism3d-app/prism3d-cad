@@ -8,7 +8,7 @@ import { measure } from "./sketch-checks";
 export const profileFormat = "sketch.profile.v1";
 export const profileInputs = [sketchFormat, solutionFormat, profileFormat];
 const roles = ["profile/source", "profile/solution", "profile/binding"];
-const limits = [32768, 8192, 131072];
+export const profileLimits = [32768, 8192, 131072];
 
 /** The caller checks the actual current solve receipt before dispatch and adoption. */
 export interface ProfileBinding {
@@ -30,7 +30,7 @@ export function isProfile(operation: string) {
 
 export function profilePorts(inputs: readonly Source[], axis: boolean) {
   if (inputs.length !== roles.length) return "unsupported";
-  if (inputs.some((s, i) => s.bytes > limits[i]!)) return "limit";
+  if (inputs.some((s, i) => s.bytes > profileLimits[i]!)) return "limit";
   if (!inputs.every(role)) return "unsupported";
   const count = inputs[0]!.references.length;
   if (count < 3 || count > 17 || inputs[1]!.references.length) return "unsupported";
@@ -82,12 +82,12 @@ function solveSignature(solve: Recipe) {
   return input!.representation === sketchFormat && output!.representation === solutionFormat;
 }
 
-function compatible(solve: Recipe, binding: ProfileBinding, request: Recipe) {
+function compatible(solve: Recipe, binding: ProfileBinding, inputs: readonly Source[]) {
   if (!solveSignature(solve)) return false;
   const [input] = solve.inputs, [output] = solve.outputs;
   if (input!.id !== binding.sketchStep || output!.id !== binding.solutionId) return false;
-  return input!.sha256 === request.inputs[0]!.sha256 && input!.bytes === request.inputs[0]!.bytes
-    && binding.solutionSha256 === request.inputs[1]!.sha256 && Object.values(solve.parameters).every(inRange);
+  return input!.sha256 === inputs[0]!.sha256 && input!.bytes === inputs[0]!.bytes
+    && binding.solutionSha256 === inputs[1]!.sha256 && Object.values(solve.parameters).every(inRange);
 }
 
 function fixed(value: unknown) {
@@ -142,31 +142,45 @@ function solved(problem: Problem, value: unknown) {
 export type SolvedProfile = Profile & { sketchStep: string; lines: NonNullable<Problem["sketch"]["lines"]> };
 type Checked = SolvedProfile | Repair | "unsupported" | "limit";
 
-async function readSolve(request: Recipe, bytes: ArrayBuffer) {
+async function readSolve(inputs: readonly Source[], bytes: ArrayBuffer) {
   const info = json(bytes, true);
   if (!binding(info)) return "unsupported";
   const solve = parseRecipe(info.solveJson);
   if (typeof solve === "string") return solve === "limit" ? "limit" : "unsupported";
-  if (!compatible(solve, info, request)) return "unsupported";
+  if (!compatible(solve, info, inputs)) return "unsupported";
   if (await sha256(new TextEncoder().encode(info.solveJson)) !== info.recipeSha256) return "unsupported";
   return { solve, circle: info.clockwiseHole };
 }
 
-function locate(request: Recipe, problem: Repair): Repair | "unsupported" {
-  const port = request.inputs.find(s => s.references.includes(problem.reference));
+function locate(inputs: readonly Source[], problem: Repair): Repair | "unsupported" {
+  const port = inputs.find(s => s.references.includes(problem.reference));
   return port ? { ...problem, inputId: port.id } : "unsupported";
 }
 
-function resolve(request: Recipe, solve: Recipe, source: ArrayBuffer, solution: ArrayBuffer, circle: string | null): Checked {
+export type FixedSketch = { problem: Problem; xy: Float64Array; sketchStep: string; circle: string | null };
+
+function resolve(inputs: readonly Source[], solve: Recipe, source: ArrayBuffer, solution: ArrayBuffer, circle: string | null) {
   const problem = decode(source, solve);
   if (typeof problem === "string") return problem;
-  if ("reason" in problem) return locate(request, problem);
+  if ("reason" in problem) return locate(inputs, problem);
   if (problem.sketch.translation || problem.sketch.guides) return "unsupported";
   const xy = solved(problem, json(solution));
   if (!xy) return "unsupported";
-  const profile = wire(request.inputs[0]!, problem, xy, circle, request.inputs[2]!);
+  return { problem, xy, sketchStep: solve.inputs[0]!.id, circle };
+}
+
+/** Verify in the original sketch coordinates, before any occurrence placement. */
+export async function readFixed(inputs: readonly Source[], sources: readonly Blob[]): Promise<FixedSketch | Repair | "unsupported" | "limit"> {
+  if (sources.length !== 3 || sources.some((blob, i) => blob.size !== inputs[i]!.bytes)) return "unsupported";
+  const receipt = await readSolve(inputs, await sources[2]!.arrayBuffer());
+  if (typeof receipt === "string") return receipt;
+  return resolve(inputs, receipt.solve, await sources[0]!.arrayBuffer(), await sources[1]!.arrayBuffer(), receipt.circle);
+}
+
+export function sectionWire(inputs: readonly Source[], { problem, xy, sketchStep, circle }: FixedSketch): Checked {
+  const profile = wire(inputs[0]!, problem, xy, circle, inputs[2]!);
   if (typeof profile === "string" || "reason" in profile) return profile;
-  return { ...profile, sketchStep: solve.inputs[0]!.id, lines: problem.sketch.lines! };
+  return { ...profile, sketchStep, lines: problem.sketch.lines! };
 }
 
 /** The evaluator has verified the complete source list and its exact byte digests. */
@@ -174,10 +188,8 @@ export async function readProfile(recipe: Recipe, blobs: readonly Blob[]): Promi
   const refusal = profileAdmission(recipe);
   if (refusal) return refusal;
   const offset = recipe.operation === "solid.cut-profile" ? 1 : 0;
-  const request = { ...recipe, inputs: recipe.inputs.slice(offset) };
-  const sources = blobs.slice(offset);
-  if (sources.length !== 3 || sources.some((blob, i) => blob.size !== request.inputs[i]!.bytes)) return "unsupported";
-  const receipt = await readSolve(request, await sources[2]!.arrayBuffer());
-  if (typeof receipt === "string") return receipt;
-  return resolve(request, receipt.solve, await sources[0]!.arrayBuffer(), await sources[1]!.arrayBuffer(), receipt.circle);
+  const inputs = recipe.inputs.slice(offset);
+  const fixed = await readFixed(inputs, blobs.slice(offset));
+  if (typeof fixed === "string" || "reason" in fixed) return fixed;
+  return sectionWire(inputs, fixed);
 }

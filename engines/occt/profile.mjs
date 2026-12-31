@@ -22,7 +22,7 @@ async function solve(pins, data, length, diameter = 6) {
   return solveSection(pins, data, { zero: 0, length, rise: 18, clip: 6, inset: 12, diameter }, "hole");
 }
 
-export async function solveSection(pins, data, parameters, clockwiseHole) {
+export async function solveSection(pins, data, parameters, clockwiseHole, step = "panel") {
   const section = JSON.parse(await data.text());
   const adapter = planeGcsAdapter(pins, () => new Worker("/sketch-worker.js", { type: "module" }));
   const client = bindAdapter(adapter, {
@@ -31,15 +31,15 @@ export async function solveSection(pins, data, parameters, clockwiseHole) {
   const solveJson = JSON.stringify({
     protocol: 1, pins, operation: "sketch.solve", version: 1, toleranceMm: 1e-7,
     parameters,
-    inputs: [{ id: "panel", representation: sketchFormat, space: "design", units: "mm",
+    inputs: [{ id: step, representation: sketchFormat, space: "design", units: "mm",
       bytes: data.size, sha256: await digest(data), references: sketchReferences(section) }],
-    outputs: [{ id: "panel", representation: solutionFormat }],
+    outputs: [{ id: step, representation: solutionFormat }],
   }, null, 1);
   const result = await client.evaluate(solveJson, [data]);
   if (!result.ok) throw new Error(`Profile solve: ${result.reason}`);
-  const source = result.provenance.recipe.inputs.find(item => item.id === "panel");
-  const solution = result.outputs.find(item => item.id === "panel");
-  if (!source || !solution) throw new Error("Missing panel solve identity");
+  const source = result.provenance.recipe.inputs.find(item => item.id === step);
+  const solution = result.outputs.find(item => item.id === step);
+  if (!source || !solution) throw new Error(`Missing ${step} solve identity`);
   const binding = {
     solveJson, recipeSha256: result.provenance.recipeSha256, solutionSha256: solution.sha256,
     sketchStep: source.id, solutionId: solution.id, clockwiseHole,
@@ -47,11 +47,11 @@ export async function solveSection(pins, data, parameters, clockwiseHole) {
   return { binding, solution: solution.data, invocation: result.provenance.id };
 }
 
-export async function sources(input, data, { binding, solution }, wire = selection, axis = []) {
+export async function sources(input, data, { binding, solution }, wire = selection, axis = [], role = "profile") {
   return [
-    await input("profile/source", data, wire, sketchFormat),
-    await input("profile/solution", solution, [], solutionFormat),
-    await input("profile/binding", new Blob([JSON.stringify(binding)]), axis, profileFormat),
+    await input(`${role}/source`, data, wire, sketchFormat),
+    await input(`${role}/solution`, solution, [], solutionFormat),
+    await input(`${role}/binding`, new Blob([JSON.stringify(binding)]), axis, profileFormat),
   ];
 }
 

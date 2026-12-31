@@ -77,11 +77,63 @@ export function checkReadback(native, browser) {
   checkWallBodies(native);
   checkFeatures(native);
   checkOccurrences(native);
+  checkPaths(native);
   assert.deepEqual(Object.keys(native).sort(), Object.keys(browser).sort());
   for (const [name, result] of Object.entries(native)) {
     assert.ok(Math.abs(result.volumeMm3 - browser[name].volumeMm3) < 0.001, `${name} readback volume`);
     assert.ok(result.bounds.every((v, i) => Math.abs(browser[name].bounds[i] - v) < 0.001), `${name} readback bounds`);
   }
+}
+
+function checkPaths(measurements) {
+  // 12 × 10 less a 4 × 4 triangle. Integrate the linear scale squared
+  // for a ruled transition of height 12 and end scales 1/2 and 3/4.
+  const controls = {
+    "path-up": [1120, 3, 13], "path-edit": [1568, 3, 17], "path-down": [1120, -7, 3],
+    "blend-small": [784, 3, 15], "blend-edit": [1036, 3, 15], "blend-replay": [1036, 3, 15],
+  };
+  for (const [name, [volume, low, high]] of Object.entries(controls)) {
+    const { volumeMm3, bounds } = measurements[name];
+    assert.ok(Math.abs(volumeMm3 - volume) < 0.001, `${name} volume: ${volumeMm3}`);
+    assert.ok([5, 7, low, 17, 17, high].every((v, i) => Math.abs(bounds[i] - v) < 0.001), `${name} bounds`);
+  }
+}
+
+function pathEdit(first, edited, id) {
+  assert.deepEqual([first.id, edited.id], [id, id]);
+  assert.notEqual(first.invocation, edited.invocation);
+  assert.notEqual(first.digest, edited.digest);
+  assert.equal(first.bindings[0], edited.bindings[0]);
+  assert.notEqual(first.bindings[1], edited.bindings[1]);
+  assert.deepEqual(first.selections, edited.selections);
+}
+
+export function comparePaths({ bodies, sweeps, lofts }) {
+  checkPaths(Object.fromEntries(Object.entries(bodies).map(([name, part]) => [name, part.measurement])));
+  for (const { measurement } of Object.values(bodies)) assert.equal(measurement.faces, 7);
+  const outline = ["base", "right", "clip", "top", "left"];
+  for (const row of [sweeps.up, sweeps.edited, sweeps.down, lofts.small, lofts.edited, lofts.replay]) {
+    const rail = row === sweeps.down ? "down/rail" : "up/rail";
+    assert.deepEqual(row.walls, outline.map(item => [`inlet/${item}`, row.id === "duct" ? rail : `outlet/exit-${item}`]));
+    assert.deepEqual(row.selections, [outline, row.id === "duct" ? ["rail", "foot", "tip"] : outline.map(item => `exit-${item}`)]);
+  }
+  pathEdit(sweeps.up, sweeps.edited, "duct");
+  pathEdit(lofts.small, lofts.edited, "blend");
+  assert.deepEqual(sweeps.up.sectionCheck, ["in", "out", "out"]);
+  assert.deepEqual(sweeps.edited.sectionCheck, ["in", "out", "in"]);
+  assert.deepEqual(sweeps.down.sectionCheck, ["out", "in", "out"]);
+  assert.deepEqual(lofts.small.sectionCheck, ["in", "out", "out"]);
+  assert.deepEqual(lofts.edited.sectionCheck, ["in", "in", "out"]);
+  assert.equal(lofts.edited.digest, lofts.replay.digest);
+  assert.notEqual(lofts.edited.invocation, lofts.replay.invocation);
+  const invalid = { ok: false, reason: "invalid-feature", inputId: "path/source", reference: "rail" };
+  assert.deepEqual(sweeps.reversed, invalid);
+  assert.deepEqual(sweeps.offPlane, invalid);
+  for (const row of [sweeps.stale, lofts.shifted, lofts.substituted]) assert.deepEqual(row, { ok: false, reason: "unsupported" });
+  assert.deepEqual(lofts.reversed, { ...invalid, inputId: "end/source", reference: "exit-left" });
+  assert.deepEqual(sweeps.stopped, { ok: false, reason: "cancelled" });
+  assert.deepEqual(lofts.budget, { ok: false, reason: "limit" });
+  assert.ok(sweeps.preserved && lofts.preserved);
 }
 
 function checkOrigins(origins, length) {
