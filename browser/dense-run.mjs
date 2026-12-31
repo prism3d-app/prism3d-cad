@@ -66,20 +66,56 @@ function checkQueries(runs, shift) {
   }
 }
 
+function summarize(samples) {
+  assert.equal(samples.length, 5);
+  for (const sample of samples) assert.deepEqual(sample.result, samples[0].result);
+  return {
+    ...samples[0], elapsedMs: times(samples, "elapsedMs"), copyMs: times(samples, "copyMs"),
+    inspectionMs: times(samples, "inspectionMs"),
+  };
+}
+
 async function queries(page) {
   const { runs, ...report } = await page.evaluate(async separated => (await import("/dense.js")).queries(separated),
     fixture === "separated");
   assert.deepEqual(report.refusal, { ok: false, reason: "limit", limit: "candidates" });
-  const results = runs.map(samples => {
-    assert.equal(samples.length, 5);
-    for (const sample of samples) assert.deepEqual(sample.result, samples[0].result);
-    return {
-      ...samples[0], elapsedMs: times(samples, "elapsedMs"), copyMs: times(samples, "copyMs"),
-      inspectionMs: times(samples, "inspectionMs"),
-    };
-  });
+  const results = runs.map(summarize);
   checkQueries(results, report.shift);
   return { ...report, results };
+}
+
+function checkMiddle({ segments, ambiguousFaces, complete, sourceErrorMm }, sides, rings, height) {
+  assert.equal(complete, true);
+  assert.equal(sourceErrorMm, 1e-8);
+  assert.deepEqual(ambiguousFaces, []);
+  assert.equal(segments.length, 2 * sides);
+  // Each side contributes two triangles from the strip between the middle rings.
+  for (const [i, { face, start, end }] of segments.entries()) {
+    assert.equal(face, Math.floor(i / 2) * 2 * rings + rings - 1 + i % 2);
+    assert.equal(start[2], height);
+    assert.equal(end[2], height);
+    assert.notDeepEqual(start, end);
+  }
+}
+
+async function sections(page) {
+  const large = fixture === "section-organic";
+  const { runs, bottom, ...details } = await page.evaluate(async big => (await import("/dense.js")).sections(big), large);
+  const { result, ...timing } = summarize(runs);
+  const [sides, rings, height] = large ? [100, 500, 18] : [50, 100, 12];
+  if (large) assert.ok(details.cancelMs > 0);
+  assert.deepEqual(details.refusal, { ok: false, reason: "limit", limit: "segments" });
+  assert.equal(result.work.candidates, sides * rings * 2);
+  assert.ok(timing.replyBytes <= result.work.reportBytes);
+  checkMiddle(result.report, sides, rings, height);
+  // One cap and both triangles of the first strip touch the plane per side.
+  const base = bottom.result.report;
+  assert.equal(base.complete, false);
+  assert.equal(base.sourceErrorMm, null);
+  assert.deepEqual(base.segments, []);
+  assert.deepEqual(base.ambiguousFaces, Array.from({ length: 3 * sides }, (_, i) => Math.floor(i / 3) * 2 * rings + i % 3));
+  assert.ok(bottom.replyBytes <= bottom.result.work.reportBytes);
+  return { ...details, ...timing, work: result.work, bottomWork: bottom.result.work };
 }
 
 function runFixture(page) {
@@ -89,6 +125,8 @@ function runFixture(page) {
     case "strip": return strip(page);
     case "separated":
     case "coincident": return queries(page);
+    case "section-organic":
+    case "section-mechanical": return sections(page);
     default: throw new Error("Unknown dense fixture");
   }
 }

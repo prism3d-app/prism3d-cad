@@ -27,7 +27,7 @@ units and the trusted error bounds. The packed inputs are already in
 design mm. Use `errorMm: 0` for the supplied triangles themselves. The
 digest is the lower-case SHA-256 hex of the exact byte view. Preflight
 reads both headers, checks digests for syntax, checks the **combined**
-sizes and reserves output before copying either payload. The worker
+sizes and reserves fixed output before copying either payload. The worker
 repeats admission, snapshots query arguments and limits, copies each
 fixed non-shared view and verifies both copies before decoding either.
 It checks for mutation, replacement or detachment after hashing. Never
@@ -36,7 +36,7 @@ digest and authority. Identical bytes need not identify the same feature.
 
 ## Choose one query
 
-All results have `ok: true`, `work` and `report`. Use `report.kind` to
+Successful results have `ok: true`, `work` and `report`. Use `report.kind` to
 distinguish these [measurement semantics](analysis.md#what-a-measurement-means):
 
 - `{ kind: "nearest", point }` gives unsigned `distanceMm`, `errorMm`
@@ -59,10 +59,31 @@ distinguish these [measurement semantics](analysis.md#what-a-measurement-means):
   orientation and topology separately. `errorMm` covers arithmetic;
   `sourceErrorMm` is reported separately because surface displacement
   does not bound a ray hit near tangency.
+- `{ kind: "section", plane }` reports transverse `segments` and
+  `ambiguousFaces` in source order, using the same `Plane` and exact
+  classification as `sectionMesh`. See [plane sections](#plane-sections).
+
+### Plane sections
+
+```ts
+const query = { kind: "section", plane: { origin: [0, 0, 12], normal: [0, 0, 1] } } as const;
+const limits = { ...queryLimits, segments: 500, ambiguousFaces: 250 };
+```
+
+The origin and nonzero normal are captured as exact grid vectors before
+the first await. This query scans every triangle once without building a
+tree. Each transverse hit has the original `face` and two design-mm points,
+`start` and `end`, in triangle edge order. A vertex, edge or patch on the
+plane, or two crossings that round to one point, yields that face ID in
+`ambiguousFaces` instead. `complete` means no ambiguous faces, **not**
+that the section is closed, oriented, manifold or suitable for slicing.
+An empty section can be complete. `errorMm` bounds endpoint rounding on
+the supplied surface. `sourceErrorMm` has the same bound only for an
+exact source; otherwise it is `null`, even for a small displacement.
 
 ### Why the index is conservative
 
-The worker builds a balanced tree of closed axis-aligned triangle bounds,
+For proximity and probes the worker builds a balanced tree of closed axis-aligned triangle bounds,
 splitting the longest span at the median of box centres down to at most
 four triangles. Private lists preserve source order and IDs. Even equal
 boxes split in half. Storage is linear, with at most `2F − 1` nodes for
@@ -87,7 +108,8 @@ the operands. An inconclusive interval is not permission to adopt.
 
 ## Whole-job budgets and recovery
 
-Supply every `queryLimits` field as a nonnegative safe integer. The
+Use nonnegative safe integers. All `queryLimits` fields are required
+except the two section output caps, which default to their ceilings. The
 ceilings are 1,920,008 bytes including headers, 60,000 vertices and
 100,000 faces **in total**, 8,000,000 traversal node visits, 2,000,000
 leaf candidates, 1,024 requested probes and 2,400,000 compact JSON
@@ -98,9 +120,17 @@ index is bounded by source counts, not traversal charges. The reply
 reserves 1,024 bytes plus 256 per requested probe (including repeats).
 Never assume a large or highly overlapping input will fit from size alone.
 
+Sections precharge one `candidate` per face against `candidates` at
+admission. Before appending any result, the worker charges one `segments`
+entry (maximum 10,000) and 224 bytes, or one `ambiguousFaces` entry
+(maximum 100,000) and 8 bytes. Both share the same 1,024-byte base and
+`reportBytes` budget. The byte charges allow for six numeric coordinates,
+ID and JSON syntax, or just the ID and delimiter. Either output can
+exhaust the combined budget before its own count ceiling.
+
 Refusals have `ok: false` and `reason`: `invalid-query`, `invalid-mesh`,
 `source-mismatch` or `limit` with the exhausted field in `limit`. No
-partial interval or probe list. The host cancels or times out by terminating
+partial interval, probe list or section. The host cancels or times out by terminating
 the worker, discarding late replies and retrying with fresh copies and
 authority. This path does not change runtime or provider policy.
 
@@ -141,3 +171,24 @@ The host makes one private transfer copy per input; the worker snapshots
 each once more. The runner logs copy time, worker time, traversal and
 reply size separately. These measurements describe these fixtures,
 not universal latency, a process memory guarantee or permission to ship.
+
+### Section measurements
+
+The same command runs each [inspection loft](dense-inspection.md) in
+its own offline container. At half height, the plane crosses exactly
+two triangles per side in the middle strip. The runner checks their
+IDs and every endpoint height. At the bottom it must instead report one
+cap triangle and two touching wall triangles per side as ambiguous,
+with no transverse segments. A one-segment cap refuses both middle cuts;
+the larger case also terminates a worker 50 ms after its start signal.
+Fresh workers retry on the unchanged source, verifying its digest each time.
+
+Five middle cuts per fixture in Chromium 161.0.8219.4. Times in ms are
+median / p95. Peak is the whole container including browser and cache,
+not the worker heap. Each source is copied once for transfer and once for
+verification. A zero copy time means below clock resolution.
+
+| Loft | Input bytes | Segments / bottom IDs | Copy | Worker | Round trip | Reply bytes | Peak bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mechanical, 10,000 faces, z = 12 mm | 180,032 | 100 / 150 | 0 / 0.2 | 15.3 / 17.5 | 19.1 / 22.0 | 11,529 | 555,999,232 |
+| Organic, 100,000 faces, z = 18 mm | 1,800,032 | 200 / 300 | 0.1 / 0.2 | 138.4 / 141.5 | 142.2 / 145.6 | 23,192 | 569,012,224 |

@@ -92,7 +92,7 @@ separate costs. Keep these synchronous routines in an isolated worker;
 the sweep does not change the face limit or provide cancellation.
 
 For larger surfaces use [packed inspection](dense-inspection.md) or
-[indexed packed queries](packed-queries.md) in a disposable worker.
+[packed queries](packed-queries.md) in a disposable worker.
 Each has its own opt-in limits. A successful report does not admit that
 input to other operations.
 

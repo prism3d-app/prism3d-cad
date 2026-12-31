@@ -4,7 +4,7 @@ import {
   counts, Exhausted, inspectionLimits, invalidBudget, snapshotLimits, unchanged, validDigest, verifiedCopy,
 } from "./packed.ts";
 import { indexedClearance, indexedDeviation, indexedNearest, indexedProbes, type Surface } from "./indexed.ts";
-import type { Charge } from "./spatial.ts";
+import { planeVectors, sectionFaces, type Plane } from "./section.ts";
 
 export interface PackedSurface {
   readonly bytes: Uint8Array;
@@ -15,14 +15,18 @@ export interface PackedSurface {
 export type MeshQuery =
   | { kind: "nearest"; point: Point }
   | { kind: "clearance" | "deviation"; other: PackedSurface }
+  | { kind: "section"; plane: Plane }
   | { kind: "probe"; faces: readonly number[] };
 
-export const queryLimits = Object.freeze({
+const baseCaps = {
   bytes: inspectionLimits.bytes, faces: inspectionLimits.faces, vertices: inspectionLimits.vertices,
   nodes: 8_000_000, candidates: 2_000_000, probes: 1024, reportBytes: inspectionLimits.reportBytes,
-});
+};
+export const queryLimits = Object.freeze({ ...baseCaps, segments: 10_000, ambiguousFaces: inspectionLimits.faces });
 type Resource = keyof typeof queryLimits;
-export type QueryLimits = { readonly [K in Resource]: number };
+type Budget = { readonly [K in Resource]: number };
+export type QueryLimits = Pick<Budget, keyof typeof baseCaps> & Partial<Pick<Budget, "segments" | "ambiguousFaces">>;
+type Snapshot = Exclude<MeshQuery, { kind: "section" }> | { kind: "section"; plane: ReturnType<typeof planeVectors> };
 type Refused =
   | { ok: false; reason: "invalid-query" | "invalid-mesh" | "source-mismatch" }
   | { ok: false; reason: "limit"; limit: Resource };
@@ -30,7 +34,7 @@ type Work = Record<Resource, number>;
 type Admission = Refused | { ok: true; work: Work };
 export type PackedQueryResult = Refused | {
   ok: true;
-  work: QueryLimits;
+  work: Budget;
   report: ReturnType<typeof run>;
 };
 
@@ -60,30 +64,48 @@ function checkProbes(ids: readonly number[], work: Work, limits: QueryLimits): R
   return;
 }
 
-function checkQuery(query: MeshQuery, work: Work, limits: QueryLimits): Refused | undefined {
+function prepare(query: MeshQuery, work: Work, limits: Budget): Snapshot | Refused {
   switch (query?.kind) {
+    case "section":
+      // Every face is classified exactly once, including coplanar patches.
+      work.candidates = work.faces;
+      try { return { kind: query.kind, plane: planeVectors(query.plane) }; }
+      catch { return { ok: false, reason: "invalid-query" }; }
     case "nearest":
       try { vector(query.point); }
       catch { return { ok: false, reason: "invalid-query" }; }
-      return;
+      return { kind: query.kind, point: [...query.point] };
     case "clearance":
-    case "deviation": return addInput(work, query.other);
-    case "probe": return checkProbes(query.faces, work, limits);
+    case "deviation": return addInput(work, query.other) ?? { kind: query.kind, other: query.other };
+    case "probe": return checkProbes(query.faces, work, limits) ?? { kind: query.kind, faces: [...query.faces] };
     default: return { ok: false, reason: "invalid-query" };
   }
 }
 
-/** Aggregate admission for every operand. No geometry copy, hash or index yet. */
-export function admitPackedQuery(source: PackedSurface, query: MeshQuery, limits: QueryLimits): Admission {
+function budget(requested: QueryLimits): Budget {
+  const { segments = queryLimits.segments, ambiguousFaces = queryLimits.ambiguousFaces } = requested ?? {};
+  return { ...snapshotLimits<keyof typeof baseCaps>(requested, baseCaps), segments, ambiguousFaces };
+}
+
+function admit(source: PackedSurface, request: MeshQuery, limits: Budget) {
   const invalid = invalidBudget(limits, queryLimits);
   if (invalid) return over(invalid);
-  const work = { bytes: 0, faces: 0, vertices: 0, nodes: 0, candidates: 0, probes: 0, reportBytes: 1024 };
-  const refusal = addInput(work, source) ?? checkQuery(query, work, limits);
-  if (refusal) return refusal;
-  for (const key of ["bytes", "faces", "vertices", "reportBytes"] as const) {
+  const work = {
+    bytes: 0, faces: 0, vertices: 0, nodes: 0, candidates: 0, probes: 0,
+    segments: 0, ambiguousFaces: 0, reportBytes: 1024,
+  };
+  const query = addInput(work, source) ?? prepare(request, work, limits);
+  if ("reason" in query) return query;
+  for (const key of ["bytes", "faces", "vertices", "candidates", "reportBytes"] as const) {
     if (work[key] > limits[key]) return over(key);
   }
-  return { ok: true, work };
+  return { ok: true as const, work, query };
+}
+
+/** Aggregate admission for every operand. No geometry copy, hash or index yet. */
+export function admitPackedQuery(source: PackedSurface, query: MeshQuery, limits: QueryLimits): Admission {
+  const result = admit(source, query, budget(limits));
+  return result.ok ? { ok: true, work: result.work } : result;
 }
 
 function decode(bytes: Uint8Array, errorMm: number): Surface {
@@ -91,30 +113,32 @@ function decode(bytes: Uint8Array, errorMm: number): Surface {
   return { faces: triangles(mesh, queryLimits.faces), errorMm };
 }
 
-function run(query: MeshQuery, sources: Surface[], charge: Charge) {
+type Charge = (key: Resource, amount?: number) => void;
+
+function run(query: Snapshot, sources: Surface[], charge: Charge) {
   const left = sources[0]!;
   switch (query.kind) {
     case "nearest": return indexedNearest(left, query.point, charge);
     case "clearance": return indexedClearance(left, sources[1]!, charge);
     case "deviation": return indexedDeviation(left, sources[1]!, charge);
     case "probe": return indexedProbes(left, query.faces, charge);
+    case "section": {
+      const report = sectionFaces(left.faces, left.errorMm, query.plane, key => {
+        charge(key);
+        // Compact JSON: six coordinates, face ID and syntax, or one ID and delimiter.
+        charge("reportBytes", key === "segments" ? 224 : 8);
+      });
+      return { kind: query.kind, ...report };
+    }
   }
 }
 
-function snapshotQuery(query: MeshQuery): MeshQuery {
-  switch (query.kind) {
-    case "nearest": return { kind: query.kind, point: [...query.point] };
-    case "probe": return { kind: query.kind, faces: [...query.faces] };
-    default: return { kind: query.kind, other: query.other };
-  }
-}
-
-function execute(query: MeshQuery, copies: Uint8Array[], errors: number[], work: Work, limits: QueryLimits): PackedQueryResult {
+function execute(query: Snapshot, copies: Uint8Array[], errors: number[], work: Work, limits: Budget): PackedQueryResult {
   try {
     const surfaces = copies.map((bytes, i) => decode(bytes, errors[i]!));
-    const report = run(query, surfaces, key => {
-      if (work[key] >= limits[key]) throw new Exhausted(key);
-      work[key]++;
+    const report = run(query, surfaces, (key, amount = 1) => {
+      if (work[key] + amount > limits[key]) throw new Exhausted(key);
+      work[key] += amount;
     });
     return { ok: true, report, work };
   } catch (error) {
@@ -142,10 +166,10 @@ function current(source: PackedSurface, view: PackedSurface, copy: Uint8Array) {
 export async function queryPackedMesh(
   source: PackedSurface, request: MeshQuery, requested: QueryLimits,
 ): Promise<PackedQueryResult> {
-  const limits = snapshotLimits(requested, queryLimits);
-  const admission = admitPackedQuery(source, request, limits);
+  const limits = budget(requested);
+  const admission = admit(source, request, limits);
   if (!admission.ok) return admission;
-  const query = snapshotQuery(request);
+  const { query } = admission;
   const inputs = "other" in query ? [source, query.other] : [source];
   const views = inputs.map(({ bytes, errorMm, sha256 }) => ({ bytes, errorMm, sha256 }));
   const copies = await Promise.all(views.map(s => verifiedCopy(s.bytes, s.sha256)));

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import {
-  admitPackedQuery, clearance, decodeMesh, deviation, distanceToMesh, queryLimits, queryPackedMesh,
-  type MeshQuery, type PackedSurface, type Point, type QueryLimits,
+  admitPackedQuery, clearance, decodeMesh, deviation, distanceToMesh, queryLimits, queryPackedMesh, sectionMesh,
+  type MeshQuery, type PackedSurface, type Plane, type Point, type QueryLimits,
 } from "@prism3d/cad/analysis";
 import { triangles } from "../geometry.ts";
 import { probe } from "../probes.ts";
@@ -204,4 +204,104 @@ test("mutation, view replacement and detachment during either digest cannot chan
   limits.probes = 0;
   probeIds[0] = 7;
   expect(await job).toMatchObject({ ok: true, report: { samples: [{ face: 0 }] } });
+});
+
+const horizontal = (z: number): Plane => ({ origin: [0, 0, z], normal: [0, 0, -1] });
+const cut = (plane: Plane) => ({ kind: "section", plane } as const);
+
+async function compareSection(source: PackedSurface, plane: Plane) {
+  const { report, work } = await accepted(source, cut(plane));
+  const expected = sectionMesh(reference(source), plane);
+  expect(report).toEqual({ kind: "section", ...expected });
+  expect(work).toMatchObject({
+    nodes: 0, candidates: work.faces, segments: expected.segments.length, ambiguousFaces: expected.ambiguousFaces.length,
+  });
+  return expected;
+}
+
+test("packed sections retain original IDs and order for transverse, grazing, coplanar and missed faces", async () => {
+  const transverse: Point[] = [[0, 0, -1], [2, 0, 1], [0, 2, 1]];
+  const coplanar: Point[] = [[0, 0, 0], [4, 0, 0], [0, 4, 0]];
+  const edge: Point[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const vertex: Point[] = [[0, 0, 0], [1, 0, 1], [0, 1, -1]];
+  const groups = [coplanar, transverse, edge, vertex, transverse];
+  const result = await compareSection(pack(groups.flat()), horizontal(0));
+  expect(result).toMatchObject({
+    segments: [1, 4].map(face => ({ face, start: [1, 0, 0], end: [0, 1, 0] })),
+    ambiguousFaces: [0, 2, 3], complete: false, sourceErrorMm: 1e-8,
+  });
+  const reordered = pack(groups.reverse().flat(), undefined, 0.001);
+  expect(await compareSection(reordered, horizontal(0))).toMatchObject({
+    ambiguousFaces: [1, 2, 4], sourceErrorMm: null, complete: false,
+  });
+  expect(await compareSection(reordered, horizontal(2))).toMatchObject({
+    ambiguousFaces: [], segments: [], complete: true, sourceErrorMm: null,
+  });
+  await compareSection(reordered, { origin: [0, 0, 0.5], normal: [1, -2, 3] });
+});
+
+test("sections preserve thin layers and flag endpoints that round to the same point", async () => {
+  const tiny = 2 ** -149;
+  const translated = pack([[999_998, 0, -tiny], [1e6, 0, tiny], [999_998, 4, tiny]]);
+  expect(await compareSection(translated, horizontal(0))).toMatchObject({
+    complete: true, segments: [{ face: 0, start: [999_999, 0, 0], end: [999_998, 2, 0] }],
+  });
+  const sliver = pack([[1, 1, 0], [2, 1, 1], [1, 2, 1]]);
+  expect(await compareSection(sliver, horizontal(1e-20))).toMatchObject({
+    complete: false, ambiguousFaces: [0], segments: [],
+  });
+});
+
+test("precharge the full face scan and both kinds of output; exact budgets succeed on retry", async () => {
+  const source = pack([[0, 0, -1], [2, 0, 1], [0, 2, 1], [1, 0, 0]], [0, 1, 2, 1, 2, 3]);
+  const query = cut(horizontal(0));
+  const { segments, ambiguousFaces, ...base } = queryLimits;
+  expect(admitPackedQuery(source, query, { ...base, candidates: 1 })).toEqual(limit("candidates"));
+  expect((await queryPackedMesh(source, nearest, base)).ok).toBe(true);
+  const initial = await accepted(source, query);
+  expect(initial.work).toMatchObject({ candidates: 2, segments: 1, ambiguousFaces: 1, reportBytes: 1024 + 224 + 8 });
+  expect(await queryPackedMesh(source, query, base)).toEqual(initial);
+  for (const key of ["segments", "ambiguousFaces", "reportBytes", "candidates"] as const) {
+    const limits = { ...initial.work, [key]: initial.work[key] - 1 };
+    expect(await queryPackedMesh(source, query, limits)).toEqual(limit(key));
+  }
+  expect(await queryPackedMesh(source, query, { ...base, reportBytes: 1024 + 223 })).toEqual(limit("reportBytes"));
+  expect(admitPackedQuery(source, query, { ...base, segments: segments + 1 })).toEqual(limit("segments"));
+  expect(admitPackedQuery(source, query, { ...base, ambiguousFaces: ambiguousFaces + 1 })).toEqual(limit("ambiguousFaces"));
+  expect(await queryPackedMesh(source, query, initial.work)).toEqual(initial);
+});
+
+test("a dense cross-section at the segment ceiling succeeds; one more hit refuses the entire report", async () => {
+  const points: Point[] = [[0, 0, -1], [2, 0, 1], [0, 2, 1]];
+  const ids = Array.from({ length: 3 * queryLimits.segments }, (_, i) => i % 3);
+  const query = cut(horizontal(0));
+  const result = await accepted(pack(points, ids), query);
+  expect(result.work.segments).toBe(queryLimits.segments);
+  const over = pack(points, [...ids, 0, 1, 2]);
+  expect(await queryPackedMesh(over, query, queryLimits)).toEqual(limit("segments"));
+});
+
+test("reject invalid planes and stale geometry; snapshot both plane triples and budgets before hashing", async () => {
+  for (const plane of [
+    { origin: [1e7, 0, 0], normal: [1, 0, 0] }, { origin: [0, 0, 0], normal: [0, 0, 0] },
+    { origin: [0, 0, 0], normal: [NaN, 0, 0] }, { origin: [1, 2], normal: [0, 1, 0] },
+  ] as const) {
+    expect(admitPackedQuery(floor, cut(plane as Plane), queryLimits)).toEqual({ ok: false, reason: "invalid-query" });
+  }
+  const origin: [number, number, number] = [1, 0, 0], normal: [number, number, number] = [1, 1, 0];
+  const query = cut({ origin, normal });
+  const limits = { ...queryLimits, segments: 1 };
+  const pending = queryPackedMesh(floor, query, limits);
+  origin[0] = 10;
+  normal[1] = 0;
+  limits.segments = 0;
+  expect(await pending).toMatchObject({
+    ok: true, report: { segments: [{ face: 0, start: [1, 0, 0], end: [0, 1, 0] }] },
+  });
+  const changed = sheets([0]);
+  const stale = queryPackedMesh(changed, query, queryLimits);
+  changed.bytes[8] = 1;
+  expect(await stale).toEqual({ ok: false, reason: "source-mismatch" });
+  const broken = pack([[1, 0, 0], [1, 0, 0], [1, 2, 0]]);
+  expect(await queryPackedMesh(broken, query, queryLimits)).toEqual({ ok: false, reason: "invalid-mesh" });
 });
