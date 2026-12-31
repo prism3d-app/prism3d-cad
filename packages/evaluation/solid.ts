@@ -2,6 +2,8 @@ import type { Failure, Recipe, Repair, Source } from "./protocol";
 import { constructProfile, finish, type FeatureKernel } from "./features";
 import { isProfile, readProfile } from "./profile";
 import { revolveProfile } from "./profile-turn";
+import { isSections, readSections } from "./sections";
+import { makeSections } from "./section-checks";
 import { prismFaces, type Profile } from "./profile-wire";
 import { isFinish, readSelection } from "./prism-selection";
 import { finishEdge } from "./prism-edge";
@@ -251,6 +253,14 @@ async function finishPrism(k: SolidKernel, recipe: Recipe, sources: readonly Blo
   return body(pick.inputId, typeof result === "number" ? oneResult(k, result) : result);
 }
 
+async function fromSections(k: SolidKernel, recipe: Recipe, sources: readonly Blob[]): Promise<Built> {
+  const pair = await readSections(recipe, sources);
+  if (typeof pair === "string") return { ok: false, reason: pair };
+  if ("reason" in pair) return { ok: false, ...pair };
+  const result = makeSections(k, pair);
+  return body(recipe.outputs[0]!.id, typeof result === "number" ? oneResult(k, result) : result);
+}
+
 async function fromSketch(k: SolidKernel, recipe: Recipe, sources: readonly Blob[]): Promise<Built> {
   const checked = await readProfile(recipe, sources);
   if (typeof checked === "string") return { ok: false, reason: checked };
@@ -281,6 +291,7 @@ async function fromBodies(k: SolidKernel, recipe: Recipe, sources: readonly Blob
 
 export async function buildSolid(k: SolidKernel, recipe: Recipe, sources: readonly Blob[]): Promise<Built> {
   const { operation, inputs } = recipe;
+  if (isSections(operation)) return fromSections(k, recipe, sources);
   if (isProfile(operation)) return fromSketch(k, recipe, sources);
   if (isFinish(operation)) return finishPrism(k, recipe, sources);
   if (inputs.length === 0) return construct(k, recipe);

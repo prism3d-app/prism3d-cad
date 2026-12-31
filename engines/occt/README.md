@@ -62,6 +62,7 @@ stated otherwise. No extra parameters or references are accepted.
 | `solid.extrude-profile` | Three [solved profile inputs](#extrude-a-solved-profile). Extrude the selected directed wire by `distanceMm` along +Z. |
 | `solid.cut-profile` | One origin-based blank, then the three [profile inputs](#cut-or-revolve-a-solved-profile). Cut from `stock/bottom` along +Z by `distanceMm` or `through: 1`. |
 | `solid.revolve-profile` | Three [profile inputs](#cut-or-revolve-a-solved-profile) with a directed axis on the binding. Turn the section by `angleDeg`. |
+| `solid.sweep-profile`, `solid.loft-profiles` | [Two placed solves](#sweep-or-loft-two-placed-solves), no parameters. Select one straight path or two ordered section wires. |
 | `solid.fillet-profile`, `solid.chamfer-profile` | [Pristine extrusion and selection](#finish-a-named-prism-edge). Round one cap/wall edge by `radiusMm` or bevel by `distanceMm`. |
 | `solid.enclosure` | No inputs. Same three dimensions plus `wallMm` for the floor and sides, open at +Z. |
 | `solid.bracket` | No inputs. Same three dimensions plus `thicknessMm` for both legs, `centerXMm`, `centerYMm`, `radiusMm`, `depthMm`. The upright begins at x=0. Cut down from the foot's upper face; full thickness means through. |
@@ -258,6 +259,60 @@ and the gap at 359.99° from 360°. Check cold replay bytes, stale stock
 and solve, split and ambiguous bottoms, invalid axes, cancellation, limits
 and recovery. The native reader independently checks validity, volume and
 bounds of all returned example B-reps. This does not admit a runtime.
+
+## Sweep or loft two placed solves
+
+Negotiate `solid.sweep-profile/1` or `solid.loft-profiles/1` separately from
+the square presets. Both take `parameters: {}`, six ordered inputs, and one
+caller-named `solid.occt.binary.v4` output. The first and second **roles**
+are `section`, `path` for sweep or `start`, `end` for loft. For each role,
+in this order:
+
+| Occurrence ID | Representation | Placement and selection |
+| --- | --- | --- |
+| `<role>/source` | `sketch.constraints.v1` | Original design mm; ordered outer line IDs or `[lineId, fromId, toId]` for the path |
+| `<role>/solution` | `sketch.solution.v1` | Local mm; explicit frame below, no references |
+| `<role>/binding` | `sketch.profile.v1` | Design mm; original `ProfileBinding` with `clockwiseHole: null`, no references |
+
+Use the [same solve checks and byte limits](#extrude-a-solved-profile)
+independently: two distinct sketch steps, 336 KiB total inputs, 256 KiB
+output, 1 GiB working reservation, 0.001 mm minimum tolerance and 15 s
+per operation. Validate each fixed solve and rank in sketch coordinates.
+The original solve recipe and solution bytes remain unchanged. **Only**
+the solution occurrence in the solid recipe has `space: "local"`. Apply
+its [3×4 transform](../../docs/evaluation.md) once. Each translation
+component is within ±10,000 mm. No implicit frames or preplacement.
+
+- **Sweep:** use `[1,0,0,x, 0,1,0,y, 0,0,1,z]` for the section and
+  `[1,0,0,x, 0,0,-1,y, 0,1,0,z]` for the path, with independent translations.
+  Select one straight authored path line in a two-point sketch. Its placed
+  start must lie on the section plane and at least 0.001 mm inside every
+  wall. Travel exactly along +Z or −Z for 0.01–1000 mm. A separately
+  authored negative path is valid; swapping its endpoint witnesses is not.
+  Reject misplaced starts and unsupported bends, crossings, guides,
+  twist or scaling instead of reanchoring or approximating the path.
+- **Ruled loft:** use the section frame above twice, with the end plane
+  0.01–1000 mm above the start. Pair directed lines **by position in the
+  two authored selections**. Require the same strictly convex straight
+  outline up to positive uniform scale and translation (1e−7 mm coordinate
+  check). No rotation, cyclic realignment, holes or smoothing. Labels may
+  differ between sketches. The worker checks that both caps and every
+  wall have their actual expected straight boundaries, including the
+  connectors. Volume or matching cap sets alone do not prove correspondence.
+
+The host retains both solve receipts, selected item IDs scoped by sketch,
+frames, pins and revision. Recheck the exact invocation, generation and
+authority at adoption. Never adopt partial or stale results. A located
+refusal names the affected role, not a new saved face number.
+
+The separately timed [packed batch](path.mjs) has a 30 s ceiling. It sweeps
+a clipped 112 mm² pentagon at (5, 7, 3) by +10, +14 and −10 mm. The ruled
+loft ends at (7, 9, 15) with scales 1/2 and 3/4, giving 784 and 1036 mm³.
+Reimport the six solids including cold replay, check connected walls, signed
+sections, volume and bounds and add them to native readback. Exercise
+stale solutions, role substitution, shifted and reversed selections,
+off-plane start, cancellation and budget refusal. These limits describe
+the tested subset, not general path or blend support.
 
 ## Finish a named prism edge
 

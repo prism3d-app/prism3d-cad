@@ -60,7 +60,7 @@ function cutout(inputId: string, circle: string, problem: Problem, xy: Float64Ar
   return { edges, hole: { id: circle, center, radius }, area: area(edges) - Math.PI * radius ** 2 };
 }
 
-function selectedAxis(binding: Source, problem: Problem, points: Map<number, Point>): Edge | Repair {
+export function directedLine(binding: Source, problem: Problem, points: Map<number, Point>): Edge | Repair {
   const [id, from, to] = binding.references;
   const selection = { inputId: binding.id, reference: id! };
   const line = problem.lines.get(id!);
@@ -90,11 +90,16 @@ function section(source: Source, problem: Problem, xy: Float64Array, circle: str
   return cutout(id, circle, problem, xy, edges);
 }
 
-export function wire(source: Source, problem: Problem, xy: Float64Array, circle: string | null, binding: Source) {
+export function sketchPoints(problem: Problem, xy: Float64Array) {
   const points = new Map<number, Point>();
   for (const i of problem.slots.values()) points.set(i, { x: xy[i]!, y: xy[i + 1]!, z: 0 });
+  return points;
+}
+
+export function wire(source: Source, problem: Problem, xy: Float64Array, circle: string | null, binding: Source) {
+  const points = sketchPoints(problem, xy);
   if (!binding.references.length) return section(source, problem, xy, circle, points, problem.lines);
-  const axis = selectedAxis(binding, problem, points);
+  const axis = directedLine(binding, problem, points);
   if ("reason" in axis) return axis;
   const lines = new Map(problem.lines);
   lines.delete(axis.id);

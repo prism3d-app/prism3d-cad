@@ -3,6 +3,7 @@ import { sha256, type Pins, type Recipe, type Reply, type Signature } from "./pr
 import { buildSolid, type SolidKernel } from "./solid";
 import { bodyLimit, bore, solidSession, xyz, type SolidRequest } from "./solid-worker";
 import { isProfile, profileAdmission, profileInputs } from "./profile";
+import { isSections, sectionsAdmission } from "./sections";
 import { isFinish, prismSelectionFormat, selectionAdmission } from "./prism-selection";
 import { isOccurrence, keepsSeed, occurrenceAdmission } from "./occurrences";
 
@@ -22,6 +23,8 @@ const definitions = [
   operation("extrude-profile", profileInputs, []),
   operation("cut-profile", [brepFormat, ...profileInputs], []),
   operation("revolve-profile", profileInputs, []),
+  operation("sweep-profile", [...profileInputs, ...profileInputs], []),
+  operation("loft-profiles", [...profileInputs, ...profileInputs], []),
   operation("fillet-profile", [brepFormat, ...profileInputs, prismSelectionFormat], ["radiusMm"]),
   operation("chamfer-profile", [brepFormat, ...profileInputs, prismSelectionFormat], ["distanceMm"]),
   operation("revolve", [], ["innerMm", "outerMm", "heightMm", "angleDeg"]),
@@ -85,6 +88,7 @@ function validParameters(recipe: Recipe) {
 function admission(recipe: Recipe) {
   if (isOccurrence(recipe.operation)) return occurrenceAdmission(recipe) ? undefined : "unsupported";
   if (isProfile(recipe.operation)) return profileAdmission(recipe);
+  if (isSections(recipe.operation)) return sectionsAdmission(recipe);
   if (!validParameters(recipe)) return "unsupported";
   if (isFinish(recipe.operation)) return selectionAdmission(recipe);
   return validRoles(recipe) ? undefined : "unsupported";
