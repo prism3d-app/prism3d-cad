@@ -6,7 +6,7 @@ function profile(t: number, organic: boolean) {
   return 1 + 8 * bump(0.29, 0.24) + 6 * bump(0.76, 0.16);
 }
 
-export function loft(organic: boolean) {
+export function loft(organic: boolean, constantRadius?: number) {
   const { sides, rings, height } = organic
     ? { sides: 100, rings: 500, height: 36 }
     : { sides: 50, rings: 100, height: 24 };
@@ -31,7 +31,7 @@ export function loft(organic: boolean) {
   for (let i = 0; i < sides; i++) area += shape(i) * shape(i + 1) * Math.sin(angle) / 2;
   let previous = 0, volume = 0;
   for (let j = 0; j < rings; j++) {
-    const r = profile(j / (rings - 1), organic);
+    const r = constantRadius ?? profile(j / (rings - 1), organic);
     if (j) volume += area * step * (r * r + r * previous + previous * previous) / 3;
     for (let i = 0; i < sides; i++) {
       point(r * shape(i) * Math.cos(i * angle), r * shape(i) * Math.sin(i * angle), j * step);
@@ -70,8 +70,7 @@ export function overlap() {
 
 // 60k distinct vertices just inside the admission envelope. The open
 // perimeter exceeds the diagnostic ceiling even though the projection fits.
-export function openStrip() {
-  const columns = 10_000, rows = 6;
+export function openStrip(columns = 10_000, rows = 6, height = 0) {
   const vertices = columns * rows, faces = 2 * (columns - 1) * (rows - 1);
   const bytes = new Uint8Array(8 + 12 * (vertices + faces));
   new Uint32Array(bytes.buffer, 0, 2).set([vertices, faces]);
@@ -80,7 +79,7 @@ export function openStrip() {
   let offset = 0;
   for (let i = 0; i < vertices; i++) {
     const x = Math.floor(i / rows), y = i % rows;
-    xyz.set([x / 64, y / 64, 0], i * 3);
+    xyz.set([x / 64, y / 64, height], i * 3);
     if (x === columns - 1 || y === rows - 1) continue;
     indices.set([i, i + rows, i + rows + 1, i, i + rows + 1, i + 1], offset);
     offset += 6;
