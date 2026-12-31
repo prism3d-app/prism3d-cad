@@ -124,6 +124,20 @@ function execute(query: MeshQuery, copies: Uint8Array[], errors: number[], work:
   }
 }
 
+function currentCopies(inputs: PackedSurface[], views: PackedSurface[], copies: (Uint8Array | undefined)[]) {
+  const verified: Uint8Array[] = [];
+  for (const [i, copy] of copies.entries()) {
+    if (!copy || !current(inputs[i]!, views[i]!, copy)) return;
+    verified.push(copy);
+  }
+  return verified;
+}
+
+function current(source: PackedSurface, view: PackedSurface, copy: Uint8Array) {
+  return source.bytes === view.bytes && source.sha256 === view.sha256
+    && source.errorMm === view.errorMm && unchanged(view.bytes, copy);
+}
+
 /** One worker invocation; do not adopt a reply without checking the current revision. */
 export async function queryPackedMesh(
   source: PackedSurface, request: MeshQuery, requested: QueryLimits,
@@ -138,15 +152,7 @@ export async function queryPackedMesh(
   if ("other" in query && (!("other" in request) || request.other !== query.other)) {
     return { ok: false, reason: "source-mismatch" };
   }
-  const verified: Uint8Array[] = [];
-  for (const [i, copy] of copies.entries()) {
-    if (!copy || !current(inputs[i]!, views[i]!, copy)) return { ok: false, reason: "source-mismatch" };
-    verified.push(copy);
-  }
+  const verified = currentCopies(inputs, views, copies);
+  if (!verified) return { ok: false, reason: "source-mismatch" };
   return execute(query, verified, views.map(s => s.errorMm), admission.work, limits);
-}
-
-function current(source: PackedSurface, view: PackedSurface, copy: Uint8Array) {
-  return source.bytes === view.bytes && source.sha256 === view.sha256
-    && source.errorMm === view.errorMm && unchanged(view.bytes, copy);
 }

@@ -1,5 +1,5 @@
 import { boxDistanceSquared, type Triangle, type Vector } from "./geometry.ts";
-import { nearer, type Squared } from "./distance.ts";
+import { preferred, type Squared } from "./distance.ts";
 import { centroidSum } from "./probes.ts";
 
 type Bounds = Pick<Triangle, "box">;
@@ -45,16 +45,12 @@ export interface Match {
 type Lower = (target: Bounds) => bigint;
 type Score = (face: Triangle) => Squared;
 
-function better(best: Match | undefined, gap: Squared, face: number) {
-  return !best || nearer(gap, best.gap) || (face < best.face && !nearer(best.gap, gap));
-}
-
 function scan(leaf: Triangle[], lower: Lower, score: Score, charge: Charge, best?: Match) {
   for (const face of leaf) {
     charge("candidates");
     if (best && lower(face) * best.gap.d > best.gap.n) continue;
     const gap = score(face);
-    if (better(best, gap, face.face)) best = { gap, face: face.face };
+    if (!best || preferred(gap, face.face, best.gap, best.face)) best = { gap, face: face.face };
   }
   return best;
 }
@@ -106,6 +102,14 @@ function greater(a: Fraction, b: Fraction) {
   return a.n * b.d > b.n * a.d;
 }
 
+function restrict(low: Fraction | undefined, high: Fraction | undefined, a: bigint, b: bigint, d: bigint) {
+  const { start, end } = slab(a, b, d);
+  return {
+    low: !low || greater(start, low) ? start : low,
+    high: !high || greater(high, end) ? end : high,
+  };
+}
+
 // Test the complete line through the centroid (both ray directions).
 // Numerators use three times the coordinates, denominators stay positive.
 function crosses(node: Bounds, origin3: Vector, direction: Vector) {
@@ -117,9 +121,7 @@ function crosses(node: Bounds, origin3: Vector, direction: Vector) {
       if (a > 0n || b < 0n) return false;
       continue;
     }
-    const { start, end } = slab(a, b, d);
-    if (!low || greater(start, low)) low = start;
-    if (!high || greater(high, end)) high = end;
+    ({ low, high } = restrict(low, high, a, b, d));
     if (greater(low, high)) return false;
   }
   return true;

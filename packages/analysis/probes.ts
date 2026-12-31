@@ -1,5 +1,5 @@
 import { dot, sub, type Triangle, type Vector } from "./geometry.ts";
-import { lengthMm, nearer } from "./distance.ts";
+import { lengthMm, preferred } from "./distance.ts";
 
 // Keep the centroid as a sum of three vertices. Solve for the signed ray
 // parameter and test the intersection against all half-spaces before division.
@@ -38,8 +38,7 @@ export function probe(face: Triangle, targets: Iterable<Triangle>) {
     if (!hit) continue;
     const side = hit.outward ? "outward" : "inward";
     const previous = nearest[side];
-    if (!previous || nearer(hit.squared, previous.squared) ||
-      (hit.face < previous.face && !nearer(previous.squared, hit.squared))) nearest[side] = hit;
+    if (!previous || preferred(hit.squared, hit.face, previous.squared, previous.face)) nearest[side] = hit;
   }
   return { thickness: distance(nearest.inward), gap: distance(nearest.outward) };
 }

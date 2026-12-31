@@ -146,6 +146,16 @@ async function packed(bytes: Uint8Array<ArrayBuffer>) {
   return { bytes, errorMm: 0, sha256: await digest(bytes) };
 }
 
+async function querySamples(body: PackedSurface, query: MeshQuery) {
+  const samples = [];
+  for (let i = 0; i < 5; i++) {
+    const { response, copyMs, elapsedMs } = await queryJob(body, query);
+    if (response === "cancelled" || !response.result.ok) throw new Error(JSON.stringify(response));
+    samples.push({ ...response, copyMs, elapsedMs });
+  }
+  return samples;
+}
+
 export async function queries(separated: boolean) {
   const shift = separated ? 1 / 128 : 0;
   const source = await packed(openStrip(101, 51));
@@ -163,13 +173,7 @@ export async function queries(separated: boolean) {
   const cylinder = await packed(loft(false, 8).bytes);
   for (const query of requests) {
     const body = query.kind === "probe" ? cylinder : source;
-    const samples = [];
-    for (let i = 0; i < 5; i++) {
-      const { response, copyMs, elapsedMs } = await queryJob(body, query);
-      if (response === "cancelled" || !response.result.ok) throw new Error(JSON.stringify(response));
-      samples.push({ ...response, copyMs, elapsedMs });
-    }
-    runs.push(samples);
+    runs.push(await querySamples(body, query));
   }
   return {
     runs, cancelMs: interrupted.elapsedMs, refusal: limited.response.result, shift,

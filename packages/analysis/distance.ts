@@ -15,6 +15,10 @@ export function nearer(a: Squared, b: Squared) {
   return a.n * b.d < b.n * a.d;
 }
 
+export function preferred(a: Squared, id: number, b: Squared, previous: number) {
+  return nearer(a, b) || (id < previous && !nearer(b, a));
+}
+
 export function lengthMm({ n, d }: Squared) {
   return Math.sqrt(Number(n / d)) / scale;
 }
