@@ -172,8 +172,27 @@ async function detail(page) {
   };
 }
 
+async function pocket(page) {
+  const result = await page.evaluate(async () => (await import("/dense-pocket.js")).pocket());
+  assert.deepEqual(result.crossing, { ok: false, reason: "threat" });
+  assert.equal(result.evidence.length, 1);
+  const plan = result.evidence[0];
+  for (const report of [plan.original, plan.current, plan.candidate]) {
+    assert.ok(Math.abs(report.opening.measuredDiameterMm - Math.cos(Math.PI / 32)) < 1e-6);
+    assert.equal(report.clearance.distanceMm, 0.125);
+    assert.equal(report.deviationUpperMm, 0);
+    assert.equal(report.faces.length, 160);
+  }
+  assert.deepEqual(plan.original.faces, plan.candidate.faces);
+  assert.equal(result.work.faces, 3 * 24_128 + 2 + 12);
+  assert.ok(result.replyBytes <= result.work.reportBytes);
+  const { evidence, ...summary } = result;
+  return { ...summary, diameterMm: plan.candidate.opening.measuredDiameterMm, gap: plan.candidate.clearance };
+}
+
 function runFixture(page) {
   switch (fixture) {
+    case "pocket": return pocket(page);
     case "detail": return detail(page);
     case "brushes": return brushes(page);
     case "cold-1":
@@ -195,7 +214,7 @@ try {
   const page = await browser.newPage({ offline: true });
   const origin = "https://inspect.invalid";
   await page.route(`${origin}/`, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
-  for (const name of ["dense.js", "dense-worker.js", "dense-brush.js", "dense-detail.js"]) {
+  for (const name of ["dense.js", "dense-worker.js", "dense-brush.js", "dense-detail.js", "dense-pocket.js"]) {
     await page.route(`${origin}/${name}`, route => route.fulfill({ path: `target/dense/${name}` }));
   }
   await page.goto(`${origin}/`);

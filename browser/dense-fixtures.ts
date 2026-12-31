@@ -1,6 +1,6 @@
 // Original closed lofts. The independent volume is the sum of frusta
 // between scaled copies of a common cross-section, before float32 rounding.
-function profile(t: number, organic: boolean) {
+export function profile(t: number, organic: boolean) {
   if (!organic) return t < 0.2 || t > 0.8 ? 8 : 5;
   const bump = (at: number, width: number) => Math.exp(-(((t - at) / width) ** 2));
   return 1 + 8 * bump(0.29, 0.24) + 6 * bump(0.76, 0.16);
