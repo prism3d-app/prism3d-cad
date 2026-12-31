@@ -68,13 +68,22 @@ test("a full 36 mm loft has 24 blank rows on each end and needs every triangle",
 });
 
 test("unchanged rasters do not end a gap in visible feedback", () => {
-  const frames = Array.from({ length: 59 }, (_, i) => 20 * (i + 1));
-  expect(responses(frames, [], [], 70)).toEqual({
+  const frames = Array.from({ length: 59 }, (_, i) => ({
+    timeMs: 20 * (i + 1), ageMs: 4, outline: false, shaded: false,
+  }));
+  expect(responses(frames, 70)).toMatchObject({
     durationMs: 1200, changed: 0, firstMs: null, firstFeedbackMs: null,
     maxAgeMs: null, longestGapMs: 1200, longestFrameGapMs: 20,
+    shading: { changed: 0, firstFeedbackMs: null, longestGapMs: 1200 },
   });
-  expect(responses(frames, [200, 900], [4, 8], 70)).toMatchObject({
+  frames[4]!.shaded = true;
+  frames[9]!.outline = true;
+  frames[24]!.shaded = true;
+  frames[44] = { timeMs: 900, ageMs: 8, outline: true, shaded: true };
+  expect(responses(frames, 70)).toMatchObject({
     changed: 2, firstMs: 200, firstFeedbackMs: 270, longestGapMs: 700, longestFrameGapMs: 20, maxAgeMs: 8,
+    shading: { changed: 3, firstFeedbackMs: 170, longestGapMs: 400 },
+    combined: { changed: 4, firstFeedbackMs: 170, longestGapMs: 400 },
   });
 });
 

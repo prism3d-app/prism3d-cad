@@ -213,7 +213,6 @@ function observe(draw: ReturnType<typeof renderer>, trace: Trace) {
     const other = contour(pixels, 1, camera.framing);
     if (difference(reference, other) || maxLightError(base, pixels, 1)) throw Error("Changed shared occurrence");
     const edge = contour(pixels, 0, camera.framing);
-    if (!sample && maxLightError(base, pixels, 0)) throw Error("Stale shading");
     if (tool.symmetry === "none" && difference(reference.subarray(height), edge.subarray(height))) {
       throw Error("Changed opposite edge");
     }
@@ -223,7 +222,11 @@ function observe(draw: ReturnType<typeof renderer>, trace: Trace) {
     [previous, pixels] = [pixels, previous];
     return { edge, captured, displacement: difference(reference, edge), error, pixels: previous, lit };
   }
-  return { capture, baseline: reference, base, timing };
+  function clear() {
+    const frame = capture(0);
+    if (frame.displacement || maxLightError(base, frame.pixels, 0)) throw Error("Stale Draw effect");
+  }
+  return { capture, clear, baseline: reference, base, timing };
 }
 
 type Observation = ReturnType<typeof observe>;
@@ -248,24 +251,28 @@ export function projectionControl(points: Float32Array, camera: Camera, tool: To
   return { changed: updates.length, longestGapMs: longestGap(updates) };
 }
 
-export function responses(frames: number[], updates: number[], ages: number[], preparationMs: number) {
+type Frame = { timeMs: number; ageMs: number; outline: boolean; shaded: boolean };
+
+export function responses(frames: Frame[], preparationMs: number) {
+  const time = (frame: Frame) => frame.timeMs;
+  const updates = frames.filter(frame => frame.outline);
+  function feedback(events: Frame[]) {
+    return { changed: events.length, longestGapMs: longestGap(events.map(time)),
+      firstFeedbackMs: events.length ? preparationMs + events[0]!.timeMs : null };
+  }
   return {
-    ...feedback(updates, preparationMs), durationMs, firstMs: updates[0] ?? null,
-    longestFrameGapMs: longestGap(frames),
-    maxAgeMs: ages.length ? Math.max(...ages) : null,
+    ...feedback(updates), durationMs, firstMs: updates[0]?.timeMs ?? null,
+    longestFrameGapMs: longestGap(frames.map(time)),
+    maxAgeMs: updates.length ? Math.max(...updates.map(frame => frame.ageMs)) : null,
+    shading: feedback(frames.filter(frame => frame.shaded)),
+    combined: feedback(frames.filter(frame => frame.outline || frame.shaded)),
   };
 }
 
-function feedback(times: number[], preparationMs: number) {
-  return { changed: times.length, longestGapMs: longestGap(times),
-    firstFeedbackMs: times.length ? preparationMs + times[0]! : null };
-}
-
-async function motion({ capture, baseline, base }: Observation, current: () => boolean, gestureStart: number) {
+async function motion({ capture, clear, baseline, base }: Observation, current: () => boolean, gestureStart: number) {
   let submitted = 0, draws = 0, maxTraceErrorPx = 0;
   let previous = baseline;
-  const frames: number[] = [], updates: number[] = [], ages: number[] = [];
-  const shaded: number[] = [], combined: number[] = [];
+  const frames: Frame[] = [];
   let pixels = base;
   // Fixed wall-clock trace. In particular, a blocked compositor/readback
   // cannot stretch a 1.2 s gesture by starving a setInterval input source.
@@ -282,26 +289,19 @@ async function motion({ capture, baseline, base }: Observation, current: () => b
       const { edge, captured, displacement, error, lit } = frame;
       pixels = frame.pixels;
       maxTraceErrorPx = Math.max(maxTraceErrorPx, error);
-      const changed = displacement && difference(previous, edge);
+      const outline = displacement > 0 && difference(previous, edge) > 0;
       previous = edge;
-      // Keep the final contour for cold comparison, never as motion feedback.
-      if (captured >= start + durationMs) continue;
-      frames.push(captured - start);
-      if (lit) shaded.push(captured - start);
-      if (changed || lit) combined.push(captured - start);
-      if (changed) {
-        updates.push(captured - start);
-        ages.push(captured - start - submitted * intervalMs);
-      }
+      // Keep the final raster for cold comparison, never as motion feedback.
+      const timeMs = captured - start;
+      if (timeMs < durationMs) frames.push({ timeMs, ageMs: timeMs - submitted * intervalMs, outline, shaded: lit > 0 });
     }
     const finalMs = performance.now() - start - durationMs;
     const preparationMs = start - gestureStart;
     return { samples, maxTraceErrorPx, superseded: samples - draws, finalMs, edge: previous, pixels,
       preparationMs, finalLitPixels: lightChanges(base, base, pixels),
-      shading: feedback(shaded, preparationMs), combined: feedback(combined, preparationMs),
-      ...responses(frames, updates, ages, preparationMs) };
+      ...responses(frames, preparationMs) };
   } finally {
-    if (capture(0).displacement) throw Error("Stale Draw effect");
+    clear();
   }
 }
 
