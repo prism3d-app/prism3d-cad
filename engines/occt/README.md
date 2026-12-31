@@ -62,6 +62,7 @@ stated otherwise. No extra parameters or references are accepted.
 | `solid.extrude-profile` | Three [solved profile inputs](#extrude-a-solved-profile). Extrude the selected directed wire by `distanceMm` along +Z. |
 | `solid.cut-profile` | One origin-based blank, then the three [profile inputs](#cut-or-revolve-a-solved-profile). Cut from `stock/bottom` along +Z by `distanceMm` or `through: 1`. |
 | `solid.revolve-profile` | Three [profile inputs](#cut-or-revolve-a-solved-profile) with a directed axis on the binding. Turn the section by `angleDeg`. |
+| `solid.fillet-profile`, `solid.chamfer-profile` | [Pristine extrusion and selection](#finish-a-named-prism-edge). Round one cap/wall edge by `radiusMm` or bevel by `distanceMm`. |
 | `solid.enclosure` | No inputs. Same three dimensions plus `wallMm` for the floor and sides, open at +Z. |
 | `solid.bracket` | No inputs. Same three dimensions plus `thicknessMm` for both legs, `centerXMm`, `centerYMm`, `radiusMm`, `depthMm`. The upright begins at x=0. Cut down from the foot's upper face; full thickness means through. |
 | `solid.import` | One `solid.step` Part 21 input, no parameters. OCCT must read one valid solid, not an assembly. The STEP reader performs file-unit conversion; no caller transform. |
@@ -255,6 +256,68 @@ and the gap at 359.99° from 360°. Check cold replay bytes, stale stock
 and solve, split and ambiguous bottoms, invalid axes, cancellation, limits
 and recovery. The native reader independently checks validity, volume and
 bounds of all returned example B-reps. This does not admit a runtime.
+
+## Finish a named prism edge
+
+Negotiate `solid.fillet-profile/1` or `solid.chamfer-profile/1` separately
+from the box presets. Both take **five ordered design-mm inputs**, no
+transforms. Return one `solid.occt.binary.v4` output with the stock ID:
+
+1. The exact pristine `solid.occt.binary.v4` output of a current
+   `solid.extrude-profile/1` (≤256 KiB). Supply two **unordered** references:
+   `pad/end` or `pad/start`, and `pad/side/front`. Here `pad` is the
+   producing extrusion step, `front` the selected sketch line ID.
+2. The same three [profile ports](#extrude-a-solved-profile) as the
+   extrusion, in the same order, with the same bytes and references.
+   Use a strictly convex straight outline **without a hole**.
+3. `feature/selection`, `solid.prism-selection.v1`, ≤128 KiB, no references.
+   Encode only these fields as compact UTF-8 JSON. Import `PrismSelection`
+   and `prismSelectionFormat` from `@prism3d/cad/occt`:
+
+```ts
+const pick: PrismSelection = {
+  extrudeJson, // exact string evaluated, not JSON.stringify of parsed provenance
+  recipeSha256: extrusion.provenance.recipeSha256,
+  bodySha256: stock.sha256,
+  producer: "pad", sketchStep: "panel", item: "front", from: "a", to: "b",
+};
+```
+
+This is an invocation witness, **not** a new saved edge reference. The host
+checks the adopted extrusion, producing step, sketch receipt and grant at
+dispatch and adoption. Derive ordered `from` and `to` only from the named
+line in that same sketch revision, never from pick order or curve traversal.
+`producer` and `item` are single path components. Do not send a pick with
+`near`, `place` or selection rules by stripping its qualifiers. Those picks,
+derived bodies, imported stock and multi-edge operations are unsupported.
+
+Require the same OCCT pins and tolerance (≥0.001 mm) as the extrusion.
+Reserve up to 552 KiB of aggregate input, one 256 KiB output and 1 GiB
+working memory; the packed examples fit a 512 KiB input budget and 15 s
+per invocation. The worker rechecks the original solve, replays the
+extrusion and requires byte equality **before** reimporting the stock.
+Resolve one cap and one wall per origin, then their single shared line
+with the expected two endpoints. Neither handles nor face positions persist.
+Use only `{radiusMm}` or `{distanceMm}` respectively, 0.01–1000 mm. Leave
+at least 0.001 mm of depth and distance to every nonincident vertex
+measured from the selected side's supporting line.
+
+Refuse lost references as `missing-reference`, reversed witnesses and
+impossible sizes as `invalid-feature`, multiple candidates and converging
+wall origins as `ambiguous-reference`. Only a measured partition of the
+selected straight span warrants `split-reference`. A different stock
+digest cannot establish split or merge history. Keep the previous good
+result separately; correct the selection or dimensions and retry cold.
+
+The [packed example](edge.mjs) changes a clipped pentagon's length from
+40 to 48 mm at (4, 4), height 8 mm. A 2 mm end/front fillet removes
+`length × (4 − π)` mm³, a 2 mm chamfer `length × 2` mm³. Test both
+reference orders, probe the modified corner, adjacent edge and opposite
+cap, check all eight faces and reimport the exact B-reps natively.
+Reject a swapped body even with a matching replacement digest, invalid
+radius and reversed witness. Check budget refusal, cancellation and retry.
+Synthetic incidence tests cover ambiguous, partitioned and merged
+candidates; they are not claims of general persistent topology history.
 
 ## Reproduction and limits
 

@@ -28,7 +28,7 @@ export function isProfile(operation: string) {
   return ["solid.extrude-profile", "solid.cut-profile", "solid.revolve-profile"].includes(operation);
 }
 
-function profilePorts(inputs: readonly Source[], axis: boolean) {
+export function profilePorts(inputs: readonly Source[], axis: boolean) {
   if (inputs.length !== roles.length) return "unsupported";
   if (inputs.some((s, i) => s.bytes > limits[i]!)) return "limit";
   if (!inputs.every(role)) return "unsupported";
@@ -58,7 +58,7 @@ export function profileAdmission(recipe: Recipe) {
   return profilePorts(rest, false);
 }
 
-function json(bytes: ArrayBuffer, compact = false): unknown {
+export function json(bytes: ArrayBuffer, compact = false): unknown {
   try {
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     const value: unknown = JSON.parse(text);
@@ -139,7 +139,8 @@ function solved(problem: Problem, value: unknown) {
   return residual !== undefined && residual === value["maxResidualMm"] ? xy : undefined;
 }
 
-type Checked = Profile | Repair | "unsupported" | "limit";
+export type SolvedProfile = Profile & { sketchStep: string; lines: NonNullable<Problem["sketch"]["lines"]> };
+type Checked = SolvedProfile | Repair | "unsupported" | "limit";
 
 async function readSolve(request: Recipe, bytes: ArrayBuffer) {
   const info = json(bytes, true);
@@ -162,7 +163,10 @@ function resolve(request: Recipe, solve: Recipe, source: ArrayBuffer, solution: 
   if ("reason" in problem) return locate(request, problem);
   if (problem.sketch.translation || problem.sketch.guides) return "unsupported";
   const xy = solved(problem, json(solution));
-  return xy ? wire(request.inputs[0]!, problem, xy, circle, request.inputs[2]!) : "unsupported";
+  if (!xy) return "unsupported";
+  const profile = wire(request.inputs[0]!, problem, xy, circle, request.inputs[2]!);
+  if (typeof profile === "string" || "reason" in profile) return profile;
+  return { ...profile, sketchStep: solve.inputs[0]!.id, lines: problem.sketch.lines! };
 }
 
 /** The evaluator has verified the complete source list and its exact byte digests. */

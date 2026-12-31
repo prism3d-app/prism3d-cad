@@ -121,32 +121,37 @@ function circleWall(k: SolidKernel, face: number, { center, radius }: Hole, dept
     && near(box.zmin, 0) && near(box.zmax, depth);
 }
 
-function uniqueFaces(faces: number[]) {
-  const used = new Set<number>();
-  return (matches: (face: number) => boolean) => {
-    const hits = faces.filter(matches);
-    if (hits.length !== 1 || used.has(hits[0]!)) return false;
-    used.add(hits[0]!);
-    return true;
-  };
-}
-
 function cap(k: SolidKernel, face: number, z: number) {
   const b = k.getBoundingBox(face);
   return near(b.zmin, z) && near(b.zmax, z);
 }
 
-export function checkWalls(k: SolidKernel, solid: number, profile: Profile, depth: number) {
-  const faces = k.getSubShapes(solid, "face");
-  if (faces.length !== 2 + profile.edges.length + Number(!!profile.hole)) return false;
-  const unique = uniqueFaces(faces);
-  if (![0, depth].every(z => unique(f => cap(k, f, z)))) return false;
-  // Enumerate once per face: each sub-shape is a worker-local kernel handle.
+function faceMatches(k: SolidKernel, faces: number[], profile: Profile, depth: number) {
+  const matches = new Map<string, number[]>([
+    ["start", faces.filter(f => cap(k, f, 0))], ["end", faces.filter(f => cap(k, f, depth))],
+  ]);
   const boundaries = new Map(faces.map(f => [f, k.getSubShapes(f, "edge")]));
-  for (const { start, end } of profile.edges) {
-    if (!unique(f => verticalAt(k, boundaries.get(f)!, start, depth)
-      && verticalAt(k, boundaries.get(f)!, end, depth))) return false;
+  for (const { id, start, end } of profile.edges) {
+    matches.set(`side/${id}`, faces.filter(f => verticalAt(k, boundaries.get(f)!, start, depth)
+      && verticalAt(k, boundaries.get(f)!, end, depth)));
   }
   const { hole } = profile;
-  return !hole || unique(f => circleWall(k, f, hole, depth));
+  if (hole) matches.set(`side/${hole.id}`, faces.filter(f => circleWall(k, f, hole, depth)));
+  return matches;
+}
+
+// Origins are local to this extrusion. Resolve the complete set in a single
+// enumeration, never correlate numeric handles across calls or workers.
+export function prismFaces(k: SolidKernel, solid: number, profile: Profile, depth: number) {
+  const faces = k.getSubShapes(solid, "face");
+  const resolved = new Map<string, number>();
+  const used = new Set<number>();
+  for (const [name, hits] of faceMatches(k, faces, profile, depth)) {
+    if (!hits.length) return { name, issue: "missing" } as const;
+    if (hits.length !== 1) return { name, issue: "ambiguous" } as const;
+    if (used.has(hits[0]!)) return { name, issue: "merged" } as const;
+    used.add(hits[0]!);
+    resolved.set(name, hits[0]!);
+  }
+  return faces.length === resolved.size ? resolved : { name: "", issue: "ambiguous" } as const;
 }

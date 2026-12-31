@@ -8,6 +8,7 @@ const window = height => [(24 * 16 - 12 * 8) * height, [0, 0, 0, 24, 16, height]
 // Axis x=1, +Y. Rectangle centroid at radius 3 + width/2; void at radius 9.
 const turn = (width, degrees) => (width * 8 * (3 + width / 2) - 4 * Math.PI * 9) * degrees * Math.PI / 180;
 const full = [turn(16, 360), [-18, 4, -19, 20, 12, 19]];
+const finish = (length, removed) => [(length * 24 - 18) * 8 - removed * length, [4, 4, 0, 4 + length, 28, 8]];
 
 // Derive the expected volume and six plane extrema without invoking OCCT.
 const controls = {
@@ -22,6 +23,10 @@ const controls = {
   almost: [turn(16, 359.99), full[1]],
   full,
   replay: full,
+  "edge-round": finish(40, 4 - Math.PI),
+  "edge-round-edit": finish(48, 4 - Math.PI),
+  "edge-bevel": finish(40, 2),
+  "edge-bevel-edit": finish(48, 2),
   revolve: [0.75 * Math.PI * (16 - 4) * 8, [-4, -4, 0, 4, 4, 8]],
   sweep: [4 * 4 * 8, [0, 0, 0, 4, 4, 8]],
   loft: [(16 + 8 + 4) * 8 / 3, [0, 0, 0, 4, 4, 8]],
@@ -147,10 +152,34 @@ function checkTurns(turns) {
   assert.equal(turns.preserved, true);
 }
 
-export function compareFeatures({ bodies, profile, sections, flank, impossible, preserved }) {
+function checkEdges({ fillet, chamfer, invalid, reversed, stale, budget, stopped, retry, resized, preserved, sameSource, changed }, bodies) {
+  const refs = ["pad/end", "pad/side/front"];
+  for (const [before, after, middle] of [[fillet, retry, "in"], [chamfer, resized, "out"]]) {
+    assert.deepEqual([before.id, after.id], ["mount/1", "mount/1"]);
+    assert.deepEqual(before.references, refs);
+    assert.deepEqual(after.references, [...refs].reverse());
+    assert.deepEqual(before.section, ["out", middle, "in", "in"]);
+    assert.deepEqual(after.section, before.section);
+    assert.notEqual(before.digest, after.digest);
+    assert.notEqual(before.invocation, after.invocation);
+  }
+  for (const name of ["edge-round", "edge-round-edit", "edge-bevel", "edge-bevel-edit"]) {
+    assert.equal(bodies[name].measurement.faces, 8);
+  }
+  const bad = { ok: false, inputId: "mount/1", reference: refs[1], reason: "invalid-feature" };
+  assert.deepEqual(invalid, bad);
+  assert.deepEqual(reversed, bad);
+  assert.deepEqual(stale, { ok: false, reason: "unsupported" });
+  assert.deepEqual(budget, { ok: false, reason: "limit" });
+  assert.deepEqual(stopped, { ok: false, reason: "cancelled" });
+  assert.deepEqual([preserved, sameSource, changed], [true, true, true]);
+}
+
+export function compareFeatures({ bodies, profile, sections, finishes, flank, impossible, preserved }) {
   checkProfile(profile, bodies);
   checkCuts(sections.cuts);
   checkTurns(sections.turns);
+  checkEdges(finishes, bodies);
   assert.equal(preserved, true);
   assert.deepEqual(impossible, { ok: false, reason: "invalid-feature", inputId: "stock", reference: "stock/top-front" });
   assert.deepEqual(flank, [["out", "in"], ["in", "out"], ["out", "in"], ["in", "out"], ["out", "in"]]);
