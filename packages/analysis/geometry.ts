@@ -49,23 +49,41 @@ function vertex(points: Vector[], index: number) {
   return points[index];
 }
 
-export function triangle(corners: Vector[], ids: number[], face: number) {
-  const a = corners[0]!, b = corners[1]!, c = corners[2]!;
-  const normal = cross(sub(b, a), sub(c, a));
-  if (!dot(normal, normal)) throw new RangeError(`Degenerate triangle ${face}`);
-  const edges = corners.map((start, i) => {
+function edgeVectors(corners: Vector[], normal: Vector) {
+  return corners.map((start, i) => {
     const end = corners[(i + 1) % 3]!;
     const direction = sub(end, start);
     return { start, end, direction, inward: cross(normal, direction) };
   });
-  const box = [0, 1, 2].map(i => {
-    const values = corners.map(p => p[i]!);
-    return { min: values.reduce((x, y) => x < y ? x : y), max: values.reduce((x, y) => x > y ? x : y) };
-  });
-  return { face, ids, corners, normal, edges, box };
 }
 
-export type Triangle = ReturnType<typeof triangle>;
+class Triangle {
+  readonly normal: Vector;
+  readonly box;
+  #edges?: ReturnType<typeof edgeVectors>;
+
+  constructor(readonly corners: Vector[], readonly ids: number[], readonly face: number) {
+    const a = corners[0]!, b = corners[1]!, c = corners[2]!;
+    this.normal = cross(sub(b, a), sub(c, a));
+    if (!dot(this.normal, this.normal)) throw new RangeError(`Degenerate triangle ${face}`);
+    this.box = [0, 1, 2].map(i => {
+      const values = corners.map(p => p[i]!);
+      return { min: values.reduce((x, y) => x < y ? x : y), max: values.reduce((x, y) => x > y ? x : y) };
+    });
+  }
+
+  // Plane tests often settle every contact for a face. Keep the exact
+  // edge vectors only on the face that needs them, never across edits.
+  get edges() {
+    return this.#edges ??= edgeVectors(this.corners, this.normal);
+  }
+}
+
+export function triangle(corners: Vector[], ids: number[], face: number) {
+  return new Triangle(corners, ids, face);
+}
+
+export type { Triangle };
 export type Edge = Triangle["edges"][number];
 
 export function boxDistanceSquared(a: Pick<Triangle, "box">, b: Pick<Triangle, "box">) {

@@ -133,6 +133,34 @@ test("only shared indices may touch a separating plane, in either winding", () =
   check([], [2, 0, 1], true);
 });
 
+test("two planes through one indexed corner overlap only along matching rays", () => {
+  // The planes meet on X. Each section can run along a boundary edge
+  // or through the interior, including with an almost coplanar tilt.
+  const tiny = 2 ** -149;
+  function orders(i: number, j: number) {
+    return [[0, i, j], [i, j, 0], [j, 0, i]].flatMap(ids => [ids, [...ids].reverse()]);
+  }
+  for (const y of [0, -1]) for (const z of [0, -tiny]) for (const x of [-1, 1]) {
+    const mesh = independent([[0, 0, 0], [2, y, 0], [2, 1, 0], [x, z === 0 ? 0 : -1, z], [x, 1, tiny]]);
+    for (const left of orders(1, 2)) for (const right of orders(3, 4)) {
+      const report = inspectMesh({ ...mesh, indices: [...left, ...right] });
+      expect(report.defects.filter(d => d.kind === "self-intersection")).toEqual(
+        x > 0 ? [{ kind: "self-intersection", faces: [0, 1] }] : [],
+      );
+    }
+  }
+});
+
+test("edge vectors belong to their exact face, not to a reused face ID", () => {
+  const first = triangle([[0n, 0n, 0n], [2n, 0n, 0n], [0n, 3n, 0n]], [0, 1, 2], 0);
+  const moved = triangle([first.corners[0]!, [0n, 0n, 2n], first.corners[2]!], first.ids, first.face);
+  const edges = first.edges;
+  expect(edges[0]!.inward).toEqual([0n, 12n, 0n]);
+  expect(moved.edges[0]!.direction).toEqual([0n, 0n, 2n]);
+  expect(first.edges).toBe(edges);
+  expect(first.edges[0]!.direction).toEqual([2n, 0n, 0n]);
+});
+
 test("edge-only crossings survive plane and edge permutations without a corner inside", () => {
   const tiny = 2 ** -149;
   const floor: Point[] = [[0, 0, 0], [4, 0, 0], [0, 4, 0]];
