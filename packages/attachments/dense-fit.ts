@@ -32,41 +32,68 @@ type Refusal =
   | { ok: false; reason: "invalid-plan" | "protection" | "source-mismatch" | "conversion" | "geometry" }
   | { ok: false; reason: "limit"; limit: keyof (DenseFitLimits & InspectionLimits) };
 
+function validBinding({ figure, mount }: DenseFitPlan) {
+  return figure && mount && figure.id !== mount.id && validDigest(figure.sha256)
+    && [figure.id, figure.revision, mount.id, mount.revision, mount.conversionId].every(identifier);
+}
+
+function validLocalFit(seam: Seam, attachment: Attachment) {
+  if (!Array.isArray(seam?.ring) || seam.ring.length < 3 || seam.ring.length > 128 || !attachment) return false;
+  return (attachment.kind === "pin" || attachment.kind === "magnets")
+    && Number.isSafeInteger(attachment.maxFaces) && attachment.maxFaces >= 1 && attachment.maxFaces <= maxFaces;
+}
+
 function admitPlan(request: DenseFitPlan): DenseFitPlan | Refusal {
   if (request?.version !== 1 || !identifier(request.invocation) || !Array.isArray(request.requiredProtection)) {
     return { ok: false, reason: "invalid-plan" };
   }
   if (request.requiredProtection.length) return { ok: false, reason: "protection" };
-  const { figure, mount, seam, attachment } = request;
-  if (!figure || !mount || !identifier(figure.id) || !identifier(figure.revision) || !validDigest(figure.sha256)
-    || !identifier(mount.revision) || !identifier(mount.conversionId) || figure.id === mount.id) {
-    return { ok: false, reason: "invalid-plan" };
-  }
-  if (!Array.isArray(seam?.ring) || seam.ring.length < 3 || seam.ring.length > 128 || !attachment
-    || (attachment.kind !== "pin" && attachment.kind !== "magnets")
-    || !Number.isSafeInteger(attachment.maxFaces) || attachment.maxFaces < 1 || attachment.maxFaces > maxFaces) {
+  if (!validBinding(request) || !validLocalFit(request.seam, request.attachment)) {
     return { ok: false, reason: "invalid-plan" };
   }
   return structuredClone(request);
 }
 
-async function checkedMount({ solid, conversion }: FitInputs, plan: DenseFitPlan) {
-  if (!conversion.ok) return;
-  const { result, evidence } = conversion;
-  const recipe = parseRecipe(plan.mount.recipeJson);
+function conversionRecipe(json: string) {
+  const recipe = parseRecipe(json);
   if (typeof recipe === "string" || recipe.operation !== "solid.tessellate" || recipe.version !== 1
     || recipe.inputs.length !== 1 || recipe.outputs.length !== 1) return;
+  return recipe;
+}
+
+function sameMeasurement(conversion: Extract<Conversion, { ok: true }>, part: DenseFitPlan["mount"], sourceSha256: string) {
+  const { result, evidence } = conversion;
+  return evidence.id === part.conversionId && evidence.id === result.provenance.id
+    && evidence.bodyId === part.id && evidence.recipeSha256 === result.provenance.recipeSha256
+    && evidence.sourceSha256 === sourceSha256 && evidence.outputSha256 === part.sha256
+    && evidence.surfaceErrorMm === part.surfaceErrorMm;
+}
+
+async function checkedMount({ solid, conversion }: FitInputs, { mount }: DenseFitPlan) {
+  const recipe = conversionRecipe(mount.recipeJson);
+  if (!recipe || !conversion.ok) return;
   const input = recipe.inputs[0]!;
-  if (input.representation !== brepFormat || input.id !== plan.mount.id || input.bytes !== solid.size
-    || input.sha256 !== await sha256(await solid.arrayBuffer())) return;
-  if (evidence.id !== plan.mount.conversionId || evidence.id !== result.provenance.id
-    || evidence.bodyId !== input.id || evidence.recipeSha256 !== result.provenance.recipeSha256
-    || evidence.sourceSha256 !== input.sha256 || evidence.outputSha256 !== plan.mount.sha256
-    || evidence.surfaceErrorMm !== plan.mount.surfaceErrorMm) return;
+  if (input.representation !== brepFormat || input.id !== mount.id || input.bytes !== solid.size
+    || !sameMeasurement(conversion, mount, input.sha256) || input.sha256 !== await sha256(await solid.arrayBuffer())) return;
   const checked = await validateManufacturing({
-    mode: "joined", surfaceToleranceMm: recipe.toleranceMm, parts: [plan.mount],
-  }, [result]);
+    mode: "joined", surfaceToleranceMm: recipe.toleranceMm, parts: [mount],
+  }, [conversion.result]);
   return checked.ok ? checked.parts[0] : undefined;
+}
+
+async function reserveShapes(figure: Blob, mount: Blob, budget: DenseFitLimits, localFaces: number) {
+  const header = async (blob: Blob) => counts(new Uint8Array(await blob.slice(0, 8).arrayBuffer()), blob.size);
+  const [shape, base] = await Promise.all([header(figure), header(mount)]);
+  if (!shape) return { ok: false, reason: "geometry" } as const;
+  if (!base) return { ok: false, reason: "conversion" } as const;
+  // Charge the dense source and worst-case restored shell as well as the
+  // converted mount and both local outputs. Each local face contributes
+  // at most three new vertices.
+  const faces = 2 * shape.faces + 3 * localFaces;
+  const outputBytes = figure.size + 16 + 12 * 8 * localFaces;
+  if (faces > budget.faces || base.faces > localFaces) return { ok: false, reason: "limit", limit: "faces" } as const;
+  if (outputBytes > budget.outputBytes) return { ok: false, reason: "limit", limit: "outputBytes" } as const;
+  return { ok: true, faces, outputBytes } as const;
 }
 
 async function reserve(inputs: FitInputs, budget: DenseFitLimits, localFaces: number) {
@@ -75,17 +102,9 @@ async function reserve(inputs: FitInputs, budget: DenseFitLimits, localFaces: nu
   const mount = conversion.result.outputs[0]!.data;
   const inputBytes = figure.size + solid.size + mount.size;
   if (inputBytes > budget.inputBytes || mount.size > maxMeshBytes) return { ok: false, reason: "limit", limit: "inputBytes" } as const;
-  const header = async (blob: Blob) => counts(new Uint8Array(await blob.slice(0, 8).arrayBuffer()), blob.size);
-  const [shape, base] = await Promise.all([header(figure), header(mount)]);
-  if (!shape) return { ok: false, reason: "geometry" } as const;
-  if (!base) return { ok: false, reason: "conversion" } as const;
-  // Charge both the source and worst-case restored shell, plus both capped
-  // mount copies. Each local face contributes at most three new vertices.
-  const faces = 2 * shape.faces + 3 * localFaces;
-  const outputBytes = figure.size + 16 + 12 * 8 * localFaces;
-  if (faces > budget.faces || base.faces > localFaces) return { ok: false, reason: "limit", limit: "faces" } as const;
-  if (outputBytes > budget.outputBytes) return { ok: false, reason: "limit", limit: "outputBytes" } as const;
-  return { ok: true, reservation: { ...budget, inputBytes, faces, outputBytes } } as const;
+  const shape = await reserveShapes(figure, mount, budget, localFaces);
+  if (!shape.ok) return shape;
+  return { ok: true, reservation: { ...budget, inputBytes, faces: shape.faces, outputBytes: shape.outputBytes } } as const;
 }
 
 async function part<T extends { bytes: Uint8Array<ArrayBuffer> }>(id: string, part: T) {
