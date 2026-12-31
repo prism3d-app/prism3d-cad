@@ -1,9 +1,14 @@
 # Does the surface move while the brush is moving?
 
-This [ARCH-0005 experiment](https://github.com/prism3d-app/prism3d-architecture/pull/26)
-for [#139](https://github.com/prism3d-app/prism3d-cad/issues/139). It runs
-against an installed SDK tarball, not the application. Nothing is adopted.
-No SDK export, persistent geometry worker, extension or saved format changes.
+This standalone CAD experiment for [#139](https://github.com/prism3d-app/prism3d-cad/issues/139)
+runs against an installed SDK tarball, not the application. It follows
+[ARCH-0003](https://github.com/prism3d-app/prism3d-architecture/blob/main/docs/adr/0003-hybrid-cad.md):
+the viewport draws temporary feedback, the SDK independently checks the
+edit from source, and only the host can adopt a result. The experiment
+adopts nothing and changes no public API, worker lifetime or saved format.
+
+The [six-brush results](https://github.com/prism3d-app/prism3d-cad/pull/142#issuecomment-8251890884)
+record raster accuracy, memory use and checked edit times for this fixture.
 
 ## Reproduce
 
