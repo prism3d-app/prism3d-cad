@@ -4,7 +4,7 @@ import {
 } from "@prism3d/cad/analysis";
 import { loft, openStrip, overlap } from "./dense-fixtures.ts";
 
-async function digest(bytes: Uint8Array<ArrayBuffer>) {
+export async function digest(bytes: Uint8Array<ArrayBuffer>) {
   const hash = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -15,20 +15,22 @@ interface Reply<T> {
   replyBytes: number;
 }
 
-async function dispatch<T>(job: unknown, buffers: ArrayBuffer[], interrupt: boolean) {
+export async function dispatch<T>(job: unknown, buffers: ArrayBuffer[], interrupt: boolean, timeout = 30_000) {
   const worker = new Worker("/dense-worker.js", { type: "module" });
   let timer: number | undefined, cancel: number | undefined;
   try {
     return await new Promise<Reply<T> | "cancelled">((resolve, reject) => {
-      timer = window.setTimeout(() => reject(new Error("Inspection timed out")), 30_000);
+      timer = window.setTimeout(() => reject(new Error("Inspection timed out")), timeout);
       worker.onerror = event => reject(new Error(event.message));
       worker.onmessage = ({ data }) => {
         if (data === "started") {
           if (interrupt) cancel = window.setTimeout(() => resolve("cancelled"), 50);
           return;
         }
-        const { reply, inspectionMs } = data;
-        resolve({ result: JSON.parse(new TextDecoder().decode(reply)), inspectionMs, replyBytes: reply.length });
+        const { reply, inspectionMs, bytes, replyBytes } = data;
+        const result = JSON.parse(new TextDecoder().decode(reply));
+        if (bytes) result.candidate.bytes = bytes;
+        resolve({ result, inspectionMs, replyBytes });
       };
       worker.postMessage(job, buffers);
     });
