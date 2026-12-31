@@ -90,8 +90,9 @@ still require their second occurrence to remain unchanged.
    one full mask) before uploading or drawing. These 100k cases refuse
    unknown or nonempty protection requirements. A mask cannot authorize
    a protected stroke.
-3. Draw two copies in one WebGL2 canvas using the same position, weight
-   and index buffers. Only the left copy receives the temporary effect.
+3. Draw both panes in one WebGL2 canvas, sharing positions and weights.
+   Outside `paired`, the panes share indices and only the left copy
+   receives the temporary effect.
    The [fixed vertex shader](../browser/draw.vert.glsl) uses a 0.35 mm
    radius, unit strength, linear falloff and no topology
    changes. Each frame uses the nearest of 24 centres on the **original**
@@ -228,11 +229,12 @@ vectors once. The index buffer adds 12 bytes per submitted triangle
 (`drawnFaces` per occurrence). `uploadBytes` counts the shared buffers once.
 
 For this fixed orthographic view, prepare one display index list per
-gesture. Keep every triangle touching a movable vertex, including partial
-masks. For fixed triangles, discard only those with all three corners
-beyond the **same** viewport side, allowing one pixel of slack for
-float32 rounding. Triangles spanning the view survive even when none of
-their corners are inside. Preserve source order, winding and vertex IDs.
+distinct camera per gesture. Keep every triangle touching a movable
+vertex, including partial masks. For fixed triangles, discard only those
+with all three corners beyond the **same** viewport side, allowing one
+pixel of slack for float32 rounding. Triangles spanning the view survive
+even when none of their corners are inside. Preserve source order,
+winding and vertex IDs.
 This needs at most 50,002 bytes of side flags and 1,200,000 bytes of index
 scratch. It does not change the source, brush selection or checked jobs.
 The `detail` view submits only part of the mesh. The `whole` trial
