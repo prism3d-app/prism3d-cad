@@ -1,5 +1,5 @@
 import { dot, roundingMm, scale, triangles, type Mesh, type Point, type Triangle } from "./geometry.ts";
-import { inspectMesh, type Defect } from "./inspect.ts";
+import { inspectFaces, type Defect } from "./inspect.ts";
 import { probe } from "./probes.ts";
 
 export interface Process {
@@ -100,9 +100,10 @@ function walls(face: Triangle, opposite: number, mm: number, nozzle: number, fin
   });
 }
 
-function details(faces: Triangle[], { nozzleMm, minimumGapMm }: Process, findings: Finding[]) {
+function details(faces: Triangle[], { nozzleMm, minimumGapMm }: Process, findings: Finding[],
+  samples?: readonly ReturnType<typeof probe>[]) {
   for (const face of faces) {
-    const { thickness, gap } = probe(face, faces);
+    const { thickness, gap } = samples ? samples[face.face]! : probe(face, faces);
     if (nozzleMm && thickness) walls(face, thickness.face, thickness.mm, nozzleMm, findings);
     if (minimumGapMm && gap && gap.mm + roundingMm < minimumGapMm) findings.push({
       kind: "small-gap", basis: "estimate", severity: "warning", faces: [face.face, gap.face],
@@ -140,21 +141,29 @@ function disconnected(components: number[][]): Finding[] {
   }));
 }
 
-/** Advisory only, on the supplied triangulation, not a manufacturing approval. */
-export function printability(revision: string, mesh: Mesh, assumptions: Process = {}) {
-  if (!revision || typeof revision !== "string") throw new RangeError("Expected revision");
+export function checkProcess(assumptions: Process) {
   validate(assumptions);
   checkOrientation(assumptions);
-  const { components, defects } = inspectMesh(mesh);
-  const faces = triangles(mesh);
+}
+
+export function advice(revision: string, mesh: Mesh, assumptions: Process, faces: Triangle[],
+  { components, defects }: ReturnType<typeof inspectFaces>, samples?: readonly ReturnType<typeof probe>[]) {
   const findings = disconnected(components);
   const unavailable = skipped(assumptions, outward(faces, components, defects));
   const available = (kind: Kind) => !unavailable.some(check => check.kind === kind);
   if (available("build-volume")) envelope(mesh, faces, assumptions.envelopeMm!, findings);
   if (available("overhang")) overhangs(faces, assumptions.up!, assumptions.maxOverhangDeg!, findings);
-  if (available("thin-wall") || available("small-gap")) details(faces, assumptions, findings);
+  if (available("thin-wall") || available("small-gap")) details(faces, assumptions, findings, samples);
   return {
     revision, assumptions: structuredClone(assumptions), unavailable, defects, sourceErrorMm: mesh.errorMm,
     findings: findings.map(f => ({ ...f, requires: [...context[f.kind]] })),
   };
+}
+
+/** Advisory only, on the supplied triangulation, not a manufacturing approval. */
+export function printability(revision: string, mesh: Mesh, assumptions: Process = {}) {
+  if (!revision || typeof revision !== "string") throw new RangeError("Expected revision");
+  checkProcess(assumptions);
+  const faces = triangles(mesh);
+  return advice(revision, mesh, assumptions, faces, inspectFaces(faces, mesh.errorMm));
 }
