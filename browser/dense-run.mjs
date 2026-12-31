@@ -82,6 +82,17 @@ async function queries(page) {
   return { ...report, results };
 }
 
+function runFixture(page) {
+  switch (fixture) {
+    case "mechanical":
+    case "organic": return closed(page);
+    case "strip": return strip(page);
+    case "separated":
+    case "coincident": return queries(page);
+    default: throw new Error("Unknown dense fixture");
+  }
+}
+
 try {
   assert.equal(browser.version(), "161.0.8219.4");
   const page = await browser.newPage({ offline: true });
@@ -92,8 +103,7 @@ try {
   }
   await page.goto(`${origin}/`);
   const baselineBytes = memory("current");
-  const run = { mechanical: closed, organic: closed, strip, separated: queries, coincident: queries }[fixture];
-  const report = await run(page);
+  const report = await runFixture(page);
   const peakBytes = memory("peak");
   assert.ok(peakBytes > 0 && peakBytes < 1024 ** 3);
   console.log(JSON.stringify({ fixture, browser: browser.version(), baselineBytes, peakBytes, ...report }));
