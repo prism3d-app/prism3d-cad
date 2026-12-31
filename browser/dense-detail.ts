@@ -1,7 +1,7 @@
 import {
   admitPackedSculpt, sculptLimits, type PackedEdit, type SculptJob,
 } from "@prism3d/cad/sculpt";
-import { checked, input, same } from "./dense-brush.ts";
+import { checked, input, retained, same } from "./dense-brush.ts";
 import { digest } from "./dense.ts";
 
 const slot = 290; // side zero, strip between rings 144 and 145, one half-weight corner
@@ -76,27 +76,34 @@ function verifySeam(prior: DataView, next: DataView, parent: number, index: numb
 
 export async function detail() {
   const full = await input();
+  const verifyFull = retained(full);
   const refused = admitPackedSculpt({ ...full, alternatives: [split] }, sculptLimits);
+  await verifyFull();
   const source = await input(499);
+  const verifyUndo = retained(source);
   const request = adaptive(source);
   const preview = await checked({ ...source, invocation: "refine", alternatives: [split, request] });
+  const start = performance.now();
   const cold = await checked({ ...source, invocation: "rebuild", mode: "rebuild", alternatives: [request] });
   if (!same(preview.patches[1], cold.patches[0])) throw new Error("Adaptive rebuild disagreement");
   const refined = await candidate(source, cold);
   verifyExterior(source, refined);
+  cold.evidence.elapsedMs = performance.now() - start;
   const remove: PackedEdit = {
     ordinal: 3, faces: slots,
     detail: { kind: "simplify", centres: slots.map((_, i) => 49_902 + i), maxDeviationMm: 0.002 },
   };
   const local = await checked({ ...refined, invocation: "simplify", alternatives: [remove] });
+  const restoreStart = performance.now();
   const inverse = await checked({ ...refined, invocation: "restore", mode: "rebuild", alternatives: [remove] });
   if (!same(local.patches[0], inverse.patches[0])) throw new Error("Simplification disagreement");
   const restored = await candidate(refined, inverse);
   if (restored.source.sha256 !== source.source.sha256 || restored.mask.sha256 !== source.mask.sha256) {
     throw new Error("Lost exterior or mask");
   }
+  inverse.evidence.elapsedMs = performance.now() - restoreStart;
   return {
-    refused, source: source.source.sha256, refined: refined.source.sha256, split: preview.patches[0],
+    ...await verifyUndo(), refused, refined: refined.source.sha256, refinedMask: refined.mask.sha256, split: preview.patches[0],
     adaptive: preview.patches[1], restored: inverse.patches[0], runs: [preview, cold, local, inverse].map(r => r.evidence),
   };
 }

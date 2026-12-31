@@ -139,6 +139,8 @@ an over-budget refinement and retries on an unchanged miniature.
 For larger surfaces, [preview a finite set of local strokes](docs/packed-sculpt.md)
 on the same immutable source, then rebuild one alternative from scratch.
 This is not approval to adopt a protected edit or a frame-rate guarantee.
+Run `bun run measure:dense` for the [five-trial offline rehearsal](docs/dense-evidence.md)
+including full validation, copies, cancellation, recovery and peak memory.
 
 Use `@prism3d/cad/protection` to [check a named seat or blind pocket](docs/protection.md)
 against the original surface and an independent clearance gauge. Check

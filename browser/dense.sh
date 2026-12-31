@@ -6,11 +6,26 @@ work=$(mktemp -d "$PWD/target/dense.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 node --input-type=module -e 'import { packConsumer } from "./browser/pack.mjs";
   packConsumer(["dense.ts", "dense-worker.ts", "dense-fixtures.ts", "dense-brush.ts", "dense-detail.ts", "dense-pocket.ts"], process.argv[1])' "$work"
-for case in pocket detail cold-1 cold-2 cold-3 brushes section-mechanical section-organic separated coincident mechanical organic strip; do
+trial() {
     docker run --rm --init --platform linux/arm64 --network none \
         --memory=1g --memory-swap=1g --shm-size=256m \
         --mount "type=bind,src=$PWD/node_modules,dst=/suite/node_modules,readonly" \
         --mount "type=bind,src=$PWD/browser/dense-run.mjs,dst=/suite/dense-run.mjs,readonly" \
+        --mount "type=bind,src=$PWD/browser/dense-summary.mjs,dst=/suite/dense-summary.mjs,readonly" \
         --mount "type=bind,src=$work,dst=/suite/target/dense,readonly" \
-        -w /suite "$image" node dense-run.mjs "$case"
-done
+        -w /suite "$image" node dense-run.mjs "$1"
+}
+
+if [ "${1:-}" = "--measure" ]; then
+    for round in 1 2 3 4 5; do
+        for case in draw brushes detail pocket; do
+            echo "Trial $round: $case" >&2
+            trial "$case" >> "$work/trials.jsonl"
+        done
+    done
+    node browser/dense-summary.mjs "$work/trials.jsonl"
+else
+    for case in pocket detail cold-1 cold-2 cold-3 brushes section-mechanical section-organic separated coincident mechanical organic strip; do
+        trial "$case"
+    done
+fi

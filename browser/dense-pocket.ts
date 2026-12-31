@@ -5,7 +5,7 @@ import {
   type ProtectedResult, type ProtectionScope,
 } from "@prism3d/cad/protection";
 import { sculptLimits, type SculptJob, type StrokeRequest } from "@prism3d/cad/sculpt";
-import { checked, same } from "./dense-brush.ts";
+import { checked, retained, same } from "./dense-brush.ts";
 import { digest, dispatch } from "./dense.ts";
 import { profile } from "./dense-fixtures.ts";
 
@@ -57,19 +57,22 @@ async function plan(): Promise<PackedInterface> {
 }
 
 async function invoke(input: ProtectedJob, trusted: ProtectionScope, cancel = false) {
+  const start = performance.now();
   const admission = admitProtectedSculpt(input, trusted, limits);
   if (!admission.ok) throw new Error(admission.reason);
-  const start = performance.now();
+  const copyStart = performance.now();
   const copy = structuredClone(input);
-  const copyMs = performance.now() - start;
+  const copyMs = performance.now() - copyStart;
   const buffers = [copy.baseline, copy.edit.source, copy.edit.mask, ...copy.plans.map(p => p.gauge)]
     .map(s => s.bytes.buffer as ArrayBuffer);
+  const sentBytes = buffers.reduce((sum, b) => sum + b.byteLength, 0);
+  const sent = performance.now();
   const response = await dispatch<ProtectedResult>({ protected: copy, trusted, limits }, buffers, cancel, 90_000);
-  const elapsedMs = performance.now() - start;
+  const dispatchMs = performance.now() - sent;
   for (const s of [input.baseline, input.edit.source, input.edit.mask, ...input.plans.map(p => p.gauge)]) {
     if (await digest(s.bytes as Uint8Array<ArrayBuffer>) !== s.sha256) throw new Error("Changed protected input");
   }
-  return { response, elapsedMs, copyMs };
+  return { response, elapsedMs: performance.now() - start, copyMs, sentBytes, dispatchMs };
 }
 
 // Independently materialize the selected preview before the cold job.
@@ -154,14 +157,23 @@ async function checkReply({ input, trusted, selected }: Prepared, reply: Extract
 export async function pocket() {
   const prepared = await prepare(await figure());
   const { input, trusted, request } = prepared;
+  const verifyUndo = retained(input.edit);
   const cancelled = await invoke({ ...input, edit: { ...input.edit, invocation: "cancel" } }, trusted, true);
   if (cancelled.response !== "cancelled") throw new Error("Cancellation failed");
+  const recovery = performance.now();
   const crossing = await cross(input, trusted, request);
-  const { response, elapsedMs, copyMs } = await invoke(input, trusted);
+  const start = performance.now();
+  const { response, dispatchMs, copyMs, sentBytes } = await invoke(input, trusted);
   if (response === "cancelled" || !response.result.ok) throw new Error(JSON.stringify(response));
   await checkReply(prepared, response.result);
-  const { evidence, work } = response.result;
-  return { cancelMs: cancelled.elapsedMs, crossing, evidence, work, replyBytes: response.replyBytes, elapsedMs, copyMs };
+  const done = performance.now();
+  const { evidence, work, timing, candidate } = response.result;
+  return {
+    ...await verifyUndo(), cancelMs: cancelled.elapsedMs, recoveryMs: done - recovery, crossing, evidence, work,
+    replyBytes: response.replyBytes, elapsedMs: done - start, copyMs, sentBytes, ...timing,
+    inspectionMs: response.inspectionMs, transferMs: dispatchMs - response.inspectionMs,
+    candidate: candidate.sha256, candidateMask: candidate.mask!.sha256, plan: trusted.required[0]!.planSha256,
+  };
 }
 
 async function cross(input: ProtectedJob, trusted: ProtectionScope, request: StrokeRequest) {
