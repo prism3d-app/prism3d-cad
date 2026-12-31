@@ -10,7 +10,7 @@ import { digest, dispatch } from "./dense.ts";
 import { profile } from "./dense-fixtures.ts";
 
 const sides = 32, rings = 375, slot = 2 * 108;
-const limits = { ...sculptLimits, maxMoveMm: 0.1 };
+export const limits = { ...sculptLimits, maxMoveMm: 0.1 };
 
 async function packed(points: readonly Point[], ids: readonly number[]) {
   const bytes = new Uint8Array(8 + points.length * 12 + ids.length * 4);
@@ -56,7 +56,7 @@ async function plan(): Promise<PackedInterface> {
   };
 }
 
-async function invoke(input: ProtectedJob, trusted: ProtectionScope, cancel = false) {
+export async function invoke(input: ProtectedJob, trusted: ProtectionScope, cancel = false) {
   const start = performance.now();
   const admission = admitProtectedSculpt(input, trusted, limits);
   if (!admission.ok) throw new Error(admission.reason);
@@ -77,7 +77,7 @@ async function invoke(input: ProtectedJob, trusted: ProtectionScope, cancel = fa
 
 // Independently materialize the selected preview before the cold job.
 // This fixture admits one identified split, and no other change.
-async function expected(job: SculptJob, original: Awaited<ReturnType<typeof figure>>) {
+async function expected(job: SculptJob, original: PocketFigure) {
   const { patches } = await checked(job);
   const patch = patches[0]!;
   if (patch.correspondence !== "split" || patch.fans.length !== 1 || patch.positions.length) {
@@ -96,7 +96,7 @@ async function expected(job: SculptJob, original: Awaited<ReturnType<typeof figu
   return { patches, meshSha256: mesh.sha256, maskSha256: await digest(mask) };
 }
 
-function stroke(points: Point[], ids: number[]): StrokeRequest {
+function stroke({ points, ids }: PocketFigure): StrokeRequest {
   const axis = (i: number) => Math.fround(ids.slice(3 * slot, 3 * slot + 3)
     .reduce((s, id) => s + Math.fround(points[id]![i]!), 0) / 3);
   return {
@@ -108,26 +108,40 @@ function stroke(points: Point[], ids: number[]): StrokeRequest {
   };
 }
 
-async function prepare(original: Awaited<ReturnType<typeof figure>>) {
+export type PocketFigure = Awaited<ReturnType<typeof figure>>;
+
+export async function pocketSource(makeRequest = stroke) {
+  const original = await figure();
+  const request = makeRequest(original);
   const { source, retainedFaces, points, ids } = original;
   const weights = new Float32Array(points.length);
   for (const face of retainedFaces) for (const id of ids.slice(3 * face, 3 * face + 3)) weights[id] = 1;
   const bytes = new Uint8Array(weights.buffer);
-  const request = stroke(points, ids);
   const preview: SculptJob = {
     body: "miniature", generation: 1, invocation: "selected", version: "sculpt.v1", space: "design", units: "mm",
     mode: "preview", source, alternatives: [request],
     mask: { format: "mask.f32le.v1", bytes, sha256: await digest(bytes), sourceSha256: source.sha256 },
   };
-  const selected = await expected(preview, original);
   const pin = await plan();
   const baseline = { body: preview.body, baselineGeneration: 1, baselineSha256: source.sha256 };
+  const required = [{ name: pin.anchor.name, retainedFaces: [...retainedFaces], planSha256: await interfaceDigest(baseline, pin) }];
+  const requestSha256 = await previewDigest(preview, limits, request.ordinal);
+  return { original, preview, pin, baseline, required, request, requestSha256 };
+}
+
+export type PocketSource = Awaited<ReturnType<typeof pocketSource>>;
+
+export function bindPocket(
+  { preview, pin, baseline, required, request, requestSha256 }: PocketSource,
+  selected: Awaited<ReturnType<typeof expected>>,
+) {
+  const { source } = preview;
   const trusted: ProtectionScope = {
     ...baseline, generation: preview.generation, sourceSha256: source.sha256, maskSha256: preview.mask.sha256,
-    required: [{ name: pin.anchor.name, retainedFaces, planSha256: await interfaceDigest(baseline, pin) }],
+    required,
     preview: {
       invocation: preview.invocation, ordinal: request.ordinal, meshSha256: selected.meshSha256,
-      maskSha256: selected.maskSha256, requestSha256: await previewDigest(preview, limits, request.ordinal),
+      maskSha256: selected.maskSha256, requestSha256,
     },
   };
   const input: ProtectedJob = {
@@ -137,9 +151,9 @@ async function prepare(original: Awaited<ReturnType<typeof figure>>) {
   return { input, trusted, request, selected };
 }
 
-type Prepared = Awaited<ReturnType<typeof prepare>>;
+type Prepared = ReturnType<typeof bindPocket>;
 
-async function checkReply({ input, trusted, selected }: Prepared, reply: Extract<ProtectedResult, { ok: true }>) {
+export async function checkReply({ input, trusted, selected }: Prepared, reply: Extract<ProtectedResult, { ok: true }>) {
   const { source, mask, alternatives, ...identity } = input.edit;
   const binding = {
     ...identity, sourceSha256: source.sha256, maskSha256: mask.sha256, maskFormat: mask.format, maxMoveMm: limits.maxMoveMm,
@@ -147,21 +161,30 @@ async function checkReply({ input, trusted, selected }: Prepared, reply: Extract
   if (!same(reply.scope, trusted) || !same(reply.binding, binding) || !same(reply.patches, selected.patches)) {
     throw new Error("Stale protected result");
   }
-  const plans = reply.evidence.map(({ name, planSha256, original }) => ({ name, planSha256, retainedFaces: original.faces }));
+  const plans = reply.evidence.map(({ name, planSha256, original, current, candidate }) => {
+    if (!same(original.faces, current.faces) || !same(original.faces, candidate.faces)) throw Error("Lost protected faces");
+    return { name, planSha256, retainedFaces: original.faces };
+  });
   if (!same(plans, trusted.required) || !same(alternatives[0], reply.patches[0]!.request)) throw new Error("Lost evidence");
   const { candidate } = reply;
-  if (await digest(candidate.bytes as Uint8Array<ArrayBuffer>) !== selected.meshSha256 ||
-    await digest(candidate.mask!.bytes as Uint8Array<ArrayBuffer>) !== selected.maskSha256) throw new Error("Wrong candidate");
+  const expectedMask = selected.patches[0]!.correspondence !== "identity";
+  if (expectedMask !== Boolean(candidate.mask)) throw new Error("Wrong mask correspondence");
+  for (const [record, sha] of [[candidate, selected.meshSha256], [candidate.mask ?? mask, selected.maskSha256]] as const) {
+    if (record.sha256 !== sha || await digest(record.bytes as Uint8Array<ArrayBuffer>) !== sha) {
+      throw new Error("Wrong candidate");
+    }
+  }
 }
 
 export async function pocket() {
-  const prepared = await prepare(await figure());
+  const host = await pocketSource();
+  const prepared = bindPocket(host, await expected(host.preview, host.original));
   const { input, trusted, request } = prepared;
   const verifyUndo = retained(input.edit);
   const cancelled = await invoke({ ...input, edit: { ...input.edit, invocation: "cancel" } }, trusted, true);
   if (cancelled.response !== "cancelled") throw new Error("Cancellation failed");
   const recovery = performance.now();
-  const crossing = await cross(input, trusted, request);
+  const crossing = await crossingCheck(input, trusted, request, [[0.5, 0, 0]], "cross");
   const start = performance.now();
   const { response, dispatchMs, copyMs, sentBytes } = await invoke(input, trusted);
   if (response === "cancelled" || !response.result.ok) throw new Error(JSON.stringify(response));
@@ -176,10 +199,12 @@ export async function pocket() {
   };
 }
 
-async function cross(input: ProtectedJob, trusted: ProtectionScope, request: StrokeRequest) {
-  const stroke = { ...request.stroke, centresMm: [...request.stroke.centresMm, [0.5, 0, 0] as Point] };
-  const edit = { ...input.edit, invocation: "cross", alternatives: [{ ...request, stroke }] };
-  const preview = { ...edit, mode: "preview" as const, invocation: "cross-preview" };
+export async function crossingCheck(
+  input: ProtectedJob, trusted: ProtectionScope, request: StrokeRequest, extra: Point[], invocation: string,
+) {
+  const stroke = { ...request.stroke, centresMm: [...request.stroke.centresMm, ...extra] };
+  const edit = { ...input.edit, invocation, alternatives: [{ ...request, stroke }] };
+  const preview = { ...edit, mode: "preview" as const, invocation: `${invocation}-preview` };
   const requestSha256 = await previewDigest(preview, limits, request.ordinal);
   const selection = { ...trusted.preview, invocation: preview.invocation, requestSha256 };
   const { response } = await invoke({ ...input, edit }, { ...trusted, preview: selection });
