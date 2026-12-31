@@ -88,6 +88,29 @@ export function displayIndices(
   return kept.subarray(0, count);
 }
 
+function preparePanes(
+  gl: WebGL2RenderingContext, buffers: WebGLBuffer[], points: Float32Array, source: Uint32Array,
+  weights: Float32Array, camera: Camera, pass: "display" | "reference", detail?: Camera,
+) {
+  const start = performance.now();
+  const select = (view: Camera) => pass === "display" ? displayIndices(points, source, weights, view) : source;
+  const primary = select(camera);
+  const secondary = detail && select(detail);
+  const cullMs = performance.now() - start;
+  const primaryBuffer = upload(gl, buffers, primary);
+  const extra = secondary && secondary !== primary
+    ? { buffer: upload(gl, buffers, secondary), bytes: secondary.byteLength } : null;
+  return {
+    primary: { camera, buffer: primaryBuffer, count: primary.length },
+    secondary: { camera: detail ?? camera, buffer: extra?.buffer ?? primaryBuffer, count: (secondary ?? primary).length },
+    detailFaces: secondary ? secondary.length / 3 : null,
+    indexBytes: primary.byteLength + (extra?.bytes ?? 0),
+    cullMs,
+  };
+}
+
+type Pane = ReturnType<typeof preparePanes>["primary"];
+
 export function renderer(
   gl: WebGL2RenderingContext, mesh: Uint8Array, { weights, vectors }: Basis, camera: Camera, { brush, symmetry }: Tool,
   pass: "display" | "reference", detail?: Camera,
@@ -108,15 +131,10 @@ export function renderer(
     gl.useProgram(program);
     const points = new Float32Array(mesh.buffer, mesh.byteOffset + 8, 3 * weights.length);
     const source = new Uint32Array(mesh.buffer, points.byteOffset + points.byteLength);
-    const start = performance.now();
-    const indices = pass === "display" ? displayIndices(points, source, weights, camera) : source;
-    const detailIndices = detail && pass === "display" ? displayIndices(points, source, weights, detail) : indices;
-    const cullMs = performance.now() - start;
     upload(gl, buffers, points, 0, 3);
     upload(gl, buffers, weights, 1, 1);
     if (vectors) upload(gl, buffers, vectors, 2, 3);
-    const primaryBuffer = upload(gl, buffers, indices);
-    const detailBuffer = detailIndices === indices ? primaryBuffer : upload(gl, buffers, detailIndices);
+    const panes = preparePanes(gl, buffers, points, source, weights, camera, pass, detail);
     const scale = configure(gl, program, brush);
     gl.uniform1i(gl.getUniformLocation(program, "mirrorX"), Number(symmetry === "mirror-x"));
     gl.uniform1i(gl.getUniformLocation(program, "localVector"), Number(needsVectors(brush.kind)));
@@ -130,7 +148,7 @@ export function renderer(
     const centres = gl.getUniformLocation(program, "centres[0]");
     const radius = gl.getUniformLocation(program, "radius");
     const debug = gl.getExtension("WEBGL_debug_renderer_info");
-    function pane(side: number, view: Camera, buffer: WebGLBuffer, count: number, strength: number) {
+    function pane(side: number, { camera: view, buffer, count }: Pane, strength: number) {
       gl.uniform1f(amount, strength * scale);
       gl.uniform2f(focus, ...view.focus);
       gl.uniform1f(density, scales[view.framing]);
@@ -140,17 +158,16 @@ export function renderer(
     }
     return {
       device: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) as string : "unknown",
-      drawnFaces: indices.length / 3, detailFaces: detail ? detailIndices.length / 3 : null, cullMs,
-      uploadBytes: points.byteLength + indices.byteLength + weights.byteLength + (vectors?.byteLength ?? 0)
-        + (detailBuffer === primaryBuffer ? 0 : detailIndices.byteLength),
+      drawnFaces: panes.primary.count / 3, detailFaces: panes.detailFaces, cullMs: panes.cullMs,
+      uploadBytes: points.byteLength + weights.byteLength + (vectors?.byteLength ?? 0) + panes.indexBytes,
       release,
       draw(path: Float32Array, radiusMm: number, strength: number) {
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         gl.uniform3fv(centres, path);
         gl.uniform1f(radius, radiusMm);
-        pane(0, camera, primaryBuffer, indices.length, strength);
+        pane(0, panes.primary, strength);
         // Without a lens, the second pane is the original untouched occurrence.
-        pane(1, detail ?? camera, detailBuffer, detailIndices.length, detail ? strength : 0);
+        pane(1, panes.secondary, detail ? strength : 0);
         if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw Error("Draw unavailable");
       },
       // Test instrumentation reads only the 2D colour buffer, not geometry.

@@ -225,6 +225,14 @@ function observe(draw: ReturnType<typeof renderer>, trace: Trace) {
     baselineMs: compared - start, profileMs: ready - start, drawMs: submitted - ready,
     readbackMs: read - submitted, contourMs: compared - read,
   };
+  function readSecond(centres: Point[]) {
+    if (detail && detailBaseline) return {
+      ...detail.measure(detailBaseline, pixels, centres), lit: lightChanges(base, previous, pixels, 1),
+    };
+    const other = contour(pixels, 1, camera.framing);
+    if (difference(reference, other) || maxLightError(base, pixels, 1)) throw Error("Changed shared occurrence");
+    return null;
+  }
   function capture(sample: number) {
     const centres = sample ? trace.path(sample / samples) : [];
     if (sample) path.set(centres.flat());
@@ -232,13 +240,7 @@ function observe(draw: ReturnType<typeof renderer>, trace: Trace) {
     draw.capture(pixels);
     const captured = performance.now();
     const main = primary.measure(reference, pixels, centres);
-    const lens = detail && detailBaseline ? {
-      ...detail.measure(detailBaseline, pixels, centres), lit: lightChanges(base, previous, pixels, 1),
-    } : null;
-    if (!lens) {
-      const other = contour(pixels, 1, camera.framing);
-      if (difference(reference, other) || maxLightError(base, pixels, 1)) throw Error("Changed shared occurrence");
-    }
+    const lens = readSecond(centres);
     const lit = lightChanges(base, previous, pixels);
     // Alternate readbacks so clearing does not overwrite the final frame.
     [previous, pixels] = [pixels, previous];
