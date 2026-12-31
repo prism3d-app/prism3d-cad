@@ -64,7 +64,8 @@ measurement on a physical graphics device.
 4. Independently run the installed SDK's checked preview and fresh cold
    rebuild from the original source, mask and final command. Require
    exact patch agreement and verify all candidate and retained bytes.
-   Render the stored candidate with the effect disabled. Compare its
+   Render all 100,000 faces of the stored candidate with the effect
+   disabled and no display filtering (`referenceFaces`). Compare its
    entire visible contour with the last frame of every trace. The
    independent profile also checks all three stored coordinates on the
    selected meridian to 0.000001 mm and rejects remote changes. No
@@ -92,9 +93,21 @@ instead of comparing the wrong side of the miniature.
 
 The source has 50,002 vertices and one draw slot per vertex. A gesture
 transfers 2,000,040 bytes of mesh and mask data and returns 200,008 bytes
-of weights. The three GPU buffers total 2,000,032 bytes, shared by both
-copies. Inflate, Deflate and Smooth return and upload another 600,024
-bytes of vectors once, for 2,600,056 bytes of GPU buffers.
+of weights. The shared position and weight buffers use 800,032 bytes.
+Inflate, Deflate and Smooth return and upload another 600,024 bytes of
+vectors once. The index buffer adds 12 bytes per submitted triangle
+(`drawnFaces` per occurrence). `uploadBytes` counts the shared buffers once.
+
+For this fixed orthographic view, prepare one display index list per
+gesture. Keep every triangle touching a movable vertex, including partial
+masks. For fixed triangles, discard only those with all three corners
+beyond the **same** viewport side, allowing one pixel of slack for
+float32 rounding. Triangles spanning the view survive even when none of
+their corners are inside. Preserve source order, winding and vertex IDs.
+This needs at most 50,002 bytes of side flags and 1,200,000 bytes of index
+scratch. It does not change the source, brush selection or checked jobs.
+The savings depend on zoom and cannot be assumed for a whole-body view.
+
 Updating the centre list takes 288 bytes per draw plus scalar
 uniforms. The test also reuses a 983,040-byte RGBA readback buffer. These
 are payload counts, not a bound on browser, driver or process memory.
@@ -124,11 +137,15 @@ Preparation breakdown, in milliseconds:
   measured inside the worker from message receipt through admission,
   digest checks and coefficient calculation. It can overlap `contextMs`;
   do not add these fields to `basisMs`.
-- `rendererMs`: shader setup, buffer uploads and draw configuration.
-- `baselineMs`: reference profile, first unmodified draw, synchronous
-  readback and contour comparison. Both occurrences must match. Reuse
-  that contour for the first change comparison; still check the other
-  occurrence on every frame and draw again to verify clearing.
+- `rendererMs`: shader setup, display index selection (`cullMs`), buffer
+  uploads and draw configuration.
+- `baselineMs`: sum of buffer and profile setup (`profileMs`), first
+  unmodified draw submission (`drawMs`), synchronous pixel readback
+  (`readbackMs`) and contour comparison (`contourMs`). These are elapsed
+  times on the host, not GPU timers. Readback also waits for queued
+  rendering, so it does not isolate transfer cost. Both occurrences must
+  match. Reuse that contour for the first change comparison; still check
+  the other occurrence on every frame and draw again to verify clearing.
 
 `longestGapMs` includes silence at
 both ends, `maxAgeMs` starts at the scheduled time of the displayed sample,

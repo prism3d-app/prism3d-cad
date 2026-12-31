@@ -127,13 +127,22 @@ function difference(a: Int32Array, b: Int32Array) {
 }
 
 function observe(draw: ReturnType<typeof renderer>, points: Float32Array, focus: [number, number], mode: Mode) {
+  const start = performance.now();
   const pixels = new Uint8Array(width * 2 * height * 4);
   const path = new Float32Array(slots * 3);
   const expected = profile(points, brushes[mode]);
+  const ready = performance.now();
   draw.draw(path, radiusMm, 0);
+  const submitted = performance.now();
   draw.capture(pixels);
+  const read = performance.now();
   const reference = contour(pixels, 1);
   if (difference(reference, contour(pixels, 0))) throw Error("Different baseline occurrences");
+  const compared = performance.now();
+  const timing = {
+    baselineMs: compared - start, profileMs: ready - start, drawMs: submitted - ready,
+    readbackMs: read - submitted, contourMs: compared - read,
+  };
   function capture(sample: number) {
     const centres = sample ? pathAt(points, sample, mode) : [];
     if (sample) path.set(centres.flat());
@@ -145,7 +154,7 @@ function observe(draw: ReturnType<typeof renderer>, points: Float32Array, focus:
     const error = difference(edge, predicted(expected, focus, centres));
     return { edge, captured, displacement: difference(reference, edge), error };
   }
-  return { capture, baseline: reference };
+  return { capture, baseline: reference, timing };
 }
 
 type Observation = ReturnType<typeof observe>;
@@ -232,11 +241,10 @@ async function display(job: SculptJob, focus: [number, number], mode: Mode, canc
     if (!scope.current()) throw Error("Stale gesture");
     verifyBasis(basis.weights);
     const rendering = performance.now();
-    const draw = renderer(gl, job.source.bytes, basis, focus, brushes[mode]);
+    const draw = renderer(gl, job.source.bytes, basis, focus, brushes[mode], "display");
     try {
       const observing = performance.now();
       const observation = observe(draw, view(job.source.bytes), focus, mode);
-      const baselineMs = performance.now() - observing;
       if (cancel) {
         if (!observation.capture(samples / 2).displacement) throw Error("Missing pre-cancel deformation");
         scope.cancel();
@@ -246,8 +254,9 @@ async function display(job: SculptJob, focus: [number, number], mode: Mode, canc
       console.info("Rendering brush trace", mode);
       const result = await motion(observation, scope.current, start);
       return { ...result, device: draw.device, uploadBytes: draw.uploadBytes,
+        drawnFaces: draw.drawnFaces, cullMs: draw.cullMs,
         copyMs, contextMs, workerMs: basis.workerMs, basisMs: rendering - preparing,
-        rendererMs: observing - rendering, baselineMs };
+        rendererMs: observing - rendering, ...observation.timing };
     } finally {
       draw.release();
     }
@@ -270,12 +279,12 @@ async function reference(job: SculptJob, focus: [number, number], mode: Mode) {
   verifyProfile(profile(points, brushes[mode]), pathAt(points, samples, mode), view(cold.candidate.bytes), moved);
   const canvas = canvasForTrial();
   const draw = renderer(drawContext(canvas), cold.candidate.bytes,
-    { weights: new Float32Array(vertices), vectors: null }, focus, brushes[mode]);
+    { weights: new Float32Array(vertices), vectors: null }, focus, brushes[mode], "reference");
   try {
     const pixels = new Uint8Array(width * 2 * height * 4);
     draw.draw(new Float32Array(slots * 3), radiusMm, 0);
     draw.capture(pixels);
-    return { edge: contour(pixels, 0), sha256, checkedMs, moved: moved.length,
+    return { edge: contour(pixels, 0), sha256, checkedMs, moved: moved.length, referenceFaces: draw.drawnFaces,
       preview: preview.evidence, rebuild: cold.evidence };
   } finally {
     draw.release();

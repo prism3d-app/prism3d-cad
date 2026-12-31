@@ -50,8 +50,42 @@ export function drawContext(canvas: HTMLCanvasElement) {
   return gl;
 }
 
+function outsideBits(offset: number, halfExtent: number) {
+  if (offset < -halfExtent) return 1;
+  if (offset > halfExtent) return 2;
+  return 0;
+}
+
+// Fixed XZ projection only. Give the float32 shader a pixel of slack.
+// A movable vertex gets no outside bits: keep its entire incident star
+// for every brush position, even if it starts outside the viewport.
+export function displayIndices(
+  points: Float32Array, indices: Uint32Array, weights: Float32Array, focus: [number, number],
+) {
+  const outside = new Uint8Array(weights.length);
+  const halfX = (width / 2 + 1) / pixelsPerMm, halfZ = (height / 2 + 1) / pixelsPerMm;
+  for (let i = 0; i < weights.length; i++) {
+    if (weights[i] !== 0) continue;
+    const x = points[3 * i]! - focus[0], z = points[3 * i + 2]! - focus[1];
+    outside[i] = outsideBits(x, halfX) | (outsideBits(z, halfZ) << 2);
+  }
+  const kept = new Uint32Array(indices.length);
+  let count = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i]!, b = indices[i + 1]!, c = indices[i + 2]!;
+    // Only a common outside half-space excludes the whole triangle.
+    if (outside[a]! & outside[b]! & outside[c]!) continue;
+    kept[count] = a;
+    kept[count + 1] = b;
+    kept[count + 2] = c;
+    count += 3;
+  }
+  return kept.subarray(0, count);
+}
+
 export function renderer(
   gl: WebGL2RenderingContext, mesh: Uint8Array, { weights, vectors }: Basis, focus: [number, number], brush: Brush,
+  pass: "display" | "reference",
 ) {
   const program = gl.createProgram();
   if (!program) throw Error("No program");
@@ -68,7 +102,10 @@ export function renderer(
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program) ?? "Link failed");
     gl.useProgram(program);
     const points = new Float32Array(mesh.buffer, mesh.byteOffset + 8, 3 * weights.length);
-    const indices = new Uint32Array(mesh.buffer, points.byteOffset + points.byteLength);
+    const source = new Uint32Array(mesh.buffer, points.byteOffset + points.byteLength);
+    const start = performance.now();
+    const indices = pass === "display" ? displayIndices(points, source, weights, focus) : source;
+    const cullMs = performance.now() - start;
     upload(gl, buffers, points, 0, 3);
     upload(gl, buffers, weights, 1, 1);
     if (vectors) upload(gl, buffers, vectors, 2, 3);
@@ -83,6 +120,7 @@ export function renderer(
     const debug = gl.getExtension("WEBGL_debug_renderer_info");
     return {
       device: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) as string : "unknown",
+      drawnFaces: indices.length / 3, cullMs,
       uploadBytes: points.byteLength + indices.byteLength + weights.byteLength + (vectors?.byteLength ?? 0),
       release,
       draw(path: Float32Array, radiusMm: number, strength: number) {
