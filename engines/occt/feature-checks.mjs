@@ -53,8 +53,24 @@ export function checkFeatures(measurements) {
   assert.ok([-4, -4, 0, 4, 4, 4].every((v, i) => Math.abs(bounds[i] - v) < 0.001));
 }
 
+export function checkOccurrences(measurements) {
+  const boxes = {
+    "slot-one": [12, 22], "slot-three": [36, 46], "slot-edit": [42, 53], restored: [28, 38],
+    joined: [0, 18], minus: [0, 8], reverse: [10, 18], negative: [8, 11], positive: [11, 18],
+  };
+  for (const [name, [low, high]] of Object.entries(boxes)) {
+    const { volumeMm3, bounds } = measurements[name];
+    assert.ok(Math.abs(volumeMm3 - (high - low) * 8 * 6) < 0.001, name);
+    assert.ok([low, 0, 0, high, 8, 6].every((v, i) => Math.abs(bounds[i] - v) < 0.001), name);
+  }
+  const { volumeMm3, bounds } = measurements.mirrored;
+  assert.ok(Math.abs(volumeMm3 - 72 * Math.PI) < 0.001);
+  assert.ok([-6, -4, 0, 2, 4, 8].every((v, i) => Math.abs(bounds[i] - v) < 0.001));
+}
+
 export function checkReadback(native, browser) {
   checkFeatures(native);
+  checkOccurrences(native);
   assert.deepEqual(Object.keys(native).sort(), Object.keys(browser).sort());
   for (const [name, result] of Object.entries(native)) {
     assert.ok(Math.abs(result.volumeMm3 - browser[name].volumeMm3) < 0.001, `${name} readback volume`);

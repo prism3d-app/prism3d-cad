@@ -5,6 +5,7 @@ import { revolveProfile } from "./profile-turn";
 import { prismFaces, type Profile } from "./profile-wire";
 import { isFinish, readSelection } from "./prism-selection";
 import { finishEdge } from "./prism-edge";
+import { isOccurrence, occurrences } from "./occurrences";
 
 type Point = { x: number; y: number; z: number };
 type Bounds = { xmin: number; ymin: number; zmin: number; xmax: number; ymax: number; zmax: number };
@@ -263,19 +264,28 @@ async function fromSketch(k: SolidKernel, recipe: Recipe, sources: readonly Blob
   return body(id, extrudeProfile(k, checked, recipe.parameters["distanceMm"]!));
 }
 
+async function fromBodies(k: SolidKernel, recipe: Recipe, sources: readonly Blob[]): Promise<Built> {
+  const { operation, inputs } = recipe;
+  const first = await load(k, sources[0]!);
+  if (isOccurrence(operation)) {
+    const second = sources[1] ? await load(k, sources[1]) : undefined;
+    const result = occurrences(k, recipe, first, second);
+    return typeof result === "string" ? { ok: false, reason: result } : { ok: true, bodies: result };
+  }
+  if (inputs.length === 1) return edit(k, recipe, first);
+  const second = await load(k, sources[1]!);
+  if (operation === "solid.difference") return body(inputs[0]!.id, cut(k, first, second));
+  if (operation !== "solid.pair") return unsupported;
+  return { ok: true, bodies: new Map([[inputs[0]!.id, first], [inputs[1]!.id, second]]) };
+}
+
 export async function buildSolid(k: SolidKernel, recipe: Recipe, sources: readonly Blob[]): Promise<Built> {
   const { operation, inputs } = recipe;
-  const id = recipe.outputs[0]!.id;
   if (isProfile(operation)) return fromSketch(k, recipe, sources);
   if (isFinish(operation)) return finishPrism(k, recipe, sources);
   if (inputs.length === 0) return construct(k, recipe);
-  if (operation === "solid.import") return body(id, await imported(k, sources[0]!));
-  const first = await load(k, sources[0]!);
-  if (inputs.length === 1) return edit(k, recipe, first);
-  const second = await load(k, sources[1]!);
-  if (operation === "solid.difference") return body(id, cut(k, first, second));
-  if (operation !== "solid.pair") return unsupported;
-  return { ok: true, bodies: new Map([[inputs[0]!.id, first], [inputs[1]!.id, second]]) };
+  if (operation === "solid.import") return body(recipe.outputs[0]!.id, await imported(k, sources[0]!));
+  return fromBodies(k, recipe, sources);
 }
 
 function construct(k: SolidKernel, recipe: Recipe): Built {

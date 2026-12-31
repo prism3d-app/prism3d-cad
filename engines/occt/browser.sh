@@ -33,6 +33,7 @@ docker run --rm --init --platform linux/arm64 --network none --memory=1g --memor
         (cd test && sed -n "5p" native.sha256 | sha256sum --strict -c -)
         node test/run.mjs
         node test/adapter-run.mjs /features
+        node test/occurrence-run.mjs /features
         test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0
         test "$(cat /sys/fs/cgroup/memory.max)" = 1073741824
         peak=$(cat /sys/fs/cgroup/memory.peak)
