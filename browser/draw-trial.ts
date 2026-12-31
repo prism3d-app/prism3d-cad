@@ -2,7 +2,7 @@ import { inspectionLimits, type PackedInspection, type Point } from "@prism3d/ca
 import { admitPackedSculpt, sculptLimits, type SculptJob, type StrokeRequest } from "@prism3d/cad/sculpt";
 import { checkBytes, checked, input, retained, same } from "./dense-brush.ts";
 import { dispatch } from "./dense.ts";
-import { height, pixelsPerMm, renderer, slots, width } from "./draw-render.ts";
+import { drawContext, height, pixelsPerMm, renderer, slots, width } from "./draw-render.ts";
 import { needsVectors, type Basis, type Mode } from "./draw-basis.ts";
 import { brushes, crest, flattenPlane, predicted, profile, radiusMm, verifyProfile } from "./draw-profile.ts";
 
@@ -71,12 +71,15 @@ function validBasis({ weights, vectors }: Basis, mode: Mode) {
   return vectors instanceof Float32Array && vectors.length === 3 * vertices && vectors.every(Number.isFinite);
 }
 
-async function prepare(job: SculptJob, mode: Mode) {
+async function prepare(job: SculptJob, mode: Mode, canvas: HTMLCanvasElement) {
   const worker = new Worker("/draw-worker.js", { type: "module" });
   let timer: number | undefined;
   try {
-    const copy = structuredClone(job);
-    return await new Promise<Basis>((resolve, reject) => {
+    const copying = performance.now();
+    const source = { ...job.source, bytes: job.source.bytes.slice() };
+    const mask = { ...job.mask, bytes: job.mask.bytes.slice() };
+    const copyMs = performance.now() - copying;
+    const reply = new Promise<Basis & { workerMs: number }>((resolve, reject) => {
       timer = window.setTimeout(() => reject(Error("Draw preparation timeout")), 90_000);
       worker.onerror = event => reject(Error(event.message));
       worker.onmessage = ({ data }) => {
@@ -85,8 +88,14 @@ async function prepare(job: SculptJob, mode: Mode) {
         }
         resolve(data);
       };
-      worker.postMessage(copy, [copy.source.bytes.buffer, copy.mask.bytes.buffer]);
     });
+    worker.postMessage({ ...job, source, mask }, [source.bytes.buffer, mask.bytes.buffer]);
+    // Only the empty context can overlap the worker. No uploads or
+    // drawing until the worker is gone and the gesture is still current.
+    const creating = performance.now();
+    const gl = drawContext(canvas);
+    const contextMs = performance.now() - creating;
+    return { basis: await reply, gl, copyMs, contextMs };
   } finally {
     window.clearTimeout(timer);
     worker.terminate();
@@ -125,7 +134,7 @@ function observe(draw: ReturnType<typeof renderer>, points: Float32Array, focus:
   draw.capture(pixels);
   const reference = contour(pixels, 1);
   if (difference(reference, contour(pixels, 0))) throw Error("Different baseline occurrences");
-  return (sample: number) => {
+  function capture(sample: number) {
     const centres = sample ? pathAt(points, sample, mode) : [];
     if (sample) path.set(centres.flat());
     draw.draw(path, radiusMm, sample ? 1 : 0);
@@ -135,10 +144,11 @@ function observe(draw: ReturnType<typeof renderer>, points: Float32Array, focus:
     const edge = contour(pixels, 0);
     const error = difference(edge, predicted(expected, focus, centres));
     return { edge, captured, displacement: difference(reference, edge), error };
-  };
+  }
+  return { capture, baseline: reference };
 }
 
-type Capture = ReturnType<typeof observe>;
+type Observation = ReturnType<typeof observe>;
 
 function responses(updates: number[], ages: number[], durationMs: number) {
   const gaps = [...updates, durationMs].map((t, i) => t - (updates[i - 1] ?? 0));
@@ -148,9 +158,10 @@ function responses(updates: number[], ages: number[], durationMs: number) {
   };
 }
 
-async function motion(capture: Capture, current: () => boolean) {
+async function motion({ capture, baseline }: Observation, current: () => boolean, gestureStart: number) {
   let submitted = 0, draws = 0, maxTraceErrorPx = 0;
-  let previous = capture(0).edge;
+  let firstFeedbackMs: number | null = null;
+  let previous = baseline;
   const updates: number[] = [], ages: number[] = [];
   // Fixed wall-clock trace. In particular, a blocked compositor/readback
   // cannot stretch a 1.2 s gesture by starving a setInterval input source.
@@ -166,6 +177,7 @@ async function motion(capture: Capture, current: () => boolean) {
       const { edge, captured, displacement, error } = capture(submitted);
       maxTraceErrorPx = Math.max(maxTraceErrorPx, error);
       if (captured < start + durationMs && displacement && difference(previous, edge)) {
+        firstFeedbackMs ??= captured - gestureStart;
         updates.push(captured - start);
         ages.push(captured - start - submitted * 4);
       }
@@ -173,6 +185,7 @@ async function motion(capture: Capture, current: () => boolean) {
     }
     const finalMs = performance.now() - start - durationMs;
     return { samples, maxTraceErrorPx, superseded: samples - draws, finalMs, edge: previous,
+      preparationMs: start - gestureStart, firstFeedbackMs,
       ...responses(updates, ages, durationMs) };
   } finally {
     if (capture(0).displacement) throw Error("Stale Draw effect");
@@ -210,26 +223,31 @@ function verifyBasis(weights: Float32Array) {
 }
 
 async function display(job: SculptJob, focus: [number, number], mode: Mode, cancel = false) {
-  const canvas = canvasForTrial(), scope = gesture(canvas);
   const start = performance.now();
+  const canvas = canvasForTrial(), scope = gesture(canvas);
   try {
     console.info("Preparing brush basis", mode);
-    const basis = await prepare(job, mode);
+    const preparing = performance.now();
+    const { basis, gl, copyMs, contextMs } = await prepare(job, mode, canvas);
     if (!scope.current()) throw Error("Stale gesture");
     verifyBasis(basis.weights);
-    const draw = renderer(canvas, job.source.bytes, basis, focus, brushes[mode]);
+    const rendering = performance.now();
+    const draw = renderer(gl, job.source.bytes, basis, focus, brushes[mode]);
     try {
-      const capture = observe(draw, view(job.source.bytes), focus, mode);
-      const preparationMs = performance.now() - start;
+      const observing = performance.now();
+      const observation = observe(draw, view(job.source.bytes), focus, mode);
+      const baselineMs = performance.now() - observing;
       if (cancel) {
-        if (!capture(samples / 2).displacement) throw Error("Missing pre-cancel deformation");
+        if (!observation.capture(samples / 2).displacement) throw Error("Missing pre-cancel deformation");
         scope.cancel();
         if (scope.current() || canvas.isConnected) throw Error("Stale drawing");
         return null;
       }
       console.info("Rendering brush trace", mode);
-      const result = await motion(capture, scope.current);
-      return { ...result, device: draw.device, uploadBytes: draw.uploadBytes, preparationMs };
+      const result = await motion(observation, scope.current, start);
+      return { ...result, device: draw.device, uploadBytes: draw.uploadBytes,
+        copyMs, contextMs, workerMs: basis.workerMs, basisMs: rendering - preparing,
+        rendererMs: observing - rendering, baselineMs };
     } finally {
       draw.release();
     }
@@ -251,7 +269,8 @@ async function reference(job: SculptJob, focus: [number, number], mode: Mode) {
   const moved = cold.patches[0]!.positions.map(p => p.vertex);
   verifyProfile(profile(points, brushes[mode]), pathAt(points, samples, mode), view(cold.candidate.bytes), moved);
   const canvas = canvasForTrial();
-  const draw = renderer(canvas, cold.candidate.bytes, { weights: new Float32Array(vertices), vectors: null }, focus, brushes[mode]);
+  const draw = renderer(drawContext(canvas), cold.candidate.bytes,
+    { weights: new Float32Array(vertices), vectors: null }, focus, brushes[mode]);
   try {
     const pixels = new Uint8Array(width * 2 * height * 4);
     draw.draw(new Float32Array(slots * 3), radiusMm, 0);

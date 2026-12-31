@@ -42,20 +42,24 @@ function configure(gl: WebGL2RenderingContext, program: WebGLProgram, brush: Bru
   }
 }
 
-export function renderer(
-  canvas: HTMLCanvasElement, mesh: Uint8Array, { weights, vectors }: Basis, focus: [number, number], brush: Brush,
-) {
+export function drawContext(canvas: HTMLCanvasElement) {
   canvas.width = width * 2;
   canvas.height = height;
   const gl = canvas.getContext("webgl2", { antialias: false, preserveDrawingBuffer: true });
   if (!gl) throw Error("WebGL2 unavailable");
+  return gl;
+}
+
+export function renderer(
+  gl: WebGL2RenderingContext, mesh: Uint8Array, { weights, vectors }: Basis, focus: [number, number], brush: Brush,
+) {
   const program = gl.createProgram();
   if (!program) throw Error("No program");
   const buffers: WebGLBuffer[] = [];
   function release() {
-    for (const buffer of buffers) gl!.deleteBuffer(buffer);
-    gl!.useProgram(null);
-    gl!.deleteProgram(program);
+    for (const buffer of buffers) gl.deleteBuffer(buffer);
+    gl.useProgram(null);
+    gl.deleteProgram(program);
   }
   try {
     shader(gl, program, gl.VERTEX_SHADER, vertex);

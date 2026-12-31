@@ -31,6 +31,7 @@ function drawSelection(job: SculptJob) {
 
 self.onmessage = async ({ data }: MessageEvent<SculptJob>) => {
   try {
+    const start = performance.now();
     const admitted = admitPackedSculpt(data, { ...sculptLimits, maxMoveMm: 0.1 });
     if (!admitted.ok) throw Error(admitted.reason);
     const selection = drawSelection(data);
@@ -39,8 +40,9 @@ self.onmessage = async ({ data }: MessageEvent<SculptJob>) => {
       if (await digest(item.bytes as Uint8Array<ArrayBuffer>) !== item.sha256) throw Error("Stale Draw input");
     }
     const { weights, vectors } = basis(data, admitted.work.vertices, admitted.work.faces, selection.faces, selection.mode);
+    const workerMs = performance.now() - start;
     const transfer = vectors ? [weights.buffer, vectors.buffer] : [weights.buffer];
-    self.postMessage({ invocation: data.invocation, mode: selection.mode, weights, vectors }, { transfer });
+    self.postMessage({ invocation: data.invocation, mode: selection.mode, weights, vectors, workerMs }, { transfer });
   } catch {
     self.postMessage({ refused: true });
   }
