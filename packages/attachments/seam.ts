@@ -1,5 +1,5 @@
 import { design, encodeMesh, maxFaces, maxMeshBytes, triangles, vector, type Mesh, type Point } from "../analysis/geometry.ts";
-import { admitInspection, inspectAdmitted, inspectionLimits } from "../analysis/packed.ts";
+import { admitInspection, inspectAdmitted, inspectionLimits, type InspectionLimits } from "../analysis/packed.ts";
 import { readMesh } from "../qualification/mesh.ts";
 import { frame, solid, type Axis } from "./seat.ts";
 
@@ -9,12 +9,12 @@ export interface Seam extends Axis {
   readonly ring: readonly Point[];
 }
 
-function shell(bytes: Uint8Array) {
-  const admission = admitInspection(bytes, bytes.byteLength, inspectionLimits);
+function shell(bytes: Uint8Array, limits: InspectionLimits) {
+  const admission = admitInspection(bytes, bytes.byteLength, limits);
   if (!admission.ok) throw new RangeError(admission.reason);
-  const mesh = { ...design, errorMm: 0, ...readMesh(bytes, inspectionLimits.bytes) };
-  const faces = triangles(mesh, inspectionLimits.faces);
-  const check = inspectAdmitted(faces, 0, inspectionLimits, admission);
+  const mesh = { ...design, errorMm: 0, ...readMesh(bytes, limits.bytes) };
+  const faces = triangles(mesh, limits.faces);
+  const check = inspectAdmitted(faces, 0, limits, admission);
   if (!check.ok || check.report.volumeMm3 === null) throw new RangeError("Invalid complete shell");
   return { mesh, volumeMm3: check.report.volumeMm3, work: check.work };
 }
@@ -104,20 +104,22 @@ function snapshot({ name, origin, direction, ring }: Seam): Seam {
 
 /** On verified, already placed float32 input. Inspect before deriving the
  * operand: a crossing or disconnected detail must not disappear in a cut. */
-export function separateFoot(bytes: Uint8Array, request: Seam) {
+export function separateFoot(bytes: Uint8Array, request: Seam, limits: InspectionLimits = inspectionLimits) {
   const seam = snapshot(request);
-  const source = shell(bytes);
+  const source = shell(bytes, limits);
   const { lower, upper } = partition(source.mesh, seam, false);
   const indices = [...lower.indices];
   for (let i = 2; i < seam.ring.length; i++) indices.push(0, i - 1, i);
   const foot = solid({ ...lower, indices }, maxFaces);
-  const restore = (stored: Uint8Array) => restoreDetail(stored, upper!, seam);
+  const remaining = { ...limits, projectedPairs: limits.projectedPairs - source.work.projectedPairs,
+    candidatePairs: limits.candidatePairs - source.work.candidatePairs };
+  const restore = (stored: Uint8Array) => restoreDetail(stored, upper!, seam, remaining);
   return { foot, restore, volumeMm3: source.volumeMm3, work: source.work };
 }
 
 /** Only for the independently verified local result, after float32 storage.
  * Discard the temporary disk and share only the two proven copies of the rim. */
-function restoreDetail(stored: Uint8Array, detail: Mesh, seam: Seam) {
+function restoreDetail(stored: Uint8Array, detail: Mesh, seam: Seam, limits: InspectionLimits) {
   const local = { ...design, errorMm: 0, ...readMesh(stored, maxMeshBytes) };
   const { lower } = partition(solid(local, maxFaces), seam, true);
   const n = seam.ring.length;
@@ -125,6 +127,6 @@ function restoreDetail(stored: Uint8Array, detail: Mesh, seam: Seam) {
   const indices = [...detail.indices];
   for (const id of lower.indices) indices.push(id < n ? id : id + detail.points.length - n);
   const bytes = encodeMesh(points, indices);
-  const { volumeMm3, work } = shell(bytes);
+  const { volumeMm3, work } = shell(bytes, limits);
   return { bytes, volumeMm3, work };
 }

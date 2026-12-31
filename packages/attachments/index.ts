@@ -56,3 +56,4 @@ export function splitKeyed(mesh: Mesh, options: Key) {
 }
 
 export { splitForEnvelope, type SplitPlan, type SplitSource, type SplitResult } from "./split.ts";
+export { fitDense, denseFitLimits, type DenseFitPlan, type DenseFitLimits } from "./dense-fit.ts";

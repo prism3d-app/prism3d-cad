@@ -65,6 +65,11 @@ Each part's `wallLowerMm` bounds the distance from the new feature skin
 to the retained exterior, including the blind floor. This is not a
 global wall-thickness analysis of unrelated stock.
 
+For a dense figure with an authored collar and an independently measured
+B-rep conversion, see [fitting a detailed sculpt](dense-fit.md). The
+large figure stays intact; only the closed foot takes part in the local
+attachment construction.
+
 ## Open and hollow a freeform solid
 
 For a digest-bound opening on an irregular miniature, use

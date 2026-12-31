@@ -46,6 +46,13 @@ kernel handles or mesh groups. Curved parts are not the Boolean operands.
 - **Edit and rebuild:** grab just one tip by 0.5 mm. Expect 10 mm³ more
   material, unchanged fit and byte-identical base. Repeat in a new browser
   context and compare all source digests, recipe hashes and output bytes.
+- **Dense detachable:** use the [authored-collar fit](../../docs/dense-fit.md)
+  on a figure that exceeds the Boolean bridge's input cap. The mount is
+  a measured filleted B-rep conversion. Widen the source mount and raise
+  one sculpt tip independently, then change only the pocket allowance.
+  Remeasure both openings and check every retained triangle. The report
+  records unchanged dependent outputs, refusals and byte-for-byte cold
+  replay. The dense case does not use the Boolean bridge.
 
 The `hybrid-composition` JSON line records engine, adapter and fixture
 package hashes, Chromium version, platform, measurements, refusals and

@@ -4,12 +4,15 @@ import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { checkedBytes, peakMemory } from "../manifold/verify.mjs";
 import { checkComposition } from "./verify.mjs";
+import { checkDense } from "./verify-dense.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const asset = name => readFileSync(`target/hybrid/${name}`);
 const archive = name => readFileSync(`target/occt-package/${name}`);
 const worker = asset("boolean-worker.js");
 const caller = asset("hybrid.js");
+const denseWorker = asset("hybrid-dense-worker.js");
+const denseCaller = asset("hybrid-dense.js");
 const wasm = checkedBytes("boolean.wasm", asset("boolean.wasm"));
 const solidWorker = readFileSync(new URL("../occt/adapter-worker.mjs", import.meta.url));
 const conversion = readFileSync(new URL("./conversion-worker.mjs", import.meta.url));
@@ -27,14 +30,17 @@ const pins = {
   },
   validator: hash(Buffer.concat([caller, curved])),
   mesh: { engine: hash(wasm), adapter: hash(worker), extension: hash(Buffer.concat([caller, worker, wasm])) },
+  dense: hash(Buffer.concat([denseCaller, denseWorker])),
 };
 
 async function exercise({ solid, mesh, converter }) {
-  const { exerciseConversion } = await import("/curved.mjs");
+  const { exerciseConversion, denseMounts } = await import("/curved.mjs");
   const { baseSolid, compose } = await import("/occt.js");
+  const { denseFit } = await import("/hybrid-dense.js");
   const { data } = await baseSolid(solid);
   const { plinth, reports } = await exerciseConversion(converter, data);
-  return { ...await compose(mesh, data, plinth), reports };
+  const combined = await compose(mesh, data, plinth);
+  return { ...combined, reports, dense: await denseFit(...await denseMounts(converter)) };
 }
 
 async function cold(browser) {
@@ -47,6 +53,7 @@ async function cold(browser) {
   }
   for (const [name, body] of [["occt.js", caller], ["adapter-worker.mjs", solidWorker],
     ["conversion-worker.mjs", conversion], ["curved.mjs", curved],
+    ["hybrid-dense.js", denseCaller], ["hybrid-dense-worker.js", denseWorker],
     ["boolean-worker.js", worker], ["boolean.wasm", wasm]]) {
     const contentType = name.endsWith(".wasm") ? "application/wasm" : "text/javascript";
     await page.route(`${origin}/${name}`, route => route.fulfill({ contentType, body }));
@@ -67,6 +74,7 @@ try {
   const start = performance.now();
   const results = await cold(browser);
   const report = checkComposition(results);
+  const dense = checkDense(results.dense);
   assert.deepEqual(await cold(browser), results, "cold replay changed inputs, recipes or output bytes");
   const elapsedMs = performance.now() - start;
   assert.ok(elapsedMs < 60000);
@@ -75,7 +83,7 @@ try {
   console.log(JSON.stringify({ kind: "hybrid-composition", pins, browser: browser.version(),
     platform: `${process.platform}-${process.arch}/wasm32`, elapsedMs, memory, coldReplay: true,
     limits: { solidWorkingBytes: 1024 ** 3, meshWorkingBytes: 32 * 1024 ** 2, surfaceMm: 0.001, volumeMm3: 0.001 },
-    ...report }));
+    ...report, dense }));
 } finally {
   await browser.close();
 }

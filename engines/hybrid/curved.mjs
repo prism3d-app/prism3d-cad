@@ -42,8 +42,7 @@ async function assertBinding({ result, evidence }, input, json, source) {
     || input.sha256 !== sourceSha256 || sourceSha256 !== await digest(source)) throw Error("Stale evidence");
 }
 
-async function convert(pins, id, source, dimensions, deflectionMm, toleranceMm, x = 12) {
-  const placement = placementOf(dimensions, x);
+async function conversion(pins, id, source, dimensions, deflectionMm, toleranceMm, placement) {
   const input = { id, ...placement, units: "mm", references: [], representation: brepFormat,
     sha256: await digest(source), bytes: source.size };
   const json = JSON.stringify({
@@ -52,8 +51,15 @@ async function convert(pins, id, source, dimensions, deflectionMm, toleranceMm, 
   });
   const converted = await run({ pins, json, source });
   if (!converted.ok) return converted.reason;
-  const { result, evidence } = converted;
   await assertBinding(converted, input, json, source);
+  return { converted, json };
+}
+
+async function convert(pins, id, source, dimensions, deflectionMm, toleranceMm, x = 12) {
+  const receipt = await conversion(pins, id, source, dimensions, deflectionMm, toleranceMm, placementOf(dimensions, x));
+  if (typeof receipt === "string") return receipt;
+  const { converted, json } = receipt;
+  const { result, evidence } = converted;
   const { recipeSha256, sourceSha256, outputSha256, surfaceErrorMm, spans } = evidence;
   const part = { id, recipeJson: json, sha256: outputSha256, surfaceErrorMm, pose: landmarks(dimensions, x) };
   const plan = { mode: "joined", parts: [part], surfaceToleranceMm: toleranceMm };
@@ -63,6 +69,20 @@ async function convert(pins, id, source, dimensions, deflectionMm, toleranceMm, 
   if (checked.sha256 !== outputSha256) throw Error("Wrong placed mesh");
   return { id, recipeSha256, sourceSha256, outputSha256, surfaceErrorMm, spans,
     volumeMm3: checked.volumeMm3, data: checked.data };
+}
+
+export async function denseMounts(pins) {
+  const solids = await run("dense-mounts");
+  return Promise.all(solids.map(async (solid, i) => {
+    const lengthMm = 20 + 2 * i;
+    const receipt = await conversion(pins, "mount", solid, { ...mount, lengthMm }, 0.02, 0.02, placementOf(mount, 12));
+    if (typeof receipt === "string") throw Error(`Dense mount: ${receipt}`);
+    const { converted, json } = receipt;
+    const { evidence: e } = converted;
+    return { solid, conversion: converted, part: { id: "mount", revision: `mount-${i + 1}`,
+      conversionId: e.id, recipeJson: json, sha256: e.outputSha256, surfaceErrorMm: e.surfaceErrorMm,
+      pose: [[15, 10, 0], [lengthMm + 9, 10, 0], [15, 10, 6]] } };
+  }));
 }
 
 export async function exerciseConversion(pins, solid) {

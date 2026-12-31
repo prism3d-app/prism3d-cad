@@ -70,6 +70,9 @@ function seamDepth(foot: Mesh, axis: Axis, seam: Axis) {
 export function fitFoot(mount: Mesh, foot: Mesh, seam: Axis, plan: Attachment, conversionErrorMm: number) {
   positive(plan.clearanceMm);
   if (!validSurfaceError(conversionErrorMm)) throw new RangeError("Invalid conversion allowance");
+  for (const stock of [mount, foot]) {
+    if (stock.points.some(p => p.some(v => Math.abs(v) > 1024))) throw new RangeError("Local fit outside storage range");
+  }
   const depth = seamDepth(foot, plan.axis, seam);
   const reserve = plan.clearanceMm + socketReserveMm;
   const { a, b } = constructRound(mount, foot, { ...plan, clearanceMm: reserve });
