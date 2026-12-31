@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/dense.yml'
       - 'browser/dense*'
+      - 'browser/draw*'
       - 'browser/pack.mjs'
       - 'packages/analysis/**'
       - 'packages/polygon/detail.ts'
@@ -22,6 +23,7 @@ on:
     paths:
       - '.github/workflows/dense.yml'
       - 'browser/dense*'
+      - 'browser/draw*'
       - 'browser/pack.mjs'
       - 'packages/analysis/**'
       - 'packages/polygon/detail.ts'
@@ -47,16 +49,35 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.1
           package-manager-cache: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - &bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: shellcheck browser/dense.sh
       - run: bun run test:dense
+      - run: bun run test:draw
+
+  brush-effects:
+    needs: inspection
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *node
+      - *bun
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Compare each remaining brush in a fresh no-swap container
+        run: |
+          for brush in grab inflate deflate smooth flatten; do
+            bun run test:draw "$brush"
+          done
