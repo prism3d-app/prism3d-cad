@@ -2,14 +2,15 @@ import { inspectionLimits, type PackedInspection, type Point } from "@prism3d/ca
 import { admitPackedSculpt, sculptLimits, type SculptJob, type StrokeRequest } from "@prism3d/cad/sculpt";
 import { checkBytes, checked, input, retained, same } from "./dense-brush.ts";
 import { dispatch } from "./dense.ts";
-import { drawContext, height, pixelsPerMm, renderer, slots, width } from "./draw-render.ts";
+import { drawContext, height, renderer, scales, slots, width, type Camera, type Framing } from "./draw-render.ts";
 import { needsVectors, type Basis, type Mode } from "./draw-basis.ts";
-import { brushes, crest, flattenPlane, predicted, profile, radiusMm, verifyProfile } from "./draw-profile.ts";
+import { brushes, crest, flattenPlane, predictor, profile, radiusMm, verifyProfile } from "./draw-profile.ts";
 
 // One identity-mapped occurrence of the original loft. Its +X meridian
 // is the visible right contour in the fixed XZ view. The nearest off-axis
 // vertices are outside the brush. No general hit testing or protected edits.
-const vertices = 50_002, faces = 100_000, samples = 300;
+const vertices = 50_002, faces = 100_000, samples = 300, intervalMs = 4;
+const durationMs = samples * intervalMs;
 const view = (bytes: Uint8Array) => new Float32Array(bytes.buffer, bytes.byteOffset + 8, vertices * 3);
 
 function selection(bytes: Uint8Array) {
@@ -102,42 +103,51 @@ async function prepare(job: SculptJob, mode: Mode, canvas: HTMLCanvasElement) {
   }
 }
 
-// In this view every row crosses the continuous silhouette exactly once.
-// Check the unmodified instance on every capture, not just after clearing.
-function contour(pixels: Uint8Array, side: 0 | 1) {
-  const edge = new Int32Array(height);
+function checkSpan(framing: Framing, left: number, end: number) {
+  if (end === width) throw Error("Clipped silhouette");
+  if (framing === "detail" && (!end || left)) throw Error("Missing detail silhouette");
+  if (framing === "whole" && end && !left) throw Error("Clipped whole silhouette");
+}
+
+// One contiguous span per occupied row. Store exclusive right ends in
+// the first half and left ends in the second. Empty margins are [0, 0].
+export function contour(pixels: Uint8Array, side: 0 | 1, framing: Framing) {
+  const edge = new Int32Array(2 * height);
   for (let row = 0; row < height; row++) {
     const start = 4 * width * (row * 2 + side);
-    let end = 0;
+    let left = 0, end = 0;
     for (let x = 0; x < width; x++) {
       if (pixels[start + 4 * x + 1]! < 128) continue;
-      if (x !== end) throw Error("Gap in silhouette");
-      end++;
+      if (!end) left = x;
+      else if (x !== end) throw Error("Gap in silhouette");
+      end = x + 1;
     }
-    if (!end || end === width) throw Error("Clipped or missing silhouette");
+    checkSpan(framing, left, end);
     edge[row] = end;
+    edge[height + row] = left;
   }
   return edge;
 }
 
 function difference(a: Int32Array, b: Int32Array) {
   let maximum = 0;
-  for (let i = 0; i < height; i++) maximum = Math.max(maximum, Math.abs(a[i]! - b[i]!));
+  for (let i = 0; i < a.length; i++) maximum = Math.max(maximum, Math.abs(a[i]! - b[i]!));
   return maximum;
 }
 
-function observe(draw: ReturnType<typeof renderer>, points: Float32Array, focus: [number, number], mode: Mode) {
+function observe(draw: ReturnType<typeof renderer>, points: Float32Array, camera: Camera, mode: Mode) {
   const start = performance.now();
   const pixels = new Uint8Array(width * 2 * height * 4);
   const path = new Float32Array(slots * 3);
-  const expected = profile(points, brushes[mode]);
+  const predict = predictor(points, brushes[mode], camera);
   const ready = performance.now();
   draw.draw(path, radiusMm, 0);
   const submitted = performance.now();
   draw.capture(pixels);
   const read = performance.now();
-  const reference = contour(pixels, 1);
-  if (difference(reference, contour(pixels, 0))) throw Error("Different baseline occurrences");
+  const reference = contour(pixels, 1, camera.framing);
+  if (difference(reference, contour(pixels, 0, camera.framing))) throw Error("Different baseline occurrences");
+  if (difference(reference, predict([])) > 1) throw Error("Unexpected baseline silhouette");
   const compared = performance.now();
   const timing = {
     baselineMs: compared - start, profileMs: ready - start, drawMs: submitted - ready,
@@ -149,9 +159,10 @@ function observe(draw: ReturnType<typeof renderer>, points: Float32Array, focus:
     draw.draw(path, radiusMm, sample ? 1 : 0);
     draw.capture(pixels);
     const captured = performance.now();
-    if (difference(reference, contour(pixels, 1))) throw Error("Changed shared occurrence");
-    const edge = contour(pixels, 0);
-    const error = difference(edge, predicted(expected, focus, centres));
+    if (difference(reference, contour(pixels, 1, camera.framing))) throw Error("Changed shared occurrence");
+    const edge = contour(pixels, 0, camera.framing);
+    if (difference(reference.subarray(height), edge.subarray(height))) throw Error("Changed opposite edge");
+    const error = difference(edge, predict(centres));
     return { edge, captured, displacement: difference(reference, edge), error };
   }
   return { capture, baseline: reference, timing };
@@ -159,11 +170,31 @@ function observe(draw: ReturnType<typeof renderer>, points: Float32Array, focus:
 
 type Observation = ReturnType<typeof observe>;
 
-function responses(updates: number[], ages: number[], durationMs: number) {
+function longestGap(updates: number[]) {
   const gaps = [...updates, durationMs].map((t, i) => t - (updates[i - 1] ?? 0));
+  return Math.max(...gaps);
+}
+
+// Untimed control: even with an instantaneous draw at every input,
+// several successive descriptors can project to exactly the same pixels.
+export function projectionControl(points: Float32Array, camera: Camera, mode: Mode) {
+  const predict = predictor(points, brushes[mode], camera);
+  const baseline = predict([]);
+  let previous = baseline;
+  const updates: number[] = [];
+  for (let sample = 1; sample < samples; sample++) {
+    const edge = predict(pathAt(points, sample, mode));
+    if (difference(edge, baseline) && difference(edge, previous)) updates.push(sample * intervalMs);
+    previous = edge;
+  }
+  return { changed: updates.length, longestGapMs: longestGap(updates) };
+}
+
+export function responses(frames: number[], updates: number[], ages: number[]) {
   return {
     durationMs, changed: updates.length, firstMs: updates[0] ?? null,
-    longestGapMs: Math.max(...gaps), maxAgeMs: ages.length ? Math.max(...ages) : null,
+    longestFrameGapMs: longestGap(frames), longestGapMs: longestGap(updates),
+    maxAgeMs: ages.length ? Math.max(...ages) : null,
   };
 }
 
@@ -171,31 +202,35 @@ async function motion({ capture, baseline }: Observation, current: () => boolean
   let submitted = 0, draws = 0, maxTraceErrorPx = 0;
   let firstFeedbackMs: number | null = null;
   let previous = baseline;
-  const updates: number[] = [], ages: number[] = [];
+  const frames: number[] = [], updates: number[] = [], ages: number[] = [];
   // Fixed wall-clock trace. In particular, a blocked compositor/readback
   // cannot stretch a 1.2 s gesture by starving a setInterval input source.
-  const start = performance.now(), durationMs = samples * 4;
+  const start = performance.now();
   try {
     while (submitted < samples) {
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
       if (!current()) throw Error("Expired Draw gesture");
-      const latest = Math.min(samples, Math.floor((performance.now() - start) / 4));
+      const latest = Math.min(samples, Math.floor((performance.now() - start) / intervalMs));
       if (latest <= submitted) continue;
       submitted = latest;
       draws++;
       const { edge, captured, displacement, error } = capture(submitted);
       maxTraceErrorPx = Math.max(maxTraceErrorPx, error);
-      if (captured < start + durationMs && displacement && difference(previous, edge)) {
+      const changed = displacement && difference(previous, edge);
+      previous = edge;
+      // Keep the final contour for cold comparison, never as motion feedback.
+      if (captured >= start + durationMs) continue;
+      frames.push(captured - start);
+      if (changed) {
         firstFeedbackMs ??= captured - gestureStart;
         updates.push(captured - start);
-        ages.push(captured - start - submitted * 4);
+        ages.push(captured - start - submitted * intervalMs);
       }
-      previous = edge;
     }
     const finalMs = performance.now() - start - durationMs;
     return { samples, maxTraceErrorPx, superseded: samples - draws, finalMs, edge: previous,
       preparationMs: start - gestureStart, firstFeedbackMs,
-      ...responses(updates, ages, durationMs) };
+      ...responses(frames, updates, ages) };
   } finally {
     if (capture(0).displacement) throw Error("Stale Draw effect");
   }
@@ -231,7 +266,7 @@ function verifyBasis(weights: Float32Array) {
   }
 }
 
-async function display(job: SculptJob, focus: [number, number], mode: Mode, cancel = false) {
+async function display(job: SculptJob, camera: Camera, mode: Mode, cancel = false) {
   const start = performance.now();
   const canvas = canvasForTrial(), scope = gesture(canvas);
   try {
@@ -241,12 +276,14 @@ async function display(job: SculptJob, focus: [number, number], mode: Mode, canc
     if (!scope.current()) throw Error("Stale gesture");
     verifyBasis(basis.weights);
     const rendering = performance.now();
-    const draw = renderer(gl, job.source.bytes, basis, focus, brushes[mode], "display");
+    const draw = renderer(gl, job.source.bytes, basis, camera, brushes[mode], "display");
     try {
       const observing = performance.now();
-      const observation = observe(draw, view(job.source.bytes), focus, mode);
+      const observation = observe(draw, view(job.source.bytes), camera, mode);
       if (cancel) {
-        if (!observation.capture(samples / 2).displacement) throw Error("Missing pre-cancel deformation");
+        const frame = observation.capture(samples / 2);
+        if (frame.error > 1) throw Error("Wrong pre-cancel silhouette");
+        if (!frame.displacement) throw Error("Missing pre-cancel deformation");
         scope.cancel();
         if (scope.current() || canvas.isConnected) throw Error("Stale drawing");
         return null;
@@ -254,6 +291,7 @@ async function display(job: SculptJob, focus: [number, number], mode: Mode, canc
       console.info("Rendering brush trace", mode);
       const result = await motion(observation, scope.current, start);
       return { ...result, device: draw.device, uploadBytes: draw.uploadBytes,
+        finalDisplacementPx: difference(observation.baseline, result.edge),
         drawnFaces: draw.drawnFaces, cullMs: draw.cullMs,
         copyMs, contextMs, workerMs: basis.workerMs, basisMs: rendering - preparing,
         rendererMs: observing - rendering, ...observation.timing };
@@ -265,7 +303,7 @@ async function display(job: SculptJob, focus: [number, number], mode: Mode, canc
   }
 }
 
-async function reference(job: SculptJob, focus: [number, number], mode: Mode) {
+async function reference(job: SculptJob, camera: Camera, mode: Mode) {
   const start = performance.now();
   console.info("Checking independent preview");
   const preview = await checked({ ...job, invocation: "checked-preview" });
@@ -279,12 +317,12 @@ async function reference(job: SculptJob, focus: [number, number], mode: Mode) {
   verifyProfile(profile(points, brushes[mode]), pathAt(points, samples, mode), view(cold.candidate.bytes), moved);
   const canvas = canvasForTrial();
   const draw = renderer(drawContext(canvas), cold.candidate.bytes,
-    { weights: new Float32Array(vertices), vectors: null }, focus, brushes[mode], "reference");
+    { weights: new Float32Array(vertices), vectors: null }, camera, brushes[mode], "reference");
   try {
     const pixels = new Uint8Array(width * 2 * height * 4);
     draw.draw(new Float32Array(slots * 3), radiusMm, 0);
     draw.capture(pixels);
-    return { edge: contour(pixels, 0), sha256, checkedMs, moved: moved.length, referenceFaces: draw.drawnFaces,
+    return { edge: contour(pixels, 0, camera.framing), sha256, checkedMs, moved: moved.length, referenceFaces: draw.drawnFaces,
       preview: preview.evidence, rebuild: cold.evidence };
   } finally {
     draw.release();
@@ -303,22 +341,25 @@ function fixture(source: SculptJob, mode: Mode) {
   return job;
 }
 
-export async function exercise(mode: Mode) {
+export async function exercise(mode: Mode, framing: Framing = "detail") {
+  if (!Object.hasOwn(scales, framing)) throw Error("Unknown framing");
   const source = await input();
   const undo = retained(source);
   const job = fixture(source, mode);
   const points = view(source.source.bytes);
-  const focus: [number, number] = [points[3 * crest(145)]!, points[3 * crest(145) + 2]!];
+  const camera: Camera = { framing, focus: framing === "whole"
+    ? [0, 18] : [points[3 * crest(145)]!, points[3 * crest(145) + 2]!] };
   const inspectionMs = await inspectRevision(job);
-  const cancelled = await display({ ...job, invocation: `${mode}/cancel` }, focus, mode, true);
+  const cancelled = await display({ ...job, invocation: `${mode}/${framing}/cancel` }, camera, mode, true);
   if (cancelled !== null) throw Error("Failed cancellation");
   const trials = [];
   for (let i = 0; i < 3; i++) {
-    const visual = await display({ ...job, invocation: `${mode}/display/${i}` }, focus, mode);
+    const visual = await display({ ...job, invocation: `${mode}/${framing}/display/${i}` }, camera, mode);
     if (!visual) throw Error("Missing Draw trial");
     trials.push(visual);
   }
-  const { edge: checkedEdge, ...cold } = await reference(job, focus, mode);
+  const { edge: checkedEdge, ...cold } = await reference(job, camera, mode);
   const runs = trials.map(({ edge, ...trial }) => ({ ...trial, maxContourErrorPx: difference(edge, checkedEdge) }));
-  return { mode, inspectionMs, runs, ...cold, ...await undo(), faces, pixelsPerMm };
+  return { mode, inspectionMs, runs, ...cold, ...await undo(), faces, framing, pixelsPerMm: scales[framing],
+    projectionControl: projectionControl(points, camera, mode) };
 }

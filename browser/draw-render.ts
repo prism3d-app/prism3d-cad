@@ -6,13 +6,15 @@ import fragment from "./draw.frag.glsl" with { type: "text" };
 import vertexBody from "./draw.vert.glsl" with { type: "text" };
 
 export const slots = 24;
-export const pixelsPerMm = 160;
 export const width = 256, height = 480;
+export const scales = { detail: 160, whole: 12 } as const;
+export type Framing = keyof typeof scales;
+export type Camera = { focus: [number, number]; framing: Framing };
 
 // Keep the shader's array size and projection in sync with the test oracle.
 const vertex = `#version 300 es
 const int slots = ${slots};
-const float pixelsPerMm = ${pixelsPerMm}.0;
+uniform float pixelsPerMm;
 const vec2 halfSize = vec2(${width / 2}.0, ${height / 2}.0);
 ${vertexBody}`;
 
@@ -60,8 +62,9 @@ function outsideBits(offset: number, halfExtent: number) {
 // A movable vertex gets no outside bits: keep its entire incident star
 // for every brush position, even if it starts outside the viewport.
 export function displayIndices(
-  points: Float32Array, indices: Uint32Array, weights: Float32Array, focus: [number, number],
+  points: Float32Array, indices: Uint32Array, weights: Float32Array, { focus, framing }: Camera,
 ) {
+  const pixelsPerMm = scales[framing];
   const outside = new Uint8Array(weights.length);
   const halfX = (width / 2 + 1) / pixelsPerMm, halfZ = (height / 2 + 1) / pixelsPerMm;
   for (let i = 0; i < weights.length; i++) {
@@ -84,7 +87,7 @@ export function displayIndices(
 }
 
 export function renderer(
-  gl: WebGL2RenderingContext, mesh: Uint8Array, { weights, vectors }: Basis, focus: [number, number], brush: Brush,
+  gl: WebGL2RenderingContext, mesh: Uint8Array, { weights, vectors }: Basis, camera: Camera, brush: Brush,
   pass: "display" | "reference",
 ) {
   const program = gl.createProgram();
@@ -104,7 +107,7 @@ export function renderer(
     const points = new Float32Array(mesh.buffer, mesh.byteOffset + 8, 3 * weights.length);
     const source = new Uint32Array(mesh.buffer, points.byteOffset + points.byteLength);
     const start = performance.now();
-    const indices = pass === "display" ? displayIndices(points, source, weights, focus) : source;
+    const indices = pass === "display" ? displayIndices(points, source, weights, camera) : source;
     const cullMs = performance.now() - start;
     upload(gl, buffers, points, 0, 3);
     upload(gl, buffers, weights, 1, 1);
@@ -113,7 +116,8 @@ export function renderer(
     const scale = configure(gl, program, brush);
     gl.enable(gl.DEPTH_TEST);
     gl.clearColor(0.04, 0.08, 0.14, 1);
-    gl.uniform2f(gl.getUniformLocation(program, "focus"), ...focus);
+    gl.uniform2f(gl.getUniformLocation(program, "focus"), ...camera.focus);
+    gl.uniform1f(gl.getUniformLocation(program, "pixelsPerMm"), scales[camera.framing]);
     const amount = gl.getUniformLocation(program, "amount");
     const centres = gl.getUniformLocation(program, "centres[0]");
     const radius = gl.getUniformLocation(program, "radius");

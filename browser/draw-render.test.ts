@@ -12,7 +12,7 @@ test("discard only triangles wholly beyond one side, keeping order and winding",
     0, 3, 4,  2, 1, 0,  1, 2, 5,  0, 1, 6,  0, 3, 2,  2, 3, 7,
   ]);
   const original = ids.slice();
-  const kept = displayIndices(points, ids, new Float32Array(8), [0, 0]);
+  const kept = displayIndices(points, ids, new Float32Array(8), { focus: [0, 0], framing: "detail" });
   // Both surviving triangles span the view with every corner outside.
   expect([...kept]).toEqual([2, 1, 0, 0, 3, 2]);
   expect(ids).toEqual(original);
@@ -25,7 +25,7 @@ test("keep the whole movable star, the viewport boundary and the one-pixel guard
   ]);
   const ids = new Uint32Array([0, 1, 2, 1, 0, 3, 2, 0, 4, 2, 0, 5, 2, 0, 6]);
   const weights = new Float32Array(7);
-  const draw = () => [...displayIndices(points, ids, weights, [10, 5])];
+  const draw = () => [...displayIndices(points, ids, weights, { focus: [10, 5], framing: "detail" })];
   expect(draw()).toEqual([2, 0, 4, 2, 0, 5]);
   weights[1] = 0.5;
   expect(draw()).toEqual([0, 1, 2, 1, 0, 3, 2, 0, 4, 2, 0, 5]);

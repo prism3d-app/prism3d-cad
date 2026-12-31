@@ -81,3 +81,18 @@ jobs:
           for brush in grab inflate deflate smooth flatten; do
             bun run test:draw "$brush"
           done
+
+  whole-brush-effects:
+    needs: inspection
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *node
+      - *bun
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Measure whole-model feedback in fresh no-swap containers
+        run: |
+          for brush in draw grab inflate deflate smooth flatten; do
+            bun run test:draw "$brush" whole
+          done

@@ -1,7 +1,7 @@
 import type { Point } from "@prism3d/cad/analysis";
 import type { Brush } from "@prism3d/cad/sculpt";
 import type { Mode } from "./draw-basis.ts";
-import { height, pixelsPerMm, width } from "./draw-render.ts";
+import { height, scales, width, type Camera } from "./draw-render.ts";
 
 export const crest = (ring: number) => 2 + 100 * ring;
 export const radiusMm = 0.35;
@@ -80,23 +80,44 @@ export function verifyProfile(reference: Profile, path: Point[], candidate: Floa
   if (moved.some(id => !known.has(id))) throw Error("Unexpected off-crest motion");
 }
 
-// Interpolate the displaced meridian at pixel centres. Unlike the Draw-only
-// case, the two endpoints can move vertically as well as horizontally.
-export function predicted(reference: Profile, centre: [number, number], path: Point[]) {
-  const edge = new Int32Array(height);
-  let previous = reference[0]!(path).position;
-  const pixel = (z: number) => Math.round(height / 2 + (z - centre[1]) * pixelsPerMm);
-  for (let i = 1; i < reference.length; i++) {
-    const next = reference[i]!(path).position;
-    if (next[2] <= previous[2]) throw Error("Folded profile");
-    const end = Math.min(height, pixel(next[2]));
-    for (let row = Math.max(0, pixel(previous[2])); row < end; row++) {
-      const z = (row + 0.5 - height / 2) / pixelsPerMm + centre[1];
-      const t = (z - previous[2]) / (next[2] - previous[2]);
-      const x = previous[0] + t * (next[0] - previous[0]);
-      edge[row] = Math.round(width / 2 + (x - centre[0]) * pixelsPerMm);
-    }
-    previous = next;
+// Both endpoints can move vertically. Interpolate at pixel centres.
+function segment(edge: Int32Array, { focus, framing }: Camera, a: Point, b: Point) {
+  if (b[2] <= a[2]) throw Error("Folded profile");
+  const pixelsPerMm = scales[framing];
+  const pixel = (z: number) => Math.round(height / 2 + (z - focus[1]) * pixelsPerMm);
+  const end = Math.min(height, pixel(b[2]));
+  for (let row = Math.max(0, pixel(a[2])); row < end; row++) {
+    const z = (row + 0.5 - height / 2) / pixelsPerMm + focus[1];
+    const t = (z - a[2]) / (b[2] - a[2]);
+    const x = a[0] + t * (b[0] - a[0]);
+    edge[row] = Math.round(width / 2 + (x - focus[0]) * pixelsPerMm);
   }
-  return edge;
+}
+
+// On this 100-sided loft the extrema of each ring are slots 0 and 50.
+// The detail view is filled from the left edge; its 45-ring profile
+// covers every row. In the whole view only that band can change.
+export function predictor(points: Float32Array, brush: Brush, camera: Camera) {
+  const reference = profile(points, brush);
+  const fixed = new Int32Array(height * 2);
+  if (camera.framing === "whole") {
+    for (const side of [0, 1]) {
+      const edge = fixed.subarray(side * height, (side + 1) * height);
+      const at = (ring: number): Point => {
+        const i = 3 * (crest(ring) + side * 50);
+        return [points[i]!, 0, points[i + 2]!];
+      };
+      for (let i = 1; i < 500; i++) segment(edge, camera, at(i - 1), at(i));
+    }
+  }
+  return (path: Point[]) => {
+    const edge = fixed.slice();
+    let previous = reference[0]!(path).position;
+    for (let i = 1; i < reference.length; i++) {
+      const next = reference[i]!(path).position;
+      segment(edge, camera, previous, next);
+      previous = next;
+    }
+    return edge;
+  };
 }
