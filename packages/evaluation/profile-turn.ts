@@ -36,7 +36,7 @@ function sectionFace(k: SolidKernel, { edges, hole }: Profile) {
 
 export function revolveProfile(k: SolidKernel, profile: Profile, degrees: number) {
   const { axis, hole } = profile;
-  if (!axis || !(degrees >= 0.01 && degrees <= 360)) return "unsupported";
+  if (!axis) return "unsupported";
   const face = sectionFace(k, profile);
   if (face === undefined) return "unsupported";
   if (!k.isValid(face)) return "failed";

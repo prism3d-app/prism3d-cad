@@ -38,7 +38,20 @@ function profilePorts(inputs: readonly Source[], axis: boolean) {
   return undefined;
 }
 
-export function profileAdmission({ inputs, outputs, operation }: Recipe) {
+function validExtent({ operation, parameters }: Recipe) {
+  if (Object.keys(parameters).length !== 1) return false;
+  if (operation === "solid.revolve-profile") {
+    const angle = parameters["angleDeg"]!;
+    return angle >= 0.01 && angle <= 360;
+  }
+  if (operation === "solid.cut-profile" && parameters["through"] === 1) return true;
+  const distance = parameters["distanceMm"]!;
+  return distance >= 0.01 && distance <= 1000;
+}
+
+export function profileAdmission(recipe: Recipe) {
+  if (!validExtent(recipe)) return "unsupported";
+  const { inputs, outputs, operation } = recipe;
   if (operation !== "solid.cut-profile") return profilePorts(inputs, operation === "solid.revolve-profile");
   const [stock, ...rest] = inputs;
   if (stock?.space !== "design" || stock.id !== outputs[0]?.id || stock.references.length !== 1) return "unsupported";

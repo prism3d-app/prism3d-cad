@@ -15,9 +15,10 @@ function operation(name: string, inputs: string[], parameters: string[], outputs
 
 const definitions = [
   operation("extrude", [], xyz),
-  operation("extrude-profile", profileInputs, ["distanceMm"]),
-  operation("cut-profile", [brepFormat, ...profileInputs], ["distanceMm"]),
-  operation("revolve-profile", profileInputs, ["angleDeg"]),
+  // Profile extents have alternatives; profileAdmission checks their exact keys and ranges.
+  operation("extrude-profile", profileInputs, []),
+  operation("cut-profile", [brepFormat, ...profileInputs], []),
+  operation("revolve-profile", profileInputs, []),
   operation("revolve", [], ["innerMm", "outerMm", "heightMm", "angleDeg"]),
   operation("sweep", [], ["sideMm", "heightMm"]),
   operation("loft", [], ["sideMm", "endMm", "heightMm"]),
@@ -66,10 +67,6 @@ function inRange(key: string, parameters: Recipe["parameters"]) {
 }
 
 function validParameters(recipe: Recipe) {
-  if (recipe.operation === "solid.cut-profile" && Object.hasOwn(recipe.parameters, "through")) {
-    return Object.keys(recipe.parameters).length === 1 && recipe.parameters["through"] === 1;
-  }
-  if (recipe.operation === "solid.revolve-profile" && recipe.parameters["angleDeg"]! > 360) return false;
   const keys = definitions.find(d => d.signature.operation === recipe.operation)?.parameters;
   if (!keys || keys.length !== Object.keys(recipe.parameters).length) return false;
   return keys.every(key => inRange(key, recipe.parameters));
@@ -81,11 +78,10 @@ export function occtAdapter(pins: Pins, createWorker: () => Worker): Adapter {
   return {
     description: { pins, operations },
     requirements(recipe) {
-      if (!validParameters(recipe)) return null;
       if (isProfile(recipe.operation)) {
         const refusal = profileAdmission(recipe);
         if (refusal) return refusal === "limit" ? "limit" : null;
-      } else if (!validRoles(recipe)) return null;
+      } else if (!validParameters(recipe) || !validRoles(recipe)) return null;
       if (recipe.inputs.some(input => input.bytes > bodyLimit)) return "limit";
       return { workingBytes: 1024 ** 3, outputBytes: bodyLimit * recipe.outputs.length, errorMm: 0.001 };
     },
