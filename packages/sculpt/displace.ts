@@ -6,20 +6,20 @@ function vertexNormal(star: Triangle[]): Point {
   return unit([sum(0), sum(1), sum(2)]);
 }
 
-function smooth(mesh: Mesh, id: number, star: Triangle[]) {
+function smooth(point: Local["point"], id: number, star: Triangle[]) {
   const neighbours = new Set(star.flatMap(f => f.ids));
   neighbours.delete(id);
-  const origin = mesh.points[id]!;
+  const origin = point(id);
   const mean = (axis: number) => {
     let sum = 0;
-    for (const i of neighbours) sum += mesh.points[i]![axis]! - origin[axis]!;
+    for (const i of neighbours) sum += point(i)[axis]! - origin[axis]!;
     return sum / neighbours.size;
   };
   return [mean(0), mean(1), mean(2)] as const;
 }
 
 interface Local {
-  mesh: Mesh;
+  point: (id: number) => Point;
   id: number;
   star: Triangle[];
 }
@@ -32,7 +32,7 @@ function displacement(local: Local, brush: Brush, offset: Point, reflected: bool
     case "inflate":
     case "deflate": return scale(vertexNormal(local.star), brush.kind === "inflate" ? brush.distanceMm : -brush.distanceMm);
     case "flatten": return scale(orient(brush.normal), -dot(offset, brush.normal));
-    case "smooth": return smooth(local.mesh, local.id, local.star);
+    case "smooth": return smooth(local.point, local.id, local.star);
     case "stamp": {
       const normal = vertexNormal(local.star);
       if (dot(normal, orient(brush.normal)) < 0.5) throw new SculptError("surface");
@@ -42,7 +42,7 @@ function displacement(local: Local, brush: Brush, offset: Point, reflected: bool
 }
 
 export function move(local: Local, stroke: Stroke, mask: number) {
-  const p = local.mesh.points[local.id]!;
+  const p = local.point(local.id);
   const direct = closest(p, stroke);
   const reflected = stroke.symmetry === "mirror-x" ? closest(mirror(p), stroke) : undefined;
   const other = reflected?.weight ?? 0;
@@ -79,6 +79,6 @@ export function displaceAll(
     const star = stars[id]!;
     // A shared boundary vertex would move an unselected triangle.
     if (weights[id] === 1 || !star.every(f => active.has(f.face))) return point;
-    return move({ mesh, id, star }, stroke, weights[id]!);
+    return move({ point: i => mesh.points[i]!, id, star }, stroke, weights[id]!);
   });
 }
