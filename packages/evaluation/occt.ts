@@ -2,7 +2,7 @@ import type { Adapter } from "./adapter";
 import { sha256, type Pins, type Recipe, type Reply, type Signature } from "./protocol";
 import { buildSolid, type SolidKernel } from "./solid";
 import { bodyLimit, bore, solidSession, xyz, type SolidRequest } from "./solid-worker";
-import { profileAdmission, profileInputs } from "./profile";
+import { isProfile, profileAdmission, profileInputs } from "./profile";
 
 export type { SolidKernel, SolidRequest };
 export { profileFormat, type ProfileBinding } from "./profile";
@@ -16,6 +16,8 @@ function operation(name: string, inputs: string[], parameters: string[], outputs
 const definitions = [
   operation("extrude", [], xyz),
   operation("extrude-profile", profileInputs, ["distanceMm"]),
+  operation("cut-profile", [brepFormat, ...profileInputs], ["distanceMm"]),
+  operation("revolve-profile", profileInputs, ["angleDeg"]),
   operation("revolve", [], ["innerMm", "outerMm", "heightMm", "angleDeg"]),
   operation("sweep", [], ["sideMm", "heightMm"]),
   operation("loft", [], ["sideMm", "endMm", "heightMm"]),
@@ -64,6 +66,10 @@ function inRange(key: string, parameters: Recipe["parameters"]) {
 }
 
 function validParameters(recipe: Recipe) {
+  if (recipe.operation === "solid.cut-profile" && Object.hasOwn(recipe.parameters, "through")) {
+    return Object.keys(recipe.parameters).length === 1 && recipe.parameters["through"] === 1;
+  }
+  if (recipe.operation === "solid.revolve-profile" && recipe.parameters["angleDeg"]! > 360) return false;
   const keys = definitions.find(d => d.signature.operation === recipe.operation)?.parameters;
   if (!keys || keys.length !== Object.keys(recipe.parameters).length) return false;
   return keys.every(key => inRange(key, recipe.parameters));
@@ -76,7 +82,7 @@ export function occtAdapter(pins: Pins, createWorker: () => Worker): Adapter {
     description: { pins, operations },
     requirements(recipe) {
       if (!validParameters(recipe)) return null;
-      if (recipe.operation === "solid.extrude-profile") {
+      if (isProfile(recipe.operation)) {
         const refusal = profileAdmission(recipe);
         if (refusal) return refusal === "limit" ? "limit" : null;
       } else if (!validRoles(recipe)) return null;

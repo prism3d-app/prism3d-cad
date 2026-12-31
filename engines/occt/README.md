@@ -60,6 +60,8 @@ stated otherwise. No extra parameters or references are accepted.
 | --- | --- |
 | `solid.extrude` | No inputs. Extrude the origin-based XY rectangle `lengthMm` × `widthMm` by `heightMm` along +Z. |
 | `solid.extrude-profile` | Three [solved profile inputs](#extrude-a-solved-profile). Extrude the selected directed wire by `distanceMm` along +Z. |
+| `solid.cut-profile` | One origin-based blank, then the three [profile inputs](#cut-or-revolve-a-solved-profile). Cut from `stock/bottom` along +Z by `distanceMm` or `through: 1`. |
+| `solid.revolve-profile` | Three [profile inputs](#cut-or-revolve-a-solved-profile) with a directed axis on the binding. Turn the section by `angleDeg`. |
 | `solid.enclosure` | No inputs. Same three dimensions plus `wallMm` for the floor and sides, open at +Z. |
 | `solid.bracket` | No inputs. Same three dimensions plus `thicknessMm` for both legs, `centerXMm`, `centerYMm`, `radiusMm`, `depthMm`. The upright begins at x=0. Cut down from the foot's upper face; full thickness means through. |
 | `solid.import` | One `solid.step` Part 21 input, no parameters. OCCT must read one valid solid, not an assembly. The STEP reader performs file-unit conversion; no caller transform. |
@@ -189,6 +191,70 @@ from (28, 12) to (36, 12). At 5 mm depth expect 4568.628331 and
 hole dimensions, eight faces, volume and bounds. Reject a tangent hole,
 obsolete receipt and mismatched solve, then retry. These are conformance
 cases, not runtime admission or general profile qualification.
+
+## Cut or revolve a solved profile
+
+Negotiate each version-1 operation separately. Both reuse the [three
+profile ports](#extrude-a-solved-profile), solver checks, directed wire,
+optional circular inner loop and budgets above. No implicit frame conversion:
+select only design-mm sources, XY at z=0. Both return one named OCCT binary
+v4 solid. Keep the previous good solid separately. Check the exact original
+solve receipt, stock revision (if any), selection, direction, pins and grant
+before dispatch **and** adoption. An old but internally consistent set of
+inputs can pass byte verification. Discard obsolete work and retry the
+corrected revision in a new worker; never silently remap a reference.
+
+### Cut
+
+Prepend the target `solid.occt.binary.v4` (≤256 KiB; all four inputs
+≤424 KiB) with `references: ["stock/bottom"]`. The sole output ID must
+equal the target ID. Select one bottom plane at z=0 of an axis-aligned
+rectangular blank at the design origin (each dimension 0.01–1000 mm).
+Require at least 0.001 mm from the outline to each XY stock boundary.
+Dispatch only for explicit +Z. Never infer a side from the selected face.
+Choose exactly one parameter:
+
+- `{distanceMm: 3}` means blind, 0.01–1000 mm, leaving at least 0.001 mm
+  of floor. An inner circle leaves an attached island.
+- `{through: 1}` uses the **current** verified thickness. Save the marker,
+  not a length. A through island disconnects; return `split-reference`
+  only if multiple bottom faces prove the split on the formerly unique
+  datum. Otherwise refuse the disconnected or invalid geometry. Never
+  return fragments or assign IDs by traversal order.
+
+Missing and ambiguous bottom faces report the selected reference. Refuse
+other stock, reverse, taper and up-to-face variants. A blind depth equal
+to stock thickness is invalid, not shorthand for through.
+
+### Revolve
+
+Keep the three original ports, except require `references: [lineId,
+fromPointId, toPointId]` on `profile/binding`. Select one **additional**
+authored straight line in the same solved sketch, in its authored direction.
+All other lines must form the outer wire (16 lines total including axis).
+Keep `(sketchStep, item ID)` origins. Require the entire section on one
+side of the infinite axis with ≥0.001 mm clearance. No inferred, reversed,
+touching, crossed or external axes. Located axis repairs name the binding.
+
+Use `{angleDeg: 90}` for a positive right-hand rotation about `from → to`
+(0.01–360°). A partial turn must retain two caps; a full turn has none.
+For a circle the pinned binding builds a clockwise inner wire before
+turning the face, not a cylindrical bore after turning. Refuse a binding
+without `makeCircleEdge` and `addHolesInFace` for this case. Verify volume
+by integrating the section's first moment about the axis.
+
+### Packed checks
+
+The [offline example](section.mjs) changes `width` from 12 to 16 mm on
+an 8 mm high section starting at (4, 4), with a radius-2 void at (10, 8).
+The 3 mm blind cut in a 24 × 16 × 8 blank leaves 2821.699112 then
+2725.699112 mm³. A plain through window follows an 8 → 12 mm stock edit.
+About +Y at x=1, the quarter turn reaches z=−15 then −19 mm, never
+positive Z. Signed section probes distinguish the void, the turn direction
+and the gap at 359.99° from 360°. Check cold replay bytes, stale stock
+and solve, split and ambiguous bottoms, invalid axes, cancellation, limits
+and recovery. The native reader independently checks validity, volume and
+bounds of all returned example B-reps. This does not admit a runtime.
 
 ## Reproduction and limits
 

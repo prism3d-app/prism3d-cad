@@ -3,11 +3,25 @@ import assert from "node:assert/strict";
 const block = [0, 0, 0, 40, 24, 20];
 const top = 10 - 10 * Math.tan(5 * Math.PI / 180);
 const rounded = length => length * (24 * 20 - (4 - Math.PI));
+const island = width => [24 * 16 * 8 - (width * 8 - 4 * Math.PI) * 3, [0, 0, 0, 24, 16, 8]];
+const window = height => [(24 * 16 - 12 * 8) * height, [0, 0, 0, 24, 16, height]];
+// Axis x=1, +Y. Rectangle centroid at radius 3 + width/2; void at radius 9.
+const turn = (width, degrees) => (width * 8 * (3 + width / 2) - 4 * Math.PI * 9) * degrees * Math.PI / 180;
+const full = [turn(16, 360), [-18, 4, -19, 20, 12, 19]];
 
 // Derive the expected volume and six plane extrema without invoking OCCT.
 const controls = {
   profile: [5 * (40 * 24 - 18 - Math.PI * 9), [0, 0, 0, 40, 24, 5]],
   "profile-edit": [5 * (48 * 24 - 18 - Math.PI * 9), [0, 0, 0, 48, 24, 5]],
+  island: island(12),
+  "island-edit": island(16),
+  window: window(8),
+  "window-edit": window(12),
+  quarter: [turn(12, 90), [1, 4, -15, 16, 12, 0]],
+  "quarter-edit": [turn(16, 90), [1, 4, -19, 20, 12, 0]],
+  almost: [turn(16, 359.99), full[1]],
+  full,
+  replay: full,
   revolve: [0.75 * Math.PI * (16 - 4) * 8, [-4, -4, 0, 4, 4, 8]],
   sweep: [4 * 4 * 8, [0, 0, 0, 4, 4, 8]],
   loft: [(16 + 8 + 4) * 8 / 3, [0, 0, 0, 4, 4, 8]],
@@ -76,8 +90,62 @@ function checkProfile(profile, bodies) {
   }
 }
 
-export function compareFeatures({ bodies, profile, flank, impossible, preserved }) {
+function checkEdit(first, edit, id) {
+  assert.equal(first.id, id);
+  assert.equal(edit.id, id);
+  assert.notEqual(first.invocation, edit.invocation);
+  assert.notEqual(first.digest, edit.digest);
+  const refs = row => row.inputs.map(({ id, references }) => [id, references]);
+  assert.deepEqual(refs(first), refs(edit));
+  const before = first.inputs.slice(-3), after = edit.inputs.slice(-3);
+  assert.deepEqual(before.map(s => s.id), ["profile/source", "profile/solution", "profile/binding"]);
+  assert.deepEqual(before[0], after[0]);
+  assert.notEqual(before[1].sha256, after[1].sha256);
+  assert.notEqual(before[2].sha256, after[2].sha256);
+}
+
+function checkCuts(cuts) {
+  const { island, wider, window, deeper } = cuts;
+  checkEdit(island, wider, "blank");
+  assert.deepEqual(island.section, ["out", "in", "in", "in"]);
+  assert.deepEqual(wider.section, ["out", "in", "in", "out"]);
+  assert.deepEqual(window.section, ["out", "in"]);
+  assert.deepEqual(deeper.section, window.section);
+  assert.deepEqual(window.inputs.slice(1), deeper.inputs.slice(1));
+  assert.notEqual(window.inputs[0].sha256, deeper.inputs[0].sha256);
+  const datum = { ok: false, inputId: "blank", reference: "stock/bottom" };
+  assert.deepEqual(cuts.missing, { ...datum, reason: "missing-reference", reference: "lost" });
+  assert.deepEqual(cuts.ambiguous, { ...datum, reason: "ambiguous-reference" });
+  assert.deepEqual(cuts.split, { ...datum, reason: "split-reference" });
+  assert.deepEqual(cuts.staleStock, { ok: false, reason: "stale" });
+  assert.deepEqual(cuts.mismatch, { ok: false, reason: "source-mismatch" });
+  assert.deepEqual(cuts.cancelled, { ok: false, reason: "cancelled" });
+  assert.equal(cuts.preserved, true);
+}
+
+function checkTurns(turns) {
+  const { part, wider, near, full, replay } = turns;
+  checkEdit(part, wider, "hub");
+  assert.deepEqual(part.inputs[2].references, ["spindle", "south", "north"]);
+  assert.deepEqual(part.section, ["in", "out", "out", "out"]);
+  assert.deepEqual(wider.section, ["in", "out", "out", "in"]);
+  assert.deepEqual(near.section, ["out"]);
+  assert.deepEqual(full.section, ["in"]);
+  assert.deepEqual(replay.section, ["in", "in", "out", "in"]);
+  assert.notEqual(replay.invocation, full.invocation);
+  assert.equal(replay.digest, full.digest);
+  const badAxis = { ok: false, reason: "invalid-feature", inputId: "profile/binding", reference: "spindle" };
+  assert.deepEqual(turns.backwards, badAxis);
+  assert.deepEqual(turns.tangent, badAxis);
+  assert.deepEqual(turns.staleSolve, { ok: false, reason: "stale" });
+  assert.deepEqual(turns.refused, { ok: false, reason: "limit" });
+  assert.equal(turns.preserved, true);
+}
+
+export function compareFeatures({ bodies, profile, sections, flank, impossible, preserved }) {
   checkProfile(profile, bodies);
+  checkCuts(sections.cuts);
+  checkTurns(sections.turns);
   assert.equal(preserved, true);
   assert.deepEqual(impossible, { ok: false, reason: "invalid-feature", inputId: "stock", reference: "stock/top-front" });
   assert.deepEqual(flank, [["out", "in"], ["in", "out"], ["out", "in"], ["in", "out"], ["out", "in"]]);

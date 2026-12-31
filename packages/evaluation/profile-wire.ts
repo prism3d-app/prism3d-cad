@@ -2,13 +2,13 @@ import type { Repair, Source } from "./protocol";
 import type { Problem } from "./sketch";
 import type { SolidKernel } from "./solid";
 
-type Point = { x: number; y: number; z: number };
-type Edge = { id: string; start: Point; end: Point };
+export type Point = { x: number; y: number; z: number };
+export type Edge = { id: string; start: Point; end: Point };
 type Hole = { id: string; center: Point; radius: number };
-export type Profile = { edges: Edge[]; hole?: Hole; area: number };
+export type Profile = { edges: Edge[]; hole?: Hole; area: number; axis?: Edge };
 const clearance = 0.001;
 
-function leftDistance({ start: a, end: b }: Edge, p: Point) {
+export function leftDistance({ start: a, end: b }: Edge, p: Point) {
   const x = b.x - a.x, y = b.y - a.y;
   return (x * (p.y - a.y) - y * (p.x - a.x)) / Math.hypot(x, y);
 }
@@ -26,20 +26,20 @@ function area(edges: Edge[]) {
     sum + (a.x - origin.x) * (b.y - origin.y) - (a.y - origin.y) * (b.x - origin.x), 0) / 2;
 }
 
-function outline(points: Map<number, Point>, problem: Problem, ids: readonly string[]) {
+function outline(points: Map<number, Point>, lines: Problem["lines"], ids: readonly string[]) {
   const edges: Edge[] = [];
   for (const id of ids) {
-    const slots = problem.lines.get(id);
+    const slots = lines.get(id);
     if (!slots) return id;
     edges.push({ id, start: points.get(slots[0])!, end: points.get(slots[1])! });
   }
   return edges;
 }
 
-function ring(inputId: string, problem: Problem, points: Map<number, Point>, ids: readonly string[]) {
-  const edges = outline(points, problem, ids);
+function ring(inputId: string, lines: Problem["lines"], points: Map<number, Point>, ids: readonly string[]) {
+  const edges = outline(points, lines, ids);
   if (typeof edges === "string") return { reason: "missing-reference", inputId, reference: edges } as const;
-  if (edges.length < 3 || edges.length !== problem.lines.size) return "unsupported";
+  if (edges.length < 3 || edges.length !== lines.size) return "unsupported";
   if (new Set(edges.map(edge => edge.start)).size !== edges.length) return "unsupported";
   for (const [i, edge] of edges.entries()) {
     if (edge.end !== edges[(i + 1) % edges.length]!.start || !interior(edge, edges)) {
@@ -60,15 +60,45 @@ function cutout(inputId: string, circle: string, problem: Problem, xy: Float64Ar
   return { edges, hole: { id: circle, center, radius }, area: area(edges) - Math.PI * radius ** 2 };
 }
 
-export function wire(source: Source, problem: Problem, xy: Float64Array, circle: string | null): Profile | Repair | "unsupported" {
+function selectedAxis(binding: Source, problem: Problem, points: Map<number, Point>): Edge | Repair {
+  const [id, from, to] = binding.references;
+  const selection = { inputId: binding.id, reference: id! };
+  const line = problem.lines.get(id!);
+  if (!line) return { ...selection, reason: "missing-reference" };
+  for (const point of [from!, to!]) {
+    if (!problem.slots.has(point)) return { ...selection, reference: point, reason: "missing-reference" };
+  }
+  if (line[0] !== problem.slots.get(from!) || line[1] !== problem.slots.get(to!)) {
+    return { ...selection, reason: "invalid-feature" };
+  }
+  return { id: id!, start: points.get(line[0])!, end: points.get(line[1])! };
+}
+
+function turn(profile: Profile, axis: Edge, binding: Source): Profile | Repair {
+  const distances = profile.edges.map(edge => leftDistance(axis, edge.start));
+  if (Math.min(...distances) >= clearance || Math.max(...distances) <= -clearance) return { ...profile, axis };
+  return { inputId: binding.id, reference: axis.id, reason: "invalid-feature" };
+}
+
+function section(source: Source, problem: Problem, xy: Float64Array, circle: string | null,
+  points: Map<number, Point>, lines: Problem["lines"]): Profile | Repair | "unsupported" {
   const { id, references } = source;
-  const points = new Map<number, Point>();
-  for (const i of problem.slots.values()) points.set(i, { x: xy[i]!, y: xy[i + 1]!, z: 0 });
-  const edges = ring(id, problem, points, circle ? references.slice(0, -1) : references);
+  const edges = ring(id, lines, points, circle ? references.slice(0, -1) : references);
   if (!Array.isArray(edges)) return edges;
   if (!circle) return problem.rounds.size ? "unsupported" : { edges, area: area(edges) };
   if (references.at(-1) !== circle) return "unsupported";
   return cutout(id, circle, problem, xy, edges);
+}
+
+export function wire(source: Source, problem: Problem, xy: Float64Array, circle: string | null, binding: Source) {
+  const points = new Map<number, Point>();
+  for (const i of problem.slots.values()) points.set(i, { x: xy[i]!, y: xy[i + 1]!, z: 0 });
+  const lines = new Map(problem.lines);
+  const axis = binding.references.length ? selectedAxis(binding, problem, points) : undefined;
+  if (axis && "reason" in axis) return axis;
+  if (axis) lines.delete(axis.id);
+  const profile = section(source, problem, xy, circle, points, lines);
+  return axis && typeof profile !== "string" && "edges" in profile ? turn(profile, axis, binding) : profile;
 }
 
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6;

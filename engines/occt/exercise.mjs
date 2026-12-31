@@ -2,6 +2,7 @@ import { bindAdapter, brepFormat, fitMount, occtAdapter, stepFormat } from "./oc
 import { OcctKernel } from "./dist/index.js";
 import { bore, digest as hash, edited, initial, moved, pocket, precisionCaller } from "./precision.js";
 import { profileCases } from "./profile.mjs";
+import { sectionCases } from "./section.mjs";
 
 const box = { lengthMm: 40, widthMm: 24, heightMm: 20 };
 
@@ -155,7 +156,8 @@ async function featureCases(k, call, sketchPins) {
     for (const name of names) await record(`pattern-${count}-${name.slice(5)}`, output(pattern, name));
   }
   const profile = await profileCases(k, sketchPins, call, input, record);
-  return { bodies, profile, flank, impossible, preserved: await hash(stock) === edge.sha256 };
+  const sections = await sectionCases(k, sketchPins, call, input, record);
+  return { bodies, profile, sections, flank, impossible, preserved: await hash(stock) === edge.sha256 };
 }
 
 export async function exercise(pins, sketchPins) {

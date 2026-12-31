@@ -24,13 +24,25 @@ function role(s: Source, i: number) {
   return s.space === "design" && s.id === roles[i] && s.representation === profileInputs[i];
 }
 
-export function profileAdmission({ inputs }: Recipe) {
+export function isProfile(operation: string) {
+  return ["solid.extrude-profile", "solid.cut-profile", "solid.revolve-profile"].includes(operation);
+}
+
+function profilePorts(inputs: readonly Source[], axis: boolean) {
   if (inputs.length !== roles.length) return "unsupported";
   if (inputs.some((s, i) => s.bytes > limits[i]!)) return "limit";
   if (!inputs.every(role)) return "unsupported";
   const count = inputs[0]!.references.length;
-  if (count < 3 || count > 17 || inputs.slice(1).some(s => s.references.length)) return "unsupported";
+  if (count < 3 || count > 17 || inputs[1]!.references.length) return "unsupported";
+  if (inputs[2]!.references.length !== (axis ? 3 : 0)) return "unsupported";
   return undefined;
+}
+
+export function profileAdmission({ inputs, outputs, operation }: Recipe) {
+  if (operation !== "solid.cut-profile") return profilePorts(inputs, operation === "solid.revolve-profile");
+  const [stock, ...rest] = inputs;
+  if (stock?.space !== "design" || stock.id !== outputs[0]?.id || stock.references.length !== 1) return "unsupported";
+  return profilePorts(rest, false);
 }
 
 function json(bytes: ArrayBuffer, compact = false): unknown {
@@ -126,23 +138,27 @@ async function readSolve(request: Recipe, bytes: ArrayBuffer) {
   return { solve, circle: info.clockwiseHole };
 }
 
+function locate(request: Recipe, problem: Repair): Repair | "unsupported" {
+  const port = request.inputs.find(s => s.references.includes(problem.reference));
+  return port ? { ...problem, inputId: port.id } : "unsupported";
+}
+
 function resolve(request: Recipe, solve: Recipe, source: ArrayBuffer, solution: ArrayBuffer, circle: string | null): Checked {
   const problem = decode(source, solve);
   if (typeof problem === "string") return problem;
-  const selection = request.inputs[0]!;
-  if ("reason" in problem) {
-    if (!selection.references.includes(problem.reference)) return "unsupported";
-    return { ...problem, inputId: selection.id };
-  }
+  if ("reason" in problem) return locate(request, problem);
   if (problem.sketch.translation || problem.sketch.guides) return "unsupported";
   const xy = solved(problem, json(solution));
-  return xy ? wire(selection, problem, xy, circle) : "unsupported";
+  return xy ? wire(request.inputs[0]!, problem, xy, circle, request.inputs[2]!) : "unsupported";
 }
 
 /** The evaluator has verified the complete source list and its exact byte digests. */
-export async function readProfile(request: Recipe, sources: readonly Blob[]): Promise<Checked> {
-  const refusal = profileAdmission(request);
+export async function readProfile(recipe: Recipe, blobs: readonly Blob[]): Promise<Checked> {
+  const refusal = profileAdmission(recipe);
   if (refusal) return refusal;
+  const offset = recipe.operation === "solid.cut-profile" ? 1 : 0;
+  const request = { ...recipe, inputs: recipe.inputs.slice(offset) };
+  const sources = blobs.slice(offset);
   if (sources.length !== 3 || sources.some((blob, i) => blob.size !== request.inputs[i]!.bytes)) return "unsupported";
   const receipt = await readSolve(request, await sources[2]!.arrayBuffer());
   if (typeof receipt === "string") return receipt;

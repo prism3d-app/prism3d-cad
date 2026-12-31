@@ -213,3 +213,117 @@ test("refuse a missing or ambiguous generated wall and incorrect solid volume", 
   wrong.engine.getVolume = () => 42;
   expect((await evaluate(example, wrong)).result.ok).toBe(false);
 });
+
+function turning(references = ["spindle", "low", "high"], x = -2, duplicate = false) {
+  const spindle = ["spindle", "low", "high"] as const;
+  const sketch: Sketch = {
+    ...shape, points: [...shape.points, ["low", x, 0], ["high", x, 12]],
+    lines: [spindle, ...shape.lines!, ...duplicate ? [spindle] : []],
+    constraints: [...shape.constraints, ["lowX", "fixX", "low", "offset"], ["lowY", "fixY", "low", "zero"],
+      ["highX", "vertical", "low", "high"], ["highY", "dy", "low", "high", "size"]],
+  };
+  const trial = fixture(sketch, { ...solved, points: sketch.points }, { ...values, offset: x });
+  const inputs = [...trial.recipe.inputs];
+  inputs[2] = { ...inputs[2]!, references };
+  trial.recipe = { ...trial.recipe, inputs, operation: "solid.revolve-profile", parameters: { angleDeg: 90 } };
+  return trial;
+}
+
+function cutting(parameters: Recipe["parameters"], reference = "stock/bottom") {
+  const points: Sketch["points"] = [["a", 1, 1], ["b", 13, 1], ["c", 1, 13], ["center", 3, 3]];
+  const trial = fixture({ ...shape, points }, { ...solved, points }, { ...values, zero: 1 });
+  const stock = port("mount/1", brepFormat, "stock", [reference]);
+  trial.recipe = { ...trial.recipe, operation: "solid.cut-profile", parameters, inputs: [stock, ...trial.recipe.inputs] };
+  trial.blobs.unshift(new Blob(["stock"]));
+  return trial;
+}
+
+test("negotiate exclusive extents, selected stock, explicit axis and angular limits before opening", async () => {
+  const refused = { opens: 0, result: { ok: false, reason: "unsupported" } } as const;
+  for (const params of [{}, { through: 0 }, { through: 2 }, { through: 1, distanceMm: 5 }, { distanceMm: 0 },
+    { distanceMm: 1, reverse: 1 }, { through: 1, taper: 1 }, { distanceMm: 1001 }]) {
+    expect(await evaluate(cutting(params))).toEqual(refused);
+  }
+  const cut = cutting({ through: 1 });
+  cut.recipe = { ...cut.recipe, outputs: [{ id: "other", representation: brepFormat }] };
+  expect(await evaluate(cut)).toEqual(refused);
+  expect(await evaluate(turning([]))).toEqual(refused);
+  const turn = turning();
+  for (const angleDeg of [0, -90, 360.0001]) {
+    turn.recipe = { ...turn.recipe, parameters: { angleDeg } };
+    expect(await evaluate(turn)).toEqual(refused);
+  }
+});
+
+test("locate lost, ambiguous, reversed and touching axes on the binding, not the wire", async () => {
+  const repair = { ok: false, inputId: "profile/binding", reference: "spindle" } as const;
+  for (const [trial, reason, reference] of [
+    [turning(["missing", "low", "high"]), "missing-reference", "missing"],
+    [turning(["spindle", "lost", "high"]), "missing-reference", "lost"],
+    [turning(undefined, -2, true), "ambiguous-reference", "spindle"],
+    [turning(["spindle", "high", "low"]), "invalid-feature", "spindle"],
+    [turning(undefined, 0), "invalid-feature", "spindle"],
+    [turning(undefined, 4), "invalid-feature", "spindle"],
+  ] as const) expect((await evaluate(trial)).result).toEqual({ ...repair, reason, reference });
+});
+
+test("turn the holed triangle about its exact solved line and reject wrong volume or cap count", async () => {
+  const trial = turning(), model = kernel();
+  expect((await evaluate(trial, model)).result).toEqual({ ok: false, reason: "unsupported" });
+  const calls: unknown[] = [];
+  Object.assign(model.engine, {
+    makeCircleEdge: () => 8, addHolesInFace: () => 9,
+    revolve(...args: unknown[]) { calls.push(args); return 7; },
+    getVolume: () => (72 * 6 - Math.PI * 5) * Math.PI / 2,
+  });
+  expect((await evaluate(trial, model)).result.ok).toBe(true);
+  expect(calls).toEqual([[9, { point: { x: -2, y: 0, z: 0 }, direction: { x: 0, y: 1, z: 0 } }, Math.PI / 2]]);
+  model.engine.getVolume = () => 42;
+  expect((await evaluate(trial, model)).result).toEqual({ ok: false, reason: "failed" });
+  model.faces.pop();
+  expect((await evaluate(trial, model)).result).toEqual({ ok: false, reason: "failed" });
+});
+
+// Six distinct boundary planes for a 16 × 16 × 8 blank. The tool uses
+// the original triangle double with its outline translated by (1, 1).
+function blank() {
+  const model = kernel();
+  const k = model.engine;
+  const { getBoundingBox, getSubShapes, getVolume } = k;
+  k.fromBREPBinary = () => 20;
+  k.cut = stock => stock === 20 ? 30 : 7;
+  k.getBoundingBox = id => {
+    if (id < 20) {
+      const b = getBoundingBox(id);
+      return id < 10 ? b : { ...b, xmin: b.xmin + 1, xmax: b.xmax + 1, ymin: b.ymin + 1, ymax: b.ymax + 1 };
+    }
+    return { xmin: id === 22 ? 16 : 0, xmax: id === 21 ? 0 : 16, ymin: id === 24 ? 16 : 0,
+      ymax: id === 23 ? 0 : 16, zmin: id === 26 ? 8 : 0, zmax: id === 25 ? 0 : 8 };
+  };
+  k.getSubShapes = (id, type) => {
+    if (id === 20) return [21, 22, 23, 24, 25, 26];
+    if (id === 30) return [31];
+    return getSubShapes(id, type);
+  };
+  k.getVolume = id => id === 20 ? 2048 : id === 31 ? 2048 - getVolume(7) : getVolume(id);
+  return model;
+}
+
+test("blind cut retains its stock; no through inference, remapping or partial disconnected result", async () => {
+  const model = blank(), trial = cutting({ distanceMm: 5 });
+  const repair = { ok: false, inputId: "mount/1", reference: "stock/bottom" } as const;
+  for (const distanceMm of [7.9999, 8, 10]) {
+    expect((await evaluate(cutting({ distanceMm }), model)).result).toEqual({ ...repair, reason: "invalid-feature" });
+  }
+  const lost = cutting({ through: 1 }, "lost");
+  expect((await evaluate(lost, model)).result).toEqual({ ...repair, reference: "lost", reason: "missing-reference" });
+  const { result } = await evaluate(trial, model);
+  expect(result.ok && result.outputs.map(p => p.id)).toEqual(["mount/1"]);
+  const original = model.engine.getSubShapes;
+  model.engine.getSubShapes = (id, type) => id === 30 ? [31, 32] : original(id, type);
+  expect((await evaluate(trial, model)).result).toEqual({ ok: false, reason: "disconnected-result" });
+  model.engine.getSubShapes = (id, type) => id === 30 ? type === "solid" ? [31, 32] : [25, 25] : original(id, type);
+  expect((await evaluate(trial, model)).result).toEqual({ ...repair, reason: "split-reference" });
+  model.engine.getSubShapes = (id, type) => id === 20 ? [25, 25] : original(id, type);
+  expect((await evaluate(trial, model)).result).toEqual({ ...repair, reason: "ambiguous-reference" });
+});
