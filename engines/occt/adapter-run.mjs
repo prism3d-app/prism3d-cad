@@ -82,7 +82,8 @@ try {
     await page.route(`${origin}/dist/${name}`, route => route.fulfill({ path: `package/dist/${name}` }));
   }
   for (const [name, body] of [["occt.js", adapter], ["adapter-worker.mjs", worker], ["precision.js", readFileSync("precision.js")],
-    ["profile.mjs", readFileSync("test/profile.mjs")], ["sketch-worker.js", sketchWorker],
+    ["profile.mjs", readFileSync("test/profile.mjs")], ["section.mjs", readFileSync("test/section.mjs")],
+    ["sketch-worker.js", sketchWorker],
     ["exercise.mjs", readFileSync("test/exercise.mjs")]]) {
     await page.route(`${origin}/${name}`, route => route.fulfill({ contentType: "text/javascript", body }));
   }

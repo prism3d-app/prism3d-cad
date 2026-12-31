@@ -77,3 +77,6 @@ keeps solids in a versioned binary B-rep across disposable sessions.
 Its [solved-profile extrusion](../engines/occt/README.md#extrude-a-solved-profile)
 consumes the original sketch, a checked solve and the caller's directed
 wire selection. An unsupported profile must never become a rectangle.
+The [cut and revolve variants](../engines/occt/README.md#cut-or-revolve-a-solved-profile)
+require a named blank or an explicitly directed sketch axis, respectively.
+Check the current revision at adoption; no B-rep or solve digest proves freshness.

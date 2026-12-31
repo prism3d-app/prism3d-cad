@@ -1,6 +1,7 @@
 import type { Failure, Recipe, Repair, Source } from "./protocol";
 import { constructProfile, finish, type FeatureKernel } from "./features";
-import { readProfile } from "./profile";
+import { isProfile, readProfile } from "./profile";
+import { revolveProfile } from "./profile-turn";
 import { checkWalls, type Profile } from "./profile-wire";
 
 type Point = { x: number; y: number; z: number };
@@ -135,16 +136,20 @@ function rectangular(k: SolidKernel, stock: number, faces: number[], bounds: Bou
   return Number.isFinite(volume) && Math.abs(k.getVolume(stock) - volume) <= volume * 1e-10;
 }
 
+function horizontal(k: SolidKernel, faces: number[], z: number) {
+  return faces.filter(face => {
+    const bounds = k.getBoundingBox(face);
+    return bounds.zmin === z && bounds.zmax === z;
+  });
+}
+
 function holes(k: SolidKernel, source: Source, stock: number, p: Params): Built {
   const location = { inputId: source.id, reference: source.references[0]! };
   if (location.reference !== "stock/top") return { ok: false, ...location, reason: "missing-reference" };
   const bounds = k.getBoundingBox(stock);
   const { xmax, ymax, zmax } = bounds;
   const faces = k.getSubShapes(stock, "face");
-  const tops = faces.filter(face => {
-    const bounds = k.getBoundingBox(face);
-    return bounds.zmin === zmax && bounds.zmax === zmax;
-  });
+  const tops = horizontal(k, faces, zmax);
   if (!tops.length) return { ok: false, ...location, reason: "missing-reference" };
   if (tops.length !== 1) return { ok: false, ...location, reason: "ambiguous-reference" };
   // Only a full rectangular blank at the design origin supports this datum.
@@ -177,23 +182,71 @@ function edit(k: SolidKernel, recipe: Recipe, stock: number): Built {
   return body(source.id, oneResult(k, result));
 }
 
+function cutDepth(profile: Profile, p: Params, { xmax, ymax, zmax }: Bounds) {
+  const inside = profile.edges.every(({ start: { x, y } }) => Math.min(x, y, xmax - x, ymax - y) >= margin);
+  if (!inside || ![xmax, ymax, zmax].every(d => d >= 0.01 && d <= 1000)) return;
+  if (p["through"] === 1) return { depth: zmax, tool: zmax + 1, through: true };
+  const depth = p["distanceMm"]!;
+  return zmax - depth >= margin ? { depth, tool: depth, through: false } : undefined;
+}
+
+function cutProfile(k: SolidKernel, stock: number, recipe: Recipe, profile: Profile): Built {
+  const source = recipe.inputs[0]!;
+  const location = { ok: false, inputId: source.id, reference: source.references[0]! } as const;
+  const faces = k.getSubShapes(stock, "face");
+  const bottoms = horizontal(k, faces, 0);
+  if (location.reference !== "stock/bottom" || !bottoms.length) return { ...location, reason: "missing-reference" };
+  if (bottoms.length !== 1) return { ...location, reason: "ambiguous-reference" };
+  const bounds = k.getBoundingBox(stock);
+  if (!rectangular(k, stock, faces, bounds)) return unsupported;
+  const extent = cutDepth(profile, recipe.parameters, bounds);
+  if (!extent) return { ...location, reason: "invalid-feature" };
+  const tool = extrudeProfile(k, profile, extent.tool);
+  if (typeof tool !== "number") return { ok: false, reason: tool };
+  return subtractProfile(k, stock, tool, source, profile.area * extent.depth, extent.through && !!profile.hole);
+}
+
+function subtractProfile(k: SolidKernel, stock: number, tool: number, source: Source, volume: number, island: boolean): Built {
+  const result = k.cut(stock, tool);
+  const shape = oneResult(k, result);
+  // The blank had one planar bottom. A disconnected result alone does
+  // not prove that this particular datum was split.
+  if (shape === "disconnected-result" && horizontal(k, k.getSubShapes(result, "face"), 0).length > 1) {
+    return { ok: false, inputId: source.id, reference: source.references[0]!, reason: "split-reference" };
+  }
+  if (typeof shape !== "number") return { ok: false, reason: shape };
+  if (island) return { ok: false, reason: "failed" };
+  const removed = k.getVolume(stock) - k.getVolume(shape);
+  if (!(removed > 0 && Math.abs(removed - volume) <= 0.001)) return { ok: false, reason: "failed" };
+  return body(source.id, shape);
+}
+
+async function load(k: SolidKernel, blob: Blob) {
+  return single(k, k.fromBREPBinary(new Uint8Array(await blob.arrayBuffer())));
+}
+
 async function fromSketch(k: SolidKernel, recipe: Recipe, sources: readonly Blob[]): Promise<Built> {
   const checked = await readProfile(recipe, sources);
   if (typeof checked === "string") return { ok: false, reason: checked };
   if ("reason" in checked) return { ok: false, ...checked };
-  return body(recipe.outputs[0]!.id, extrudeProfile(k, checked, recipe.parameters["distanceMm"]!));
+  const id = recipe.outputs[0]!.id;
+  if (recipe.operation === "solid.cut-profile") return cutProfile(k, await load(k, sources[0]!), recipe, checked);
+  if (recipe.operation === "solid.revolve-profile") {
+    const turned = revolveProfile(k, checked, recipe.parameters["angleDeg"]!);
+    return body(id, typeof turned === "number" ? oneResult(k, turned) : turned);
+  }
+  return body(id, extrudeProfile(k, checked, recipe.parameters["distanceMm"]!));
 }
 
 export async function buildSolid(k: SolidKernel, recipe: Recipe, sources: readonly Blob[]): Promise<Built> {
   const { operation, inputs } = recipe;
   const id = recipe.outputs[0]!.id;
-  if (operation === "solid.extrude-profile") return fromSketch(k, recipe, sources);
+  if (isProfile(operation)) return fromSketch(k, recipe, sources);
   if (inputs.length === 0) return construct(k, recipe);
   if (operation === "solid.import") return body(id, await imported(k, sources[0]!));
-  const load = async (blob: Blob) => single(k, k.fromBREPBinary(new Uint8Array(await blob.arrayBuffer())));
-  const first = await load(sources[0]!);
+  const first = await load(k, sources[0]!);
   if (inputs.length === 1) return edit(k, recipe, first);
-  const second = await load(sources[1]!);
+  const second = await load(k, sources[1]!);
   if (operation === "solid.difference") return body(id, cut(k, first, second));
   if (operation !== "solid.pair") return unsupported;
   return { ok: true, bodies: new Map([[inputs[0]!.id, first], [inputs[1]!.id, second]]) };

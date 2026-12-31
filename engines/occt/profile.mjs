@@ -19,15 +19,20 @@ const sketch = {
 const selection = ["front", "right", "bevel", "back", "close", "hole"];
 
 async function solve(pins, data, length, diameter = 6) {
+  return solveSection(pins, data, { zero: 0, length, rise: 18, clip: 6, inset: 12, diameter }, "hole");
+}
+
+export async function solveSection(pins, data, parameters, clockwiseHole) {
+  const section = JSON.parse(await data.text());
   const adapter = planeGcsAdapter(pins, () => new Worker("/sketch-worker.js", { type: "module" }));
   const client = bindAdapter(adapter, {
     maxInputBytes: 32768, maxOutputBytes: 8192, maxWorkingBytes: 33554432, timeoutMs: 10000,
   }, new AbortController().signal);
   const solveJson = JSON.stringify({
     protocol: 1, pins, operation: "sketch.solve", version: 1, toleranceMm: 1e-7,
-    parameters: { zero: 0, length, rise: 18, clip: 6, inset: 12, diameter },
+    parameters,
     inputs: [{ id: "panel", representation: sketchFormat, space: "design", units: "mm",
-      bytes: data.size, sha256: await digest(data), references: sketchReferences(sketch) }],
+      bytes: data.size, sha256: await digest(data), references: sketchReferences(section) }],
     outputs: [{ id: "panel", representation: solutionFormat }],
   }, null, 1);
   const result = await client.evaluate(solveJson, [data]);
@@ -37,16 +42,16 @@ async function solve(pins, data, length, diameter = 6) {
   if (!source || !solution) throw new Error("Missing panel solve identity");
   const binding = {
     solveJson, recipeSha256: result.provenance.recipeSha256, solutionSha256: solution.sha256,
-    sketchStep: source.id, solutionId: solution.id, clockwiseHole: "hole",
+    sketchStep: source.id, solutionId: solution.id, clockwiseHole,
   };
   return { binding, solution: solution.data, invocation: result.provenance.id };
 }
 
-async function sources(input, data, { binding, solution }) {
+export async function sources(input, data, { binding, solution }, wire = selection, axis = []) {
   return [
-    await input("profile/source", data, selection, sketchFormat),
+    await input("profile/source", data, wire, sketchFormat),
     await input("profile/solution", solution, [], solutionFormat),
-    await input("profile/binding", new Blob([JSON.stringify(binding)]), [], profileFormat),
+    await input("profile/binding", new Blob([JSON.stringify(binding)]), axis, profileFormat),
   ];
 }
 
