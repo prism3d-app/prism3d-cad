@@ -16,7 +16,7 @@ type Raw = ReturnType<TessellationKernel["meshShape"]>;
 function translationOnly(source: Source) {
   if (source.space === "design") return true;
   const [a, b, c, x, d, e, f, y, g, h, i, z] = source.transform;
-  return source.units === "mm" && a === 1 && e === 1 && i === 1 && !b && !c && !d && !f && !g && !h
+  return source.units === "mm" && [a, e, i].every(v => v === 1) && [b, c, d, f, g, h].every(v => v === 0)
     && Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) <= 1000;
 }
 
@@ -38,6 +38,10 @@ function corners({ indices, positions }: Raw) {
   return points;
 }
 
+function aligned(start: number, count: number, end: number) {
+  return count > 0 && count % 3 === 0 && start + count <= end;
+}
+
 function groups({ faceGroups: ranges, faceGroupsIndexed: roles }: Raw, patches: Patch[], points: Point[]) {
   if (ranges?.length !== patches.length * 3 || roles?.length !== patches.length) return;
   if (new Set(roles).size !== patches.length) return;
@@ -47,7 +51,7 @@ function groups({ faceGroups: ranges, faceGroupsIndexed: roles }: Raw, patches: 
     // The pinned binding reports offsets in index elements, not triangles.
     // Its third field is a transient face hash, deliberately not an identity.
     const count = ranges[3 * i + 1]!, patch = patches[role];
-    if (!patch || ranges[3 * i] !== start || count <= 0 || count % 3 || start + count > points.length) return;
+    if (!patch || ranges[3 * i] !== start || !aligned(start, count, points.length)) return;
     const span = { name: patch.name, firstTriangle: start / 3, triangles: count / 3 };
     result.push({ patch, points: points.slice(start, start + count), span });
     start += count;
@@ -87,8 +91,9 @@ function encode(points: Point[], indices: number[]) {
 function measure(raw: Raw, patches: Patch[], recipe: Recipe) {
   if (raw.indices.length > maxFaces * 3 || raw.positions.length > maxFaces * 9) return "limit";
   const vertices = corners(raw);
-  const faces = vertices && groups(raw, patches, vertices);
-  if (!faces || !vertices) return "invalid-mesh";
+  if (!vertices) return "invalid-mesh";
+  const faces = groups(raw, patches, vertices);
+  if (!faces) return "invalid-mesh";
   const strips = measureStrips(faces);
   if (!strips) return "invalid-mesh";
   const { points, indices, placementMm } = place(recipe.inputs[0]!, vertices);

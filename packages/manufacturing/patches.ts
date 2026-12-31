@@ -42,6 +42,17 @@ function round(outer: number, inner: number, height: number, floor: number) {
   return { volume: ring * height + disk(inner) * floor, patches };
 }
 
+function fillets(length: number, width: number, height: number, radius: number): Patch[] {
+  return ["back-right", "back-left", "front-left", "front-right"].map((name, quarter) => {
+    const right = quarter === 0 || quarter === 3, back = quarter < 2;
+    const x = right ? length - radius : radius, y = back ? width - radius : radius;
+    return {
+      name, lines: 2, circles: 2, area: Math.PI * radius * height / 2, arc: { x, y, radius, quarter },
+      bounds: bounds(right ? x : 0, back ? y : 0, 0, right ? length : x, back ? width : y, height),
+    };
+  });
+}
+
 function mount(length: number, width: number, height: number, r: number) {
   const area = length * width - (4 - Math.PI) * r ** 2;
   const cap = (name: string, z: number): Patch => ({
@@ -55,54 +66,60 @@ function mount(length: number, width: number, height: number, r: number) {
     side("back", bounds(r, width, 0, length - r, width, height)),
     side("left", bounds(0, r, 0, 0, width - r, height)),
     side("right", bounds(length, r, 0, length, width - r, height))];
-  if (r) {
-    for (const [quarter, name] of ["back-right", "back-left", "front-left", "front-right"].entries()) {
-      const right = quarter === 0 || quarter === 3, back = quarter < 2;
-      const x = right ? length - r : r, y = back ? width - r : r;
-      patches.push({
-        name, lines: 2, circles: 2, area: Math.PI * r * height / 2, arc: { x, y, radius: r, quarter },
-        bounds: bounds(right ? x : 0, back ? y : 0, 0, right ? length : x, back ? width : y, height),
-      });
-    }
-  }
+  if (r) patches.push(...fillets(length, width, height, r));
   return { volume: area * height, patches };
+}
+
+function length(v: number | undefined): v is number {
+  return v !== undefined && v >= 1 && v <= 100;
+}
+
+function circularRequest(p: Recipe["parameters"], height: number, d: number) {
+  const { outerMm: outer, innerMm: inner, floorMm: floor } = p;
+  if (!length(outer) || !length(inner) || !(floor === 0 || length(floor))) return;
+  if (outer - inner < 1 || height - floor < 1 || outer > 1000 * d) return;
+  return round(outer, inner, height, floor);
+}
+
+function rectangularRequest(p: Recipe["parameters"], height: number, d: number) {
+  const { lengthMm: l, widthMm: w, filletMm: r } = p;
+  if (!length(l) || !length(w) || !(r === 0 || length(r))) return;
+  if (Math.min(l, w) - 2 * r < 1 || r > 1000 * d) return;
+  return mount(l, w, height, r);
 }
 
 /** Restrict the native mesher to small, known trims before requesting any triangulation. */
 export function expectedSolid(p: Recipe["parameters"]) {
-  const { heightMm: h, deflectionMm: d, lengthMm: l, widthMm: w, filletMm: r,
-    outerMm: outer, innerMm: inner, floorMm: floor } = p;
-  const length = (v: number | undefined): v is number => v !== undefined && v >= 1 && v <= 100;
+  const { heightMm: h, deflectionMm: d } = p;
   if (Object.keys(p).length !== 5 || !length(h) || d === undefined || d < 0.005 || d > 1) return;
-  if (length(outer) && length(inner) && (floor === 0 || length(floor))) {
-    if (outer - inner >= 1 && h - floor >= 1 && outer <= 1000 * d) return round(outer, inner, h, floor);
-  }
-  if (length(l) && length(w) && (r === 0 || length(r))) {
-    if (Math.min(l, w) - 2 * r >= 1 && r <= 1000 * d) return mount(l, w, h, r);
-  }
-  return;
+  return "outerMm" in p ? circularRequest(p, h, d) : rectangularRequest(p, h, d);
 }
 
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-7;
+
+function sameCylinder(arc: Arc, axis?: Vec, center?: Vec, radius?: number) {
+  if (!axis || !center || radius === undefined) return false;
+  if (Math.hypot(axis.x, axis.y) !== 0 || Math.abs(axis.z) !== 1) return false;
+  return near(radius, arc.radius) && near(center.x, arc.x) && near(center.y, arc.y);
+}
 
 function surfaceMatches(data: Surface, { arc, bounds: b }: Patch) {
   if (!arc) {
     const axis = b.zmin === b.zmax ? "z" : b.xmin === b.xmax ? "x" : "y";
     return data.kind === "plane" && data.normal && Math.abs(data.normal[axis]) === 1;
   }
-  return data.kind === "cylinder" && data.radius !== undefined && near(data.radius, arc.radius)
-    && data.axis !== undefined && data.axis.x === 0 && data.axis.y === 0 && Math.abs(data.axis.z) === 1
-    && data.location !== undefined && near(data.location.x, arc.x) && near(data.location.y, arc.y);
+  return data.kind === "cylinder" && sameCylinder(arc, data.axis, data.location, data.radius);
 }
+
+const sameFootprint = (a: Bounds, b: Bounds) => near(a.xmin, b.xmin) && near(a.xmax, b.xmax)
+  && near(a.ymin, b.ymin) && near(a.ymax, b.ymax);
 
 function circleTrim(k: TessellationKernel, edge: number, patch: Patch) {
   const { arc, bounds: b } = patch;
   const { first, last, center, radius, axis } = k.curveData(edge);
-  if (!arc || !center || radius === undefined || !axis || Math.abs(axis.z) !== 1) return false;
-  const box = k.getBoundingBox(edge);
-  return near(center.x, arc.x) && near(center.y, arc.y) && near(radius, arc.radius)
-    && near(radius * (last - first), arc.radius * (arc.quarter === null ? 2 * Math.PI : Math.PI / 2))
-    && near(box.xmin, b.xmin) && near(box.xmax, b.xmax) && near(box.ymin, b.ymin) && near(box.ymax, b.ymax);
+  if (!arc || !sameCylinder(arc, axis, center, radius)) return false;
+  const expectedAngle = arc.quarter === null ? 2 * Math.PI : Math.PI / 2;
+  return near(arc.radius * (last - first), arc.radius * expectedAngle) && sameFootprint(k.getBoundingBox(edge), b);
 }
 
 function trims(k: TessellationKernel, face: number, patch: Patch) {
@@ -118,8 +135,8 @@ function trims(k: TessellationKernel, face: number, patch: Patch) {
 
 function match(k: TessellationKernel, face: number, expected: Patch[]) {
   const box = k.getBoundingBox(face);
-  const matches = expected.filter(({ bounds }) => (Object.keys(bounds) as (keyof Bounds)[])
-    .every(key => near(bounds[key], box[key])));
+  const matches = expected.filter(({ bounds: b }) =>
+    sameFootprint(box, b) && near(box.zmin, b.zmin) && near(box.zmax, b.zmax));
   const patch = matches[0];
   if (matches.length !== 1 || !patch || !surfaceMatches(k.surfaceData(face), patch)) return;
   if (!near(k.getSurfaceArea(face), patch.area) || !trims(k, face, patch)) return;
@@ -129,15 +146,14 @@ function match(k: TessellationKernel, face: number, expected: Patch[]) {
 // Face positions are temporary keys into this one kernel instance. Only named
 // roles, qualified by the source digest, survive the conversion.
 export function resolvePatches(k: TessellationKernel, solid: number, expected: NonNullable<ReturnType<typeof expectedSolid>>) {
-  if (!k.isSolid(solid) || !k.isValid(solid) || k.hasTriangulation(solid)) return;
-  if (!near(k.getVolume(solid), expected.volume)) return;
+  if (!k.isSolid(solid) || !k.isValid(solid) || !near(k.getVolume(solid), expected.volume)) return;
   const faces = k.getSubShapes(solid, "face");
-  if (faces.length !== expected.patches.length) return;
-  const patches: Patch[] = [];
+  if (faces.length !== expected.patches.length || faces.some(face => k.hasTriangulation(face))) return;
+  const patches = new Set<Patch>();
   for (const face of faces) {
     const patch = match(k, face, expected.patches);
-    if (!patch || patches.includes(patch)) return;
-    patches.push(patch);
+    if (!patch) return;
+    patches.add(patch);
   }
-  return patches;
+  return patches.size === faces.length ? [...patches] : undefined;
 }

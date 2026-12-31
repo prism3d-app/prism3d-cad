@@ -31,9 +31,19 @@ function landmarks(p, x) {
   return [[x + 10, 10, 0], [x + 10, 10, 6], [x + p.innerMm, 10, 6]];
 }
 
-async function convert(pins, id, source, dimensions, deflectionMm, toleranceMm, x = 12) {
-  const placement = dimensions === box ? { space: "design" }
+function placementOf(dimensions, x) {
+  return dimensions === box ? { space: "design" }
     : { space: "local", transform: [1, 0, 0, x, 0, 1, 0, 10, 0, 0, 1, 0] };
+}
+
+async function assertBinding({ result, evidence }, input, json, source) {
+  const { id, bodyId, recipeSha256, sourceSha256 } = evidence;
+  if (id !== result.provenance.id || bodyId !== input.id || recipeSha256 !== await digest(new Blob([json]))
+    || input.sha256 !== sourceSha256 || sourceSha256 !== await digest(source)) throw Error("Stale evidence");
+}
+
+async function convert(pins, id, source, dimensions, deflectionMm, toleranceMm, x = 12) {
+  const placement = placementOf(dimensions, x);
   const input = { id, ...placement, units: "mm", references: [], representation: brepFormat,
     sha256: await digest(source), bytes: source.size };
   const json = JSON.stringify({
@@ -43,9 +53,8 @@ async function convert(pins, id, source, dimensions, deflectionMm, toleranceMm, 
   const converted = await run({ pins, json, source });
   if (!converted.ok) return converted.reason;
   const { result, evidence } = converted;
-  const { id: invocation, bodyId, recipeSha256, sourceSha256, outputSha256, surfaceErrorMm, spans } = evidence;
-  if (invocation !== result.provenance.id || bodyId !== id || recipeSha256 !== await digest(new Blob([json]))
-    || input.sha256 !== sourceSha256 || sourceSha256 !== await digest(source)) throw Error("Stale evidence");
+  await assertBinding(converted, input, json, source);
+  const { recipeSha256, sourceSha256, outputSha256, surfaceErrorMm, spans } = evidence;
   const part = { id, recipeJson: json, sha256: outputSha256, surfaceErrorMm, pose: landmarks(dimensions, x) };
   const plan = { mode: "joined", parts: [part], surfaceToleranceMm: toleranceMm };
   const report = await validateManufacturing(plan, [result]);

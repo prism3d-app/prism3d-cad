@@ -102,7 +102,10 @@ function checkCurves(reports) {
     assert.ok(reports[i].surfaceErrorMm > 0.02 && reports[i].surfaceErrorMm <= 0.18);
     assert.ok(reports[i + 1].surfaceErrorMm <= 0.02);
   }
-  return reports.map(({ bytes, ...report }, i) => {
+  return reports.map(checkCurve);
+}
+
+function checkCurve({ bytes, ...report }, i) {
     const { id, surfaceErrorMm, spans, outputSha256 } = report;
     const mesh = geometry({ bytes, sha256: outputSha256 });
     const triangles = mesh.indices.length / 3;
@@ -111,15 +114,15 @@ function checkCurves(reports) {
     const x = i === 6 ? 27 : 12;
     const points = mesh.points.map(([a, b, c]) => [a - x, b - 10, c]);
     assert.deepEqual([...new Set(points.map(p => p[2]))].sort(), id === "cup" ? [0, 2, 6] : [0, 6]);
-    if (id === "mount") {
-      for (const [a, b] of points) {
-        near(Math.hypot(Math.max(3 - a, a - 17, 0), Math.max(3 - b, b - 12, 0)), 3, 0.00001);
-      }
-    } else {
-      checkRadii(mesh.indices, points, id === "cup" ? 8 : i === 7 ? 4 : 3, surfaceErrorMm);
-    }
+    if (id === "mount") checkFillets(points);
+    else checkRadii(mesh.indices, points, id === "cup" ? 8 : i === 7 ? 4 : 3, surfaceErrorMm);
     return { ...report, triangles };
-  });
+}
+
+function checkFillets(points) {
+  for (const [a, b] of points) {
+    near(Math.hypot(Math.max(3 - a, a - 17, 0), Math.max(3 - b, b - 12, 0)), 3, 0.00001);
+  }
 }
 
 function checkRadii(indices, points, inner, tolerance) {

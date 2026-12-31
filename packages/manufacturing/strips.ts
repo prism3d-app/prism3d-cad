@@ -25,6 +25,13 @@ function columns(points: Point[], { bounds: b, arc }: Patch) {
   return [...distinct.values()].sort((a, b) => a.angle - b.angle);
 }
 
+function panelIndex(ids: number[], count: number, full: boolean) {
+  if (new Set(ids).size !== 2) return;
+  const a = Math.min(...ids), b = Math.max(...ids);
+  if (full && a === 0 && b === count - 1) return b;
+  return b === a + 1 ? a : undefined;
+}
+
 // Require exactly two triangles using all four corners of each vertical
 // panel. Global embedded-shell inspection checks diagonals and orientation.
 function covered(points: Point[], ordered: Column[], full: boolean) {
@@ -34,12 +41,9 @@ function covered(points: Point[], ordered: Column[], full: boolean) {
   const panels = Array.from({ length: count }, () => new Set<string>());
   for (let i = 0; i < points.length; i += 3) {
     const trio = points.slice(i, i + 3);
-    const ids = trio.map(p => slots.get(xy(p))!);
-    const a = Math.min(...ids), b = Math.max(...ids);
-    const seam = full && a === 0 && b === count - 1;
-    if (new Set(ids).size !== 2 || (!seam && b !== a + 1)) return false;
-    const panel = panels[seam ? b : a]!;
-    for (const p of trio) panel.add(String(p));
+    const index = panelIndex(trio.map(p => slots.get(xy(p))!), count, full);
+    if (index === undefined) return false;
+    for (const p of trio) panels[index]!.add(String(p));
   }
   return panels.every(panel => panel.size === 4);
 }
