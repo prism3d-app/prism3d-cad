@@ -106,6 +106,13 @@ function positiveRay(heights: bigint[], corner: number) {
   return heights[(corner + 2) % 3]! > 0n || heights[(corner + 1) % 3]! < 0n;
 }
 
+// A strict edge crossing not already caught by a plane piercing needs
+// both edges in both planes. Two nonparallel such edges imply one plane.
+function coplanarOverlap(a: Triangle, b: Triangle) {
+  return a.corners.every(p => b.corners.includes(p))
+    || a.edges.some(e => b.edges.some(f => skew(e, f)?.n === 0n));
+}
+
 export function intersects(a: Triangle, b: Triangle) {
   const ab = sectionHeights(a, b);
   if (!ab) return false;
@@ -118,12 +125,8 @@ export function intersects(a: Triangle, b: Triangle) {
     const i = a.corners.findIndex(p => b.corners.includes(p));
     if (i >= 0) return positiveRay(ab, i) !== positiveRay(ba, b.corners.indexOf(a.corners[i]!));
   }
-  if (directedContact(a, b, ab) || directedContact(b, a, ba)) return true;
-  // A strict edge crossing not already caught by a plane piercing needs
-  // both edges in both planes. Two nonparallel such edges imply one plane.
-  if (!coplanar) return false;
-  return a.corners.every(p => b.corners.includes(p))
-    || a.edges.some(e => b.edges.some(f => skew(e, f)?.n === 0n));
+  return directedContact(a, b, ab) || directedContact(b, a, ba)
+    || (coplanar && coplanarOverlap(a, b));
 }
 
 export function faceGap(a: Triangle, b: Triangle) {

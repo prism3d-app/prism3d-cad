@@ -140,7 +140,7 @@ test("two planes through one indexed corner overlap only along matching rays", (
   function orders(i: number, j: number) {
     return [[0, i, j], [i, j, 0], [j, 0, i]].flatMap(ids => [ids, [...ids].reverse()]);
   }
-  for (const y of [0, -1]) for (const z of [0, -tiny]) for (const x of [-1, 1]) {
+  function check(y: number, z: number, x: number) {
     const mesh = independent([[0, 0, 0], [2, y, 0], [2, 1, 0], [x, z === 0 ? 0 : -1, z], [x, 1, tiny]]);
     for (const left of orders(1, 2)) for (const right of orders(3, 4)) {
       const report = inspectMesh({ ...mesh, indices: [...left, ...right] });
@@ -148,6 +148,12 @@ test("two planes through one indexed corner overlap only along matching rays", (
         x > 0 ? [{ kind: "self-intersection", faces: [0, 1] }] : [],
       );
     }
+  }
+  for (const x of [-1, 1]) {
+    check(0, 0, x);
+    check(0, -tiny, x);
+    check(-1, 0, x);
+    check(-1, -tiny, x);
   }
 });
 
