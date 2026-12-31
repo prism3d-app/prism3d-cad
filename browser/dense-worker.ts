@@ -25,11 +25,13 @@ self.onmessage = async ({ data }: MessageEvent<Job>) => {
   const result = await job;
   const inspectionMs = performance.now() - start;
   const candidate = result.ok && "candidate" in result ? result.candidate : null;
-  const payload = candidate ? { ...result, candidate: { sha256: candidate.sha256 } } : result;
+  const mask = candidate?.mask;
+  const payload = candidate ? { ...result, candidate: { sha256: candidate.sha256, mask: mask && { sha256: mask.sha256 } } } : result;
   const reply = new TextEncoder().encode(JSON.stringify(payload));
   const bytes = candidate?.bytes;
-  const replyBytes = reply.length + (bytes?.byteLength ?? 0);
+  const replyBytes = reply.length + (bytes?.byteLength ?? 0) + (mask?.bytes.byteLength ?? 0);
   if (result.ok && replyBytes > result.work.reportBytes) throw new Error("Oversized reply");
   const transfer = bytes ? [reply.buffer, bytes.buffer] : [reply.buffer];
-  self.postMessage({ reply, bytes, inspectionMs, replyBytes }, { transfer });
+  if (mask) transfer.push(mask.bytes.buffer);
+  self.postMessage({ reply, bytes, maskBytes: mask?.bytes, inspectionMs, replyBytes }, { transfer });
 };

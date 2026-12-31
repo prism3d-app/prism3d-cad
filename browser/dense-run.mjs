@@ -151,8 +151,26 @@ async function brushes(page) {
   return report;
 }
 
+async function detail(page) {
+  const report = await page.evaluate(async () => (await import("/dense-detail.js")).detail());
+  assert.deepEqual(report.refused, { ok: false, reason: "limit", limit: "faces" });
+  const { split, adaptive, restored } = report;
+  assert.deepEqual(adaptive.affectedAfter, [290, 99_800, 99_801]);
+  assert.deepEqual(restored.affectedFaces, adaptive.affectedAfter);
+  assert.deepEqual(restored.affectedAfter, [290]);
+  assert.deepEqual(restored.after, { vertices: 49_902, faces: 99_800 });
+  assert.deepEqual(adaptive.after, { vertices: 49_903, faces: 99_802 });
+  assert.equal(adaptive.fans[0].weight, split.fans[0].weight);
+  assert.equal(split.fans[0].weight, Math.fround(1 / 6));
+  assert.ok(Math.abs(adaptive.fans[0].point[0] - split.fans[0].point[0] - 0.001 * 5 / 6) < 1e-6);
+  assert.ok(adaptive.deviationUpperMm <= 0.002 && restored.deviationUpperMm <= 0.002);
+  assert.notEqual(report.source, report.refined);
+  return report;
+}
+
 function runFixture(page) {
   switch (fixture) {
+    case "detail": return detail(page);
     case "brushes": return brushes(page);
     case "cold-1":
     case "cold-2":
@@ -173,7 +191,7 @@ try {
   const page = await browser.newPage({ offline: true });
   const origin = "https://inspect.invalid";
   await page.route(`${origin}/`, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
-  for (const name of ["dense.js", "dense-worker.js", "dense-brush.js"]) {
+  for (const name of ["dense.js", "dense-worker.js", "dense-brush.js", "dense-detail.js"]) {
     await page.route(`${origin}/${name}`, route => route.fulfill({ path: `target/dense/${name}` }));
   }
   await page.goto(`${origin}/`);

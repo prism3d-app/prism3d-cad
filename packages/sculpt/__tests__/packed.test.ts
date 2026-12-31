@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createPrimitive, refineRegion, selectRegion } from "@prism3d/cad/polygon";
 import { decodeMesh, inspectMesh, type Mesh, type Point } from "@prism3d/cad/analysis";
 import {
-  admitPackedSculpt, sculpt, sculptLimits, sculptPackedMesh, type Brush, type SculptJob, type Stroke,
+  admitPackedSculpt, sculpt, sculptLimits, sculptPackedMesh, type Brush, type PackedEdit, type SculptJob, type Stroke,
 } from "@prism3d/cad/sculpt";
 
 const octahedron = createPrimitive({ kind: "octahedron", sizeMm: [8, 8, 12] });
@@ -33,7 +33,8 @@ async function accepted(input: SculptJob) {
   const result = await sculptPackedMesh(input, limits);
   if (!result.ok) throw new Error(result.reason);
   const { candidate, ...report } = result;
-  expect(JSON.stringify(report).length + (candidate?.bytes.length ?? 0)).toBeLessThanOrEqual(result.work.reportBytes);
+  const binary = (candidate?.bytes.length ?? 0) + (candidate?.mask?.bytes.length ?? 0);
+  expect(JSON.stringify(report).length + binary).toBeLessThanOrEqual(result.work.reportBytes);
   expect(result.binding).toMatchObject({
     invocation: input.invocation, generation: input.generation, body: input.body, space: "design", units: "mm",
     sourceSha256: input.source.sha256, maskSha256: input.mask.sha256,
@@ -183,7 +184,7 @@ test("reject mismatched masks, stale views, malformed input and ambiguous source
   }
 });
 
-test("snapshot the request before hashing and reject extra, unknown and detail operations", async () => {
+test("snapshot the request before hashing and reject extra, unknown and malformed operations", async () => {
   const input = job(octahedron, [structuredClone(draw)]);
   const original = structuredClone(input.alternatives[0]);
   const pending = sculptPackedMesh(input, limits);
@@ -191,7 +192,120 @@ test("snapshot the request before hashing and reject extra, unknown and detail o
   input.alternatives[0]!.stroke.radiusMm = 0;
   expect(await pending).toMatchObject({ ok: true, patches: [{ request: original }] });
   for (const stroke of [
-    { ...draw, detail: { splitAboveMm2: 1, maxDeviationMm: 0 } },
+    { ...draw, detail: { splitAboveMm2: 1 } },
     { ...draw, brush: { kind: "unknown" } }, { ...draw, brush: { kind: "smooth", distance: 0 } },
   ]) expect(admitPackedSculpt(job(octahedron, [stroke as Stroke]), limits)).toEqual({ ok: false, reason: "stroke" });
+});
+
+const split: PackedEdit = { ordinal: 20, faces: [0, 2], detail: { kind: "subdivide", maxDeviationMm: 1e-5 } };
+const collapse: PackedEdit = {
+  ordinal: 21, faces: [0, 2], detail: { kind: "simplify", centres: [6, 7], maxDeviationMm: 1e-5 },
+};
+
+async function agreement(input: SculptJob) {
+  const local = await accepted(input);
+  const cold = await accepted({ ...input, invocation: "rebuild", mode: "rebuild" });
+  expect(local.patches).toEqual(cold.patches);
+  const candidate = cold.candidate!;
+  expect(digest(candidate.bytes)).toBe(candidate.sha256);
+  expect(digest(candidate.mask!.bytes)).toBe(candidate.mask!.sha256);
+  const mesh = decodeMesh(candidate.bytes, 0);
+  expect(inspectMesh(mesh).defects).toEqual([]);
+  const patch = local.patches[0]!;
+  if (patch.correspondence === "identity") throw new Error("Expected a topology patch");
+  expect(patch.sizeAfter.minMm).toEqual([0, 1, 2].map(axis => Math.min(...mesh.points.map(p => p[axis]!))));
+  expect(patch.sizeAfter.maxMm).toEqual([0, 1, 2].map(axis => Math.max(...mesh.points.map(p => p[axis]!))));
+  return { patch, candidate, mesh };
+}
+
+test("selected splits preserve the seam and reselect by lineage, not reused face slots", async () => {
+  const source = job(octahedron, [draw], [1, 0, 0, 0, 0, 0]);
+  const { patch, candidate, mesh } = await agreement({ ...source, alternatives: [split] });
+  expect(patch.before).toEqual({ vertices: 6, faces: 8 });
+  expect(patch.after).toEqual({ vertices: 8, faces: 12 });
+  expect(patch.affectedFaces).toEqual([0, 2]);
+  expect(patch.affectedAfter).toEqual([0, 2, 8, 9, 10, 11]);
+  expect(patch.fans.map(f => [f.slot, f.centre, f.tail, f.weight])).toEqual([
+    [0, 6, [8, 9], Math.fround(1 / 3)], [2, 7, [10, 11], Math.fround(1 / 3)],
+  ]);
+  expect(selectRegion(mesh, { kind: "faces", ids: patch.affectedAfter }).faces).toEqual(patch.affectedAfter);
+  expect(mesh.points.slice(0, 6)).toEqual([...octahedron.points]);
+  expect(mesh.indices.slice(9, 24)).toEqual(octahedron.indices.slice(9));
+  expect(patch.deviationUpperMm).toBeLessThan(1e-5);
+  const restored = await agreement({
+    ...source, generation: 4, source: { bytes: candidate.bytes, sha256: candidate.sha256, errorMm: 0 },
+    mask: { ...source.mask, ...candidate.mask!, sourceSha256: candidate.sha256 }, alternatives: [collapse],
+  });
+  expect(restored.patch.correspondence).toBe("collapse");
+  expect(restored.patch.affectedFaces).toEqual(patch.affectedAfter);
+  expect(restored.patch.affectedAfter).toEqual([0, 2]);
+  expect(restored.candidate.bytes).toEqual(source.source.bytes);
+  expect(restored.candidate.mask!.bytes).toEqual(source.mask.bytes);
+});
+
+test("adaptive stroke uses actual interpolated centre weights, not the old mask by index", async () => {
+  const mesh = createPrimitive({ kind: "box", sizeMm: [6, 6, 3] });
+  const source = job(mesh, [draw], [0, 0, 0, 0, 1, 0, 0, 0]);
+  const stroke: Stroke = {
+    ...draw, symmetry: "none", centresMm: [[1, -1, 3]], radiusMm: 0.25, detail: { splitAboveMm2: 17, maxDeviationMm: 0 },
+  };
+  const request = { ordinal: 1, faces: [2, 4], stroke };
+  const result = await agreement({ ...source, alternatives: [request] });
+  expect(result.patch.affectedAfter).toEqual([2, 12, 13]);
+  expect(result.patch.positions).toEqual([]);
+  expect(result.patch.fans[0]).toMatchObject({ centre: 8, point: [1, -1, Math.fround(4 - Math.fround(1 / 3))] });
+  expect(result.patch.refinementUpperMm).toBe(0);
+  expect(result.patch.motionUpperMm).toBeGreaterThan(0.66);
+  expect(result.patch.deviationUpperMm).toBeGreaterThanOrEqual(result.mesh.points[8]![2] - 3);
+  expect(result.patch.sizeAfter.maxMm[2]).toBe(result.mesh.points[8]![2]);
+  const adaptive: PackedEdit = { ordinal: 2, faces: [2], detail: { kind: "adaptive", splitAboveMm2: 18, maxDeviationMm: 0 } };
+  expect(await sculptPackedMesh({ ...source, alternatives: [adaptive] }, limits)).toEqual({ ok: false, reason: "empty" });
+});
+
+test("reject wrong tail lineage, external incidents, changed centre masks and excessive deviation", async () => {
+  const source = job();
+  const { mesh } = await agreement({ ...source, alternatives: [split] });
+  const wrong: PackedEdit = {
+    ordinal: 1, faces: [0, 2], detail: { kind: "simplify", centres: [7, 6], maxDeviationMm: 1 },
+  };
+  const detail = (body: Mesh, edit: PackedEdit, weights?: number[]) =>
+    sculptPackedMesh({ ...job(body, [draw], weights), alternatives: [edit] }, limits);
+  expect(await detail(mesh, wrong)).toEqual({ ok: false, reason: "lineage" });
+  expect(await detail(mesh, { ...collapse, faces: [0, 1] })).toEqual({ ok: false, reason: "lineage" });
+  expect(await detail(mesh, collapse, [0, 0, 0, 0, 0, 0, 1, 0])).toEqual({ ok: false, reason: "mask" });
+  const off = { ...mesh, points: mesh.points.map((p, id): Point => id === 6 ? [p[0], p[1], p[2] + 0.1] : p) };
+  expect(await detail(off, collapse)).toEqual({ ok: false, reason: "budget" });
+  // A four-face star cannot be reduced by trusting three incident IDs.
+  const invalid: PackedEdit = {
+    ordinal: 1, faces: [0], detail: { kind: "simplify", centres: [5], maxDeviationMm: 1 },
+  };
+  expect(await detail(octahedron, invalid)).toEqual({ ok: false, reason: "lineage" });
+  expect(await detail(octahedron, { ...invalid, detail: { kind: "simplify", centres: [], maxDeviationMm: 1 } }))
+    .toEqual({ ok: false, reason: "lineage" });
+});
+
+test("adaptive brushes include unchanged-topology triangles incident to a moved source point", async () => {
+  const input = job(octahedron, [{ ...draw, detail: { splitAboveMm2: 1e6, maxDeviationMm: 0 } }]);
+  const { patch } = await agreement(input);
+  expect(patch.fans).toEqual([]);
+  expect(patch.positions.map(p => p.vertex)).toEqual([2, 4]);
+  expect(patch.affectedFaces).toEqual(patch.affectedAfter);
+  expect(patch.sizeAfter.maxMm).toEqual([4, 4, 12]);
+});
+
+test("reserve worst-case growth and cumulative reply bytes before copying independent alternatives", async () => {
+  const source = job();
+  const input = { ...source, alternatives: [split, { ...split, ordinal: 22 }] };
+  const exact = { ...limits, faces: 12, vertices: 8, bytes: source.source.bytes.length + source.mask.bytes.length + 80 };
+  const admission = admitPackedSculpt(input, exact);
+  if (!admission.ok) throw new Error(admission.reason);
+  for (const key of ["faces", "vertices", "bytes"] as const) {
+    expect(admitPackedSculpt(input, { ...exact, [key]: exact[key] - 1 })).toEqual({ ok: false, reason: "limit", limit: key });
+  }
+  const reportBytes = admission.work.reportBytes;
+  expect(admitPackedSculpt(input, { ...exact, reportBytes: reportBytes - 1 }))
+    .toEqual({ ok: false, reason: "limit", limit: "reportBytes" });
+  const result = await sculptPackedMesh(input, { ...exact, reportBytes });
+  if (!result.ok) throw new Error(result.reason);
+  expect(result.patches.map(p => p.after.vertices)).toEqual([8, 8]);
 });

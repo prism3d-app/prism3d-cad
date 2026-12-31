@@ -38,10 +38,10 @@ function requests(bytes: Uint8Array<ArrayBuffer>): StrokeRequest[] {
   });
 }
 
-async function input(): Promise<SculptJob> {
-  const { bytes } = loft(true);
+export async function input(rings = 500): Promise<SculptJob> {
+  const { bytes } = loft(true, undefined, rings);
   const sha256 = await digest(bytes);
-  const weights = new Float32Array(50_002);
+  const weights = new Float32Array(2 + 100 * rings);
   weights[tip] = 0.5;
   weights[fixed] = 1;
   const mask = new Uint8Array(weights.buffer);
@@ -49,7 +49,7 @@ async function input(): Promise<SculptJob> {
     version: "sculpt.v1", space: "design", units: "mm", invocation: "preview", body: "figure", generation: 4,
     source: { bytes, errorMm: 0, sha256 },
     mask: { format: "mask.f32le.v1", sourceSha256: sha256, bytes: mask, sha256: await digest(mask) },
-    alternatives: requests(bytes), mode: "preview",
+    alternatives: rings === 500 ? requests(bytes) : [], mode: "preview",
   };
 }
 
@@ -71,7 +71,7 @@ async function invoke(job: SculptJob, interrupt = false) {
 
 // JSON member order is not part of the SDK contract. Arrays (including
 // dab order, face IDs and ordinal order) must match exactly.
-function same(a: unknown, b: unknown): boolean {
+export function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
@@ -83,7 +83,7 @@ function sameMembers(a: Record<string, unknown>, b: Record<string, unknown>) {
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && same(a[key], b[key]));
 }
 
-async function checked(job: SculptJob) {
+export async function checked(job: SculptJob) {
   const { response, elapsedMs, copyMs } = await invoke(job);
   if (response === "cancelled" || !response.result.ok) throw new Error(JSON.stringify(response));
   const { result, inspectionMs, replyBytes } = response;

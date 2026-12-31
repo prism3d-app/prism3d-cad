@@ -1,6 +1,6 @@
 import { design, dot, triangles, type Mesh } from "../analysis/geometry.ts";
 import {
-  inspectAdmitted, inspectionLimits, unchanged, verifiedCopy,
+  admitInspection, inspectAdmitted, inspectionLimits, unchanged, verifiedCopy,
 } from "../analysis/packed.ts";
 import { sha256 } from "../evaluation/protocol.ts";
 import { readMesh } from "../qualification/mesh.ts";
@@ -14,7 +14,7 @@ export type PackedSculptResult = SculptRefusal | {
   work: Prepared["work"];
   patches: ReturnType<typeof previews>["patches"];
   timing: { sourceMs: number; indexMs: number; editMs: number; recheckMs: number };
-  candidate: { bytes: Uint8Array; sha256: string } | null;
+  candidate: { bytes: Uint8Array; sha256: string; mask?: { bytes: Uint8Array; sha256: string } } | null;
 };
 
 function weights(bytes: Uint8Array) {
@@ -27,17 +27,59 @@ function weights(bytes: Uint8Array) {
 }
 
 function surface(bytes: Uint8Array, job: Prepared) {
-  const mesh: Mesh = { ...design, errorMm: 0, ...readMesh(bytes, job.admission.bytes) };
-  const faces = triangles(mesh, job.admission.faces);
+  const admission = admitInspection(bytes, bytes.length, inspectionLimits);
+  if (!admission.ok) throw new SculptError("surface");
+  const mesh: Mesh = { ...design, errorMm: 0, ...readMesh(bytes, admission.bytes) };
+  const faces = triangles(mesh, admission.faces);
   const remaining = (key: "projectedPairs" | "candidatePairs") =>
     Math.min(inspectionLimits[key], job.limits[key] - job.work[key]);
   const result = inspectAdmitted(faces, 0, {
     ...inspectionLimits, projectedPairs: remaining("projectedPairs"), candidatePairs: remaining("candidatePairs"),
-  }, job.admission);
+  }, admission);
   if (!result.ok || result.report.volumeMm3 === null) throw new SculptError("surface");
   job.charge("projectedPairs", result.work.projectedPairs);
   job.charge("candidatePairs", result.work.candidatePairs);
   return { mesh, faces };
+}
+
+type Patch = ReturnType<typeof rebuild>;
+
+function serialize(bytes: Uint8Array, mask: Uint8Array, patch: Patch) {
+  const { before, after } = patch;
+  const candidate = new Uint8Array(8 + 12 * (after.vertices + after.faces));
+  const view = new DataView(candidate.buffer);
+  view.setUint32(0, after.vertices, true);
+  view.setUint32(4, after.faces, true);
+  candidate.set(bytes.subarray(8, 8 + 12 * Math.min(before.vertices, after.vertices)), 8);
+  const indices = 8 + 12 * after.vertices;
+  const old = 8 + 12 * before.vertices;
+  candidate.set(bytes.subarray(old, old + 12 * Math.min(before.faces, after.faces)), indices);
+  const write = (face: number, a: number, b: number, c: number) => {
+    [a, b, c].forEach((v, i) => view.setUint32(indices + 12 * face + 4 * i, v, true));
+  };
+  let outputMask: Uint8Array<ArrayBuffer> | undefined;
+  if (patch.correspondence !== "identity") {
+    outputMask = new Uint8Array(4 * after.vertices);
+    outputMask.set(mask.subarray(0, outputMask.length));
+    const weights = new DataView(outputMask.buffer);
+    for (const { slot, tail, centre, point, weight, rim: [a, b, c] } of patch.fans) {
+      if (patch.correspondence === "collapse") write(slot, a, b, c);
+      else {
+        point.forEach((x, i) => view.setFloat32(8 + 12 * centre + i * 4, x, true));
+        weights.setFloat32(4 * centre, weight, true);
+        write(slot, a, b, centre);
+        write(tail[0], b, c, centre);
+        write(tail[1], c, a, centre);
+      }
+    }
+  }
+  for (const { vertex, point } of patch.positions) {
+    point.forEach((x, i) => {
+      const offset = 8 + vertex * 12 + i * 4;
+      if (x !== view.getFloat32(offset, true)) view.setFloat32(offset, x, true);
+    });
+  }
+  return { bytes: candidate, mask: outputMask };
 }
 
 function evaluate(bytes: Uint8Array, mask: Uint8Array, job: Prepared) {
@@ -47,14 +89,8 @@ function evaluate(bytes: Uint8Array, mask: Uint8Array, job: Prepared) {
   const sourceMs = ready - start;
   if (job.identity.mode === "preview") return { ...previews(source, job), candidate: null, sourceMs } as const;
   const patch = rebuild(source, job);
-  const candidate = bytes.slice();
-  const view = new DataView(candidate.buffer);
-  for (const { vertex, point } of patch.positions) {
-    point.forEach((x, i) => {
-      if (x !== source.mesh.points[vertex]![i]) view.setFloat32(8 + vertex * 12 + i * 4, x, true);
-    });
-  }
-  const normals = patch.affectedFaces.map(id => source.faces[id]!.normal);
+  const candidate = serialize(bytes, mask, patch);
+  const normals = patch.correspondence === "identity" ? patch.affectedFaces.map(id => source.faces[id]!.normal) : [];
   return { patches: [patch], candidate, normals, sourceMs, indexMs: 0, editMs: performance.now() - ready };
 }
 
@@ -65,13 +101,19 @@ function verify(bytes: Uint8Array, mask: Uint8Array, job: Prepared) {
   const timing = { sourceMs, indexMs, editMs, recheckMs: 0 };
   if (result.candidate) {
     const start = performance.now();
-    const actual = surface(result.candidate, job);
-    result.patches[0]!.affectedFaces.forEach((id, i) => {
-      if (dot(result.normals[i]!, actual.faces[id]!.normal) <= 0n) throw new SculptError("surface");
+    const actual = surface(result.candidate.bytes, job);
+    result.normals.forEach((normal, i) => {
+      const id = result.patches[0]!.affectedFaces[i]!;
+      if (dot(normal, actual.faces[id]!.normal) <= 0n) throw new SculptError("surface");
     });
     timing.recheckMs = performance.now() - start;
   }
   return { patches: result.patches, candidate: result.candidate, timing };
+}
+
+async function outputBytes({ bytes, mask }: ReturnType<typeof serialize>) {
+  const output = { bytes, sha256: await sha256(bytes) };
+  return mask ? { ...output, mask: { bytes: mask, sha256: await sha256(mask) } } : output;
 }
 
 /** One disposable invocation. Rebuild one alternative from source to obtain
@@ -90,7 +132,7 @@ export async function sculptPackedMesh(job: SculptJob, limits: PackedSculptLimit
       job.mask.sourceSha256 === binding.sourceSha256 && unchanged(original, bytes) && unchanged(originalMask, mask);
     if (!current()) return { ok: false, reason: "source-mismatch" };
     const { patches, candidate, timing } = verify(bytes, mask, prepared);
-    const output = candidate && { bytes: candidate, sha256: await sha256(candidate) };
+    const output = candidate && await outputBytes(candidate);
     if (output && !current()) return { ok: false, reason: "source-mismatch" };
     return { ok: true, binding, work, patches, timing, candidate: output };
   } catch (error) {

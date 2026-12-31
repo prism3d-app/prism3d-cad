@@ -30,6 +30,7 @@ export async function dispatch<T>(job: unknown, buffers: ArrayBuffer[], interrup
         const { reply, inspectionMs, bytes, replyBytes } = data;
         const result = JSON.parse(new TextDecoder().decode(reply));
         if (bytes) result.candidate.bytes = bytes;
+        if (data.maskBytes) result.candidate.mask.bytes = data.maskBytes;
         resolve({ result, inspectionMs, replyBytes });
       };
       worker.postMessage(job, buffers);
