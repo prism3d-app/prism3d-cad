@@ -5,6 +5,7 @@ import { profileCases } from "./profile.mjs";
 import { sectionCases } from "./section.mjs";
 import { edgeCases, pristineMount } from "./edge.mjs";
 import { wallCases } from "./walls.mjs";
+import { boreCases } from "./bores.mjs";
 
 const box = { lengthMm: 40, widthMm: 24, heightMm: 20 };
 
@@ -167,14 +168,15 @@ async function featureCases(k, call, sketchPins) {
   return { bodies, profile, sections, finishes, flank, impossible, preserved: await hash(stock) === edge.sha256 };
 }
 
-export async function exerciseWalls(pins, sketchPins) {
+export async function exercisePrism(pins, sketchPins, mode) {
   const wasm = await (await fetch("/dist/occt-wasm.wasm")).arrayBuffer();
   using kernel = await OcctKernel.init({ wasm });
   const call = precisionCaller({ bindAdapter, brepFormat, factory: occtAdapter, pins });
   const original = await pristineMount(sketchPins, call, input);
   const bodies = {};
-  const walls = await wallCases(kernel, original, call, input, recorder(kernel, bodies));
-  return { bodies, walls };
+  const run = mode === "walls" ? wallCases : boreCases;
+  const results = await run(kernel, original, call, input, recorder(kernel, bodies));
+  return { bodies, results };
 }
 
 export async function exercise(pins, sketchPins) {

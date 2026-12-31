@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { checkWallBodies, verifyWalls } from "./wall-checks.mjs";
+import { checkBoreBodies, verifyBores } from "./bore-checks.mjs";
 import { compareFeatures, comparePaths } from "./feature-checks.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -87,27 +88,31 @@ try {
     ["profile.mjs", readFileSync("test/profile.mjs")], ["section.mjs", readFileSync("test/section.mjs")],
     ["sketch-worker.js", sketchWorker], ["edge.mjs", readFileSync("test/edge.mjs")],
     ["outline.mjs", readFileSync("test/outline.mjs")],
-    ["walls.mjs", readFileSync("test/walls.mjs")],
+    ["walls.mjs", readFileSync("test/walls.mjs")], ["bores.mjs", readFileSync("test/bores.mjs")],
     ["exercise.mjs", readFileSync("test/exercise.mjs")]]) {
     await page.route(`${origin}/${name}`, route => route.fulfill({ contentType: "text/javascript", body }));
   }
   await page.route(`${origin}/solver.wasm`, route => route.fulfill({ contentType: "application/wasm", body: solver }));
   await page.goto(`${origin}/`);
   const wallStart = performance.now();
-  const { bodies, walls } = await page.evaluate(async args =>
-    (await import("/exercise.mjs")).exerciseWalls(...args), [pins, sketchPins]);
+  const { bodies, results: walls } = await page.evaluate(async args =>
+    (await import("/exercise.mjs")).exercisePrism(...args), [pins, sketchPins, "walls"]);
   const wallMs = performance.now() - wallStart;
   assert.ok(wallMs <= 30000);
   verifyWalls(walls);
   checkWallBodies(Object.fromEntries(Object.entries(bodies).map(([id, part]) => [id, part.measurement])));
   console.log(JSON.stringify({ kind: "occt-walls", pins, sketchPins, browser: browser.version(), wallMs, walls }));
+  const boreStart = performance.now();
+  const { bodies: holes, results: bores } = await page.evaluate(async args =>
+    (await import("/exercise.mjs")).exercisePrism(...args), [pins, sketchPins, "bores"]);
+  const boreMs = performance.now() - boreStart;
+  assert.ok(boreMs <= 30000);
+  verifyBores(bores);
+  checkBoreBodies(Object.fromEntries(Object.entries(holes).map(([id, part]) => [id, part.measurement])), false);
+  console.log(JSON.stringify({ kind: "occt-bores", pins, sketchPins, browser: browser.version(), boreMs, bores }));
   const start = performance.now();
   const results = await page.evaluate(async args => (await import("/exercise.mjs")).exercise(...args), [pins, sketchPins]);
   const elapsedMs = performance.now() - start;
-  for (const [name, part] of Object.entries(bodies)) {
-    assert.ok(!Object.hasOwn(results.features.bodies, name));
-    results.features.bodies[name] = part;
-  }
   compare(results);
   compareFeatures(results.features);
   assert.ok(elapsedMs <= 60000);
@@ -116,9 +121,11 @@ try {
   const pathMs = performance.now() - pathStart;
   assert.ok(pathMs <= 30000);
   comparePaths(paths);
-  for (const [name, part] of Object.entries(paths.bodies)) {
-    assert.ok(!Object.hasOwn(results.features.bodies, name));
-    results.features.bodies[name] = part;
+  for (const batch of [bodies, holes, paths.bodies]) {
+    for (const [name, part] of Object.entries(batch)) {
+      assert.ok(!Object.hasOwn(results.features.bodies, name));
+      results.features.bodies[name] = part;
+    }
   }
   console.log(JSON.stringify({ kind: "occt-paths", pins, sketchPins, browser: browser.version(), pathMs,
     sweeps: paths.sweeps, lofts: paths.lofts }));

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { checkWallBodies } from "./wall-checks.mjs";
+import { checkBoreBodies } from "./bore-checks.mjs";
 
 const block = [0, 0, 0, 40, 24, 20];
 const top = 10 - 10 * Math.tan(5 * Math.PI / 180);
@@ -74,6 +75,7 @@ export function checkOccurrences(measurements) {
 }
 
 export function checkReadback(native, browser) {
+  checkBoreBodies(native, true);
   checkWallBodies(native);
   checkFeatures(native);
   checkOccurrences(native);

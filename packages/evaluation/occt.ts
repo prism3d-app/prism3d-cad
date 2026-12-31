@@ -8,6 +8,7 @@ import { isFinish, prismSelectionFormat, selectionAdmission } from "./prism-sele
 import { isOccurrence, keepsSeed, occurrenceAdmission } from "./occurrences";
 import { isOutline, outlineAdmission, prismOutlineFormat } from "./prism-outline";
 import { capAdmission, prismReceiptFormat } from "./prism-cap";
+import { capFeature, isHole, validHole } from "./prism-holes";
 
 export type { SolidKernel, SolidRequest };
 export { profileFormat, type ProfileBinding } from "./profile";
@@ -33,6 +34,8 @@ const definitions = [
   operation("chamfer-profile", [brepFormat, ...profileInputs, prismSelectionFormat], ["distanceMm"]),
   operation("draft-profile", [brepFormat, ...profileInputs, prismSelectionFormat], ["angleDeg"]),
   operation("shell-profile", [brepFormat, ...profileInputs, prismReceiptFormat], ["wallMm"]),
+  operation("hole-profile", [brepFormat, ...profileInputs, prismReceiptFormat], []),
+  operation("tap-profile", [brepFormat, ...profileInputs, prismReceiptFormat], []),
   operation("raise-outline", [brepFormat, ...profileInputs, prismOutlineFormat], []),
   operation("engrave-outline", [brepFormat, ...profileInputs, prismOutlineFormat], []),
   operation("revolve", [], ["innerMm", "outerMm", "heightMm", "angleDeg"]),
@@ -88,6 +91,7 @@ function inRange(key: string, parameters: Recipe["parameters"]) {
 }
 
 function validParameters(recipe: Recipe) {
+  if (isHole(recipe.operation)) return validHole(recipe);
   const keys = definitions.find(d => d.signature.operation === recipe.operation)?.parameters;
   if (!keys || keys.length !== Object.keys(recipe.parameters).length) return false;
   if (recipe.operation === "solid.draft-profile") {
@@ -103,7 +107,7 @@ function admission(recipe: Recipe) {
   if (isProfile(recipe.operation)) return profileAdmission(recipe);
   if (isSections(recipe.operation)) return sectionsAdmission(recipe);
   if (!validParameters(recipe)) return "unsupported";
-  if (recipe.operation === "solid.shell-profile") return capAdmission(recipe);
+  if (capFeature(recipe.operation)) return capAdmission(recipe);
   if (isFinish(recipe.operation)) return selectionAdmission(recipe);
   return validRoles(recipe) ? undefined : "unsupported";
 }

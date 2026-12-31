@@ -1,7 +1,7 @@
 import { prismReceiptFormat, prismSelectionFormat } from "./occt.js";
 import { digest } from "./precision.js";
 
-async function inputs(input, { pick, ports, stock }, cap, draft) {
+export async function prismInputs(input, { pick, ports, stock }, cap, draft = false) {
   const { extrudeJson, recipeSha256, bodySha256, producer, sketchStep } = pick;
   const receipt = { extrudeJson, recipeSha256, bodySha256, producer, sketchStep };
   const blob = new Blob([JSON.stringify(draft ? pick : receipt)]);
@@ -43,8 +43,8 @@ export async function wallCases(k, initial, call, input, record) {
   const id = initial.stock.id;
   const results = {};
   for (const cap of ["start", "end"]) {
-    const opening = await inputs(input, initial, cap, false);
-    const wall = await inputs(input, initial, cap, true);
+    const opening = await prismInputs(input, initial, cap);
+    const wall = await prismInputs(input, initial, cap, true);
     const shell = (wallMm, mode) => call("shell-profile", { wallMm }, opening, [id], mode);
     const draft = angleDeg => call("draft-profile", { angleDeg }, wall, [id]);
     const thickness = cap === "start" ? 1.5 : 2;

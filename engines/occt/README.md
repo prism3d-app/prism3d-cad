@@ -70,6 +70,7 @@ stated otherwise. No extra parameters or references are accepted.
 | `solid.bracket` | No inputs. Same three dimensions plus `thicknessMm` for both legs, `centerXMm`, `centerYMm`, `radiusMm`, `depthMm`. The upright begins at x=0. Cut down from the foot's upper face; full thickness means through. |
 | `solid.import` | One `solid.step` Part 21 input, no parameters. OCCT must read one valid solid, not an assembly. The STEP reader performs file-unit conversion; no caller transform. |
 | `solid.holes` | One rectangular B-rep blank at the origin. Require `stock/top` and retain the blank ID. Specify the same four bore parameters plus `count` and +X `pitchMm` (zero for one hole). |
+| `solid.hole-profile`, `solid.tap-profile` | [Blind hole, counterbore or right-handed internal groove](bores.md) on a selected start or end cap of a pristine solved prism. |
 | `solid.difference` | Two B-reps in target, cutter order, no parameters. Keep the target ID. Empty or split cuts refuse; never pick the largest fragment. |
 | `solid.pair` | Two B-reps, no parameters. Return both by input ID, in requested order, with no combining or implicit placement. |
 | `solid.linear-members`, `solid.mirror-body` | [Named body copies](occurrences.md) from one placed seed; preserve the original bytes. |
