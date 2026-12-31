@@ -78,20 +78,37 @@ test("read back both opposed openings or the pin and socket before restoring the
   }
 });
 
+test("a quarter turn preserves the fit and puts the pin on the mount, not the foot", () => {
+  const turn = ([x, y, z]: Point): Point => [z, y, -x];
+  const model = column();
+  const rotated = { ...seam, origin: turn(seam.origin), direction: turn(seam.direction), ring: rim.map(turn) };
+  const { foot, restore } = separateFoot(encodeMesh(model.points.map(turn), model.indices), rotated);
+  const axis = { ...options.axis, direction: turn(options.axis.direction) };
+  const pair = fitFoot({ ...mount, points: mount.points.map(turn) }, foot, rotated, { ...options, axis, kind: "pin" }, 0.01);
+  const placed = restore(pair.foot.bytes);
+  const figure = readMesh(placed.bytes, placed.bytes.length);
+  const pin = readMesh(pair.mount.bytes, pair.mount.bytes.length);
+  expect(Math.max(...pin.points.map(p => p[0]))).toBe(2);
+  expect(Math.min(...figure.points.map(p => p[0]))).toBe(0);
+  expect(Math.max(...figure.points.map(p => p[0]))).toBe(8);
+  expect(pair.foot.depthMm).toBeCloseTo(2.125125, 5);
+  expect(pair.clearanceLowerMm).toBeGreaterThanOrEqual(0.125);
+});
+
 test("reject wall or clearance shortfalls, including the conversion allowance and remote exclusion plane", () => {
   const { foot } = separateFoot(column().bytes, seam);
-  const fit = (plan: Partial<Attachment>, error = 0.01, boundary = seam) =>
+  const attempt = (plan: Partial<Attachment>, error = 0.01, boundary = seam) =>
     fitFoot(mount, foot, boundary, { ...options, ...plan }, error);
-  expect(() => fit({ clearanceMm: 0 })).toThrow(RangeError);
-  expect(() => fit({}, NaN)).toThrow("conversion allowance");
-  expect(() => fit({}, 0.01, { ...seam, direction: [0, 0, -1] })).toThrow("construction frame");
-  expect(() => fit({}, 0.01, { ...seam, origin: [0, 0, 5] })).toThrow("construction frame");
-  expect(() => fit({ depthMm: 3.25 })).toThrow("remaining wall");
-  expect(() => fit({ diameterMm: 2, minWallMm: 1.995 })).toThrow("stored fit");
-  const resized = fit({ diameterMm: 2, minWallMm: 1.995 }, 0.001);
+  expect(() => attempt({ clearanceMm: 0 })).toThrow(RangeError);
+  expect(() => attempt({}, NaN)).toThrow("conversion allowance");
+  expect(() => attempt({}, 0.01, { ...seam, direction: [0, 0, -1] })).toThrow("construction frame");
+  expect(() => attempt({}, 0.01, { ...seam, origin: [0, 0, 5] })).toThrow("construction frame");
+  expect(() => attempt({ depthMm: 3.25 })).toThrow("remaining wall");
+  expect(() => attempt({ diameterMm: 2, minWallMm: 1.995 })).toThrow("stored fit");
+  const resized = attempt({ diameterMm: 2, minWallMm: 1.995 }, 0.001);
   expect(resized.mount.diameterMm).toBeCloseTo(2.25025, 5);
   expect(resized.foot.diameterMm).toBeCloseTo(2.25025, 5);
-  const looser = fit({ diameterMm: 2, clearanceMm: 0.25 });
+  const looser = attempt({ diameterMm: 2, clearanceMm: 0.25 });
   expect(looser.mount.diameterMm).toBeCloseTo(2.50025, 5);
   expect(looser.foot.diameterMm).toBeCloseTo(2.50025, 5);
 });
