@@ -85,9 +85,13 @@ exact source; otherwise it is `null`, even for a small displacement.
 
 For proximity and probes the worker builds a balanced tree of closed axis-aligned triangle bounds,
 splitting the longest span at the median of box centres down to at most
-four triangles. Private lists preserve source order and IDs. Even equal
-boxes split in half. Storage is linear, with at most `2F − 1` nodes for
-`F` faces and sorting work of order `F log² F`. The tree is not retained.
+four triangles. Rank the exact sums of minimum and maximum once per axis.
+Equal sums share a rank, so a stable sort at each split keeps the parent's
+order on ties. Even equal boxes split in half. Private lists preserve
+source order and IDs. Storage is linear, with three temporary 32-bit ranks
+per face and at most `2F − 1` nodes for `F` faces. Centre ranking takes
+`F log F` sorting work; sorting the ranks at successive splits still takes
+`F log² F` work overall. Neither the ranks nor the tree survive the job.
 
 For nearest point and clearance, exact squared box distance is a lower
 bound. Prune only if it is **strictly** greater than the current rational

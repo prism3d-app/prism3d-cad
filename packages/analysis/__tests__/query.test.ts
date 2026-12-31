@@ -5,6 +5,7 @@ import {
 } from "@prism3d/cad/analysis";
 import { triangles } from "../geometry.ts";
 import { probe } from "../probes.ts";
+import { index } from "../spatial.ts";
 
 function pack(points: Point[], ids = points.map((_, i) => i), errorMm = 0) {
   const bytes = new Uint8Array(8 + 12 * points.length + 4 * ids.length);
@@ -43,6 +44,30 @@ async function compare(a: PackedSurface, b: PackedSurface) {
 function sheets(z: number[], x = 0, errorMm = 0) {
   return pack(z.flatMap((h): Point[] => [[x, 0, h], [x + 4, 0, h], [x, 4, h]]), undefined, errorMm);
 }
+
+function leaves(tree: ReturnType<typeof index>): number[][] {
+  if ("leaf" in tree) return [tree.leaf.map(face => face.face)];
+  return tree.children.flatMap(leaves);
+}
+
+test("equal centres at a child split inherit parent order, not source or face ID order", () => {
+  // X separates two groups. Within each group Y is longest, and all
+  // Y centres coincide. The median must preserve the previous X sort.
+  const xs = [3, 0, 5, 1, 4, 2, 105, 104, 103, 102, 101, 100];
+  const mesh = pack(xs.flatMap((x): Point[] => [[x, 0, 0], [x + 1, 0, 0], [x, 16, 0]]));
+  const faces = triangles(reference(mesh));
+  const before = [...faces];
+  expect(leaves(index(faces))).toEqual([[1, 3, 5], [0, 4, 2], [11, 10, 9], [8, 7, 6]]);
+  expect(faces).toEqual(before);
+  expect(leaves(index([faces[10]!, faces[4]!, faces[1]!]))).toEqual([[10, 4, 1]]);
+});
+
+test("exact box centres stay distinct even if their sums round to the same double", () => {
+  const tiny = 2 ** -149;
+  const mesh = pack([tiny, 0, -tiny, 0, tiny, -tiny].flatMap((x): Point[] =>
+    [[x, 0, 0], [1, 0, 0], [1, 0.5, 0]]));
+  expect(leaves(index(triangles(reference(mesh))))).toEqual([[2, 5, 1], [3, 0, 4]]);
+});
 
 test("exact ties do not depend on tree order, and a subnormal gap is not a tie", async () => {
   const stack = sheets([1, 15, -3, 17, -1, -18, -4, -9, -11], 0, 0.001);
