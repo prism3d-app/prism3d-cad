@@ -4,6 +4,7 @@ import { buildSolid, type SolidKernel } from "./solid";
 import { bodyLimit, bore, solidSession, xyz, type SolidRequest } from "./solid-worker";
 import { isProfile, profileAdmission, profileInputs } from "./profile";
 import { isFinish, prismSelectionFormat, selectionAdmission } from "./prism-selection";
+import { isOccurrence, keepsSeed, occurrenceAdmission } from "./occurrences";
 
 export type { SolidKernel, SolidRequest };
 export { profileFormat, type ProfileBinding } from "./profile";
@@ -40,6 +41,11 @@ const definitions = [
     operation("pattern", [brepFormat], ["count", "pitchMm"], Array(i + 1).fill(brepFormat))),
   operation("difference", [brepFormat, brepFormat], []),
   operation("pair", [brepFormat, brepFormat], [], [brepFormat, brepFormat]),
+  ...Array.from({ length: 7 }, (_, i) =>
+    operation("linear-members", [brepFormat], [], Array(i + 2).fill(brepFormat))),
+  operation("mirror-body", [brepFormat], [], [brepFormat, brepFormat]),
+  operation("split-x", [brepFormat], [], [brepFormat, brepFormat]),
+  operation("join-overlap", [brepFormat, brepFormat], []),
 ];
 
 function validPattern({ inputs, outputs, parameters }: Recipe) {
@@ -77,6 +83,7 @@ function validParameters(recipe: Recipe) {
 }
 
 function admission(recipe: Recipe) {
+  if (isOccurrence(recipe.operation)) return occurrenceAdmission(recipe) ? undefined : "unsupported";
   if (isProfile(recipe.operation)) return profileAdmission(recipe);
   if (!validParameters(recipe)) return "unsupported";
   if (isFinish(recipe.operation)) return selectionAdmission(recipe);
@@ -98,11 +105,16 @@ export function occtAdapter(pins: Pins, createWorker: () => Worker): Adapter {
   };
 }
 
-function serialize(kernel: SolidKernel, { recipe, id, recipeSha256 }: SolidRequest, bodies: Map<string, number>): Reply {
+function serialize(kernel: SolidKernel, { recipe, id, recipeSha256, sources }: SolidRequest, bodies: Map<string, number>): Reply {
   const outputs = [];
   for (const port of recipe.outputs) {
     const shape = bodies.get(port.id);
     if (shape === undefined) return { id, recipeSha256, ok: false, reason: "failed" };
+    // OCCT can change bytes on a binary round trip, even without an edit.
+    if (keepsSeed(recipe.operation) && port.id === recipe.inputs[0]!.id) {
+      outputs.push({ ...port, data: sources[0]! });
+      continue;
+    }
     const bytes = kernel.toBREPBinary(shape);
     if (bytes.byteLength > bodyLimit) return { id, recipeSha256, ok: false, reason: "limit" };
     outputs.push({ ...port, data: new Blob([new Uint8Array(bytes)]) });

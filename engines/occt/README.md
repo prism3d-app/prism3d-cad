@@ -69,6 +69,8 @@ stated otherwise. No extra parameters or references are accepted.
 | `solid.holes` | One rectangular B-rep blank at the origin. Require `stock/top` and retain the blank ID. Specify the same four bore parameters plus `count` and +X `pitchMm` (zero for one hole). |
 | `solid.difference` | Two B-reps in target, cutter order, no parameters. Keep the target ID. Empty or split cuts refuse; never pick the largest fragment. |
 | `solid.pair` | Two B-reps, no parameters. Return both by input ID, in requested order, with no combining or implicit placement. |
+| `solid.linear-members`, `solid.mirror-body` | [Named body copies](occurrences.md) from one placed seed; preserve the original bytes. |
+| `solid.join-overlap`, `solid.split-x` | [Partial overlap or signed plane sides](occurrences.md), not assignment by kernel order. |
 | `solid.revolve` | Revolve a rectangular radial section from `innerMm` to `outerMm` of height `heightMm` around +Z by `angleDeg` (through 360°). |
 | `solid.sweep` | Sweep a square `sideMm` along a straight +Z wire of length `heightMm`. |
 | `solid.loft` | Ruled solid between two squares of sides `sideMm` and `endMm`, aligned on their minimum XY corner and separated by `heightMm`. |
