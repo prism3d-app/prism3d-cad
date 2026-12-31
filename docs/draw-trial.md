@@ -114,9 +114,11 @@ a display and a physical GPU, record the device reported in its output:
 CAD_REQUIRE_HARDWARE=1 bun run test:draw --local startup
 ```
 
-This opens headed Chromium and refuses unknown or recognized software
-renderers. It does not measure compositor presentation; use a presentation
-or external capture measurement before claiming product latency.
+This requires the full Chromium installation and its platform dependencies.
+It opens headed Chromium without the software fallback flag and refuses
+unknown or recognized software renderers. It does not measure compositor
+presentation; measure presentation or use external capture before claiming
+product latency.
 
 ## What the fixture does
 

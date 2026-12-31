@@ -83,7 +83,10 @@ if (!local) {
 
 // Software WebGL is permitted only in this offline fixture. Report what
 // actually ran instead of treating a CI software raster as hardware timing.
-const browser = await chromium.launch(hardware ? { headless: false } : { args: ["--enable-unsafe-swiftshader"] });
+const softwareFlag = "--enable-unsafe-swiftshader";
+const browser = await chromium.launch(hardware
+  ? { headless: false, ignoreDefaultArgs: [softwareFlag] }
+  : { args: [softwareFlag] });
 try {
   assert.equal(browser.version(), "161.0.8219.4");
   const page = await browser.newPage({ offline: true, viewport: { width: 512, height: 480 } });
