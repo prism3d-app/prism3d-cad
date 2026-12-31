@@ -8,6 +8,7 @@ uniform bool flatten;
 uniform bool mirrorX;
 uniform bool localVector;
 uniform vec2 focus;
+out vec3 surfaceMm;
 
 void main() {
   vec3 p = source;
@@ -32,6 +33,7 @@ void main() {
     vec3 direction = localVector ? coefficient : coefficient * orientation;
     p += direction * (projection * amount * movable * (1.0 - nearest / radius));
   }
+  surfaceMm = p;
   vec2 pixel = (p.xz - focus) * pixelsPerMm;
   gl_Position = vec4(pixel / halfSize, p.y / 16.0, 1.0);
 }

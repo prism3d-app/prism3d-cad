@@ -10,7 +10,7 @@ import {
 import { digest } from "./dense.ts";
 import { height, slots, type Camera } from "./draw-render.ts";
 import { segment } from "./draw-profile.ts";
-import { difference, gestures, inspectRevision, renderReference, type Trace } from "./draw-trial.ts";
+import { compareTrials, gestures, inspectRevision, renderReference, type Trace } from "./draw-trial.ts";
 
 // The +X meridian occupies consecutive slots after the two cap centres.
 // Final dabs land on 24 consecutive vertices, spaced > 0.096 mm apart.
@@ -206,8 +206,9 @@ export async function protectedDraw() {
   await checkReply(prepared, response.result);
   const rebuildMs = performance.now() - retry;
   const { candidate, evidence, work } = response.result;
-  const { edge: checkedEdge, referenceFaces } = renderReference(candidate.bytes, trace);
-  const runs = trials.map(({ edge, ...trial }) => ({ ...trial, maxContourErrorPx: difference(edge, checkedEdge) }));
+  const reference = renderReference(candidate.bytes, trace);
+  const { referenceFaces } = reference;
+  const runs = compareTrials(trials, reference);
   return { control: "protected-draw", ...await undo(), runs, referenceFaces, inspectionMs, previewMs, rebuildMs,
     refusalMs: retry - checking - previewMs, refused,
     evidence, work, copyMs, sentBytes, sha256: candidate.sha256, moved: prepared.selected.patches[0]!.positions.length };

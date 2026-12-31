@@ -125,7 +125,7 @@ export function contour(pixels: Uint8Array, side: 0 | 1, framing: Framing) {
     const start = 4 * width * (row * 2 + side);
     let left = 0, end = 0;
     for (let x = 0; x < width; x++) {
-      if (pixels[start + 4 * x + 1]! < 128) continue;
+      if (!pixels[start + 4 * x + 3]) continue;
       if (!end) left = x;
       else if (x !== end) throw Error("Gap in silhouette");
       end = x + 1;
@@ -143,6 +143,34 @@ export function difference(a: Int32Array, b: Int32Array) {
   return maximum;
 }
 
+// Coverage is checked independently by contour. Compare all three colour
+// channels where both surfaces are present, within one viewport only.
+export function maxLightError(a: Uint8Array, b: Uint8Array, side: 0 | 1) {
+  let maximum = 0;
+  for (let start = side * 4 * width; start < a.length; start += 8 * width) {
+    for (let i = start; i < start + 4 * width; i += 4) {
+      if (!a[i + 3] || !b[i + 3]) continue;
+      maximum = Math.max(maximum, Math.abs(a[i]! - b[i]!), Math.abs(a[i + 1]! - b[i + 1]!),
+        Math.abs(a[i + 2]! - b[i + 2]!));
+    }
+  }
+  return maximum;
+}
+
+// Time changes in the dominant green channel on the edited (left) copy.
+// Ignore newly covered pixels, small fluctuations and returns to baseline.
+export function lightChanges(base: Uint8Array, previous: Uint8Array, current: Uint8Array) {
+  let count = 0;
+  for (let start = 0; start < current.length; start += 8 * width) {
+    for (let i = start; i < start + 4 * width; i += 4) {
+      if (!base[i + 3] || !previous[i + 3] || !current[i + 3]) continue;
+      const value = current[i + 1]!;
+      if (Math.abs(value - base[i + 1]!) >= 4 && Math.abs(value - previous[i + 1]!) >= 4) count++;
+    }
+  }
+  return count;
+}
+
 // Each offline fixture owns its fixed selection, path and independent
 // silhouette prediction. No interface plans or gauges go to the renderer.
 export interface Trace {
@@ -158,16 +186,18 @@ export interface Trace {
 function observe(draw: ReturnType<typeof renderer>, trace: Trace) {
   const { camera, tool, radiusMm } = trace;
   const start = performance.now();
-  const pixels = new Uint8Array(width * 2 * height * 4);
+  const base = new Uint8Array(width * 2 * height * 4);
+  let previous = new Uint8Array(base.length), pixels = new Uint8Array(base.length);
   const path = new Float32Array(slots * 3);
   const predict = trace.predict();
   const ready = performance.now();
   draw.draw(path, radiusMm, 0);
   const submitted = performance.now();
-  draw.capture(pixels);
+  draw.capture(base);
   const read = performance.now();
-  const reference = contour(pixels, 1, camera.framing);
-  if (difference(reference, contour(pixels, 0, camera.framing))) throw Error("Different baseline occurrences");
+  const reference = contour(base, 0, camera.framing);
+  previous.set(base);
+  if (difference(reference, contour(base, 1, camera.framing))) throw Error("Different baseline occurrences");
   if (difference(reference, predict([])) > 1) throw Error("Unexpected baseline silhouette");
   const compared = performance.now();
   const timing = {
@@ -180,15 +210,23 @@ function observe(draw: ReturnType<typeof renderer>, trace: Trace) {
     draw.draw(path, radiusMm, sample ? 1 : 0);
     draw.capture(pixels);
     const captured = performance.now();
-    if (difference(reference, contour(pixels, 1, camera.framing))) throw Error("Changed shared occurrence");
+    const other = contour(pixels, 1, camera.framing);
+    if (difference(reference, other) || maxLightError(base, pixels, 1)) throw Error("Changed shared occurrence");
     const edge = contour(pixels, 0, camera.framing);
     if (tool.symmetry === "none" && difference(reference.subarray(height), edge.subarray(height))) {
       throw Error("Changed opposite edge");
     }
     const error = difference(edge, predict(centres));
-    return { edge, captured, displacement: difference(reference, edge), error };
+    const lit = lightChanges(base, previous, pixels);
+    // Alternate readbacks so clearing does not overwrite the final frame.
+    [previous, pixels] = [pixels, previous];
+    return { edge, captured, displacement: difference(reference, edge), error, pixels: previous, lit };
   }
-  return { capture, baseline: reference, timing };
+  function clear() {
+    const frame = capture(0);
+    if (frame.displacement || maxLightError(base, frame.pixels, 0)) throw Error("Stale Draw effect");
+  }
+  return { capture, clear, baseline: reference, base, timing };
 }
 
 type Observation = ReturnType<typeof observe>;
@@ -213,19 +251,29 @@ export function projectionControl(points: Float32Array, camera: Camera, tool: To
   return { changed: updates.length, longestGapMs: longestGap(updates) };
 }
 
-export function responses(frames: number[], updates: number[], ages: number[]) {
+type Frame = { timeMs: number; ageMs: number; outline: boolean; shaded: boolean };
+
+export function responses(frames: Frame[], preparationMs: number) {
+  const time = (frame: Frame) => frame.timeMs;
+  const updates = frames.filter(frame => frame.outline);
+  function feedback(events: Frame[]) {
+    return { changed: events.length, longestGapMs: longestGap(events.map(time)),
+      firstFeedbackMs: events.length ? preparationMs + events[0]!.timeMs : null };
+  }
   return {
-    durationMs, changed: updates.length, firstMs: updates[0] ?? null,
-    longestFrameGapMs: longestGap(frames), longestGapMs: longestGap(updates),
-    maxAgeMs: ages.length ? Math.max(...ages) : null,
+    ...feedback(updates), durationMs, firstMs: updates[0]?.timeMs ?? null,
+    longestFrameGapMs: longestGap(frames.map(time)),
+    maxAgeMs: updates.length ? Math.max(...updates.map(frame => frame.ageMs)) : null,
+    shading: feedback(frames.filter(frame => frame.shaded)),
+    combined: feedback(frames.filter(frame => frame.outline || frame.shaded)),
   };
 }
 
-async function motion({ capture, baseline }: Observation, current: () => boolean, gestureStart: number) {
+async function motion({ capture, clear, baseline, base }: Observation, current: () => boolean, gestureStart: number) {
   let submitted = 0, draws = 0, maxTraceErrorPx = 0;
-  let firstFeedbackMs: number | null = null;
   let previous = baseline;
-  const frames: number[] = [], updates: number[] = [], ages: number[] = [];
+  const frames: Frame[] = [];
+  let pixels = base;
   // Fixed wall-clock trace. In particular, a blocked compositor/readback
   // cannot stretch a 1.2 s gesture by starving a setInterval input source.
   const start = performance.now();
@@ -237,25 +285,23 @@ async function motion({ capture, baseline }: Observation, current: () => boolean
       if (latest <= submitted) continue;
       submitted = latest;
       draws++;
-      const { edge, captured, displacement, error } = capture(submitted);
+      const frame = capture(submitted);
+      const { edge, captured, displacement, error, lit } = frame;
+      pixels = frame.pixels;
       maxTraceErrorPx = Math.max(maxTraceErrorPx, error);
-      const changed = displacement && difference(previous, edge);
+      const outline = displacement > 0 && difference(previous, edge) > 0;
       previous = edge;
-      // Keep the final contour for cold comparison, never as motion feedback.
-      if (captured >= start + durationMs) continue;
-      frames.push(captured - start);
-      if (changed) {
-        firstFeedbackMs ??= captured - gestureStart;
-        updates.push(captured - start);
-        ages.push(captured - start - submitted * intervalMs);
-      }
+      // Keep the final raster for cold comparison, never as motion feedback.
+      const timeMs = captured - start;
+      if (timeMs < durationMs) frames.push({ timeMs, ageMs: timeMs - submitted * intervalMs, outline, shaded: lit > 0 });
     }
     const finalMs = performance.now() - start - durationMs;
-    return { samples, maxTraceErrorPx, superseded: samples - draws, finalMs, edge: previous,
-      preparationMs: start - gestureStart, firstFeedbackMs,
-      ...responses(frames, updates, ages) };
+    const preparationMs = start - gestureStart;
+    return { samples, maxTraceErrorPx, superseded: samples - draws, finalMs, edge: previous, pixels,
+      preparationMs, finalLitPixels: lightChanges(base, base, pixels),
+      ...responses(frames, preparationMs) };
   } finally {
-    if (capture(0).displacement) throw Error("Stale Draw effect");
+    clear();
   }
 }
 
@@ -362,7 +408,7 @@ async function reference(job: SculptJob, trace: Trace) {
   const moved = cold.patches[0]!.positions.map(p => p.vertex);
   verifyProfile(profile(points, tool), pathAt(points, 1, tool), view(cold.candidate.bytes), moved);
   const reflected = moved.filter(id => points[3 * id]! < 0).length;
-  return { ...renderReference(cold.candidate.bytes, trace), sha256, checkedMs, moved: moved.length, reflected,
+  return { raster: renderReference(cold.candidate.bytes, trace), sha256, checkedMs, moved: moved.length, reflected,
     preview: preview.evidence, rebuild: cold.evidence };
 }
 
@@ -375,11 +421,17 @@ export function renderReference(bytes: Uint8Array, { camera, tool, radiusMm }: T
     const pixels = new Uint8Array(width * 2 * height * 4);
     draw.draw(new Float32Array(slots * 3), radiusMm, 0);
     draw.capture(pixels);
-    return { edge: contour(pixels, 0, camera.framing), referenceFaces: draw.drawnFaces };
+    return { edge: contour(pixels, 0, camera.framing), pixels, referenceFaces: draw.drawnFaces };
   } finally {
     draw.release();
     canvas.remove();
   }
+}
+
+export function compareTrials(trials: Awaited<ReturnType<typeof gestures>>, checked: ReturnType<typeof renderReference>) {
+  return trials.map(({ edge, pixels, ...trial }) => ({
+    ...trial, maxContourErrorPx: difference(edge, checked.edge), maxLightError: maxLightError(pixels, checked.pixels, 0),
+  }));
 }
 
 function fixture(source: SculptJob, tool: Tool) {
@@ -413,8 +465,9 @@ export async function exercise(mode: Mode, framing: Framing = "detail", symmetry
     predict: () => predictor(points, tool, camera), verifyBasis: weights => verifyBasis(weights, symmetry),
   };
   const trials = await gestures(job, trace, `${mode}/${framing}/${symmetry}`);
-  const { edge: checkedEdge, ...cold } = await reference(job, trace);
-  const runs = trials.map(({ edge, ...trial }) => ({ ...trial, maxContourErrorPx: difference(edge, checkedEdge) }));
-  return { mode, symmetry, inspectionMs, runs, ...cold, ...await undo(), faces, framing, pixelsPerMm: scales[framing],
+  const { raster, ...cold } = await reference(job, trace);
+  const runs = compareTrials(trials, raster);
+  return { mode, symmetry, inspectionMs, runs, referenceFaces: raster.referenceFaces,
+    ...cold, ...await undo(), faces, framing, pixelsPerMm: scales[framing],
     projectionControl: projectionControl(points, camera, tool) };
 }

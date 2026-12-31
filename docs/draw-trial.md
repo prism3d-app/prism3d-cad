@@ -73,10 +73,30 @@ measurement on a physical graphics device.
    exact patch agreement and verify all candidate and retained bytes.
    Render all 100,000 faces of the stored candidate with the effect
    disabled and no display filtering (`referenceFaces`). Compare its
-   entire visible contour with the last frame of every trace. The
+   entire visible contour and surface colours with the last frame of every trace. The
    independent profile also checks all three stored coordinates on the
    selected meridians to 0.000001 mm and rejects remote changes. No
    display data enters the checked jobs.
+
+## Surface lighting
+
+The [fragment shader](../browser/draw.frag.glsl) computes a face normal
+from the screen derivatives of the **displaced** position in design mm.
+In this XZ view their cross product points towards the eye (−Y). The
+same fixed upper-left light, ambient term and grazing highlight shade
+both copies. This shows actual facets, not smoothed vertex normals, an
+influence overlay or amplified motion. No new vertex buffers or per-frame
+normal uploads are needed. Lighting never enters the brush calculation.
+
+Read coverage from alpha (transparent background, opaque surface), not
+brightness. Disable dithering. Check that the untouched copy retains
+its outline and RGB values on every draw, and that clearing restores the
+edited copy exactly. Compare the final edited copy against the independently
+rebuilt mesh under the same shader: `maxLightError` is the largest absolute
+8-bit RGB channel difference where both renders cover the pixel. Allow one
+level for rounding. Check coverage separately using the contour tolerances
+below. This tests agreement with the stored shape, not an independent
+implementation of the lighting model.
 
 ## What differs by brush
 
@@ -189,7 +209,9 @@ The `detail` view submits only part of the mesh. The `whole` trial
 requires that the display submit all 100,000 faces per occurrence.
 
 Updating the centre list takes 288 bytes per draw plus scalar
-uniforms. The test also reuses a 983,040-byte RGBA readback buffer. These
+uniforms. The test keeps a baseline and alternates two RGBA readback
+buffers (983,040 bytes each). It retains one final frame per trace until
+comparison and reads the rebuilt reference once. These
 are payload counts, not a bound on browser, driver or process memory.
 
 ## What counts as feedback
@@ -208,6 +230,24 @@ revision to readback of the first such silhouette. It includes
 zero). Both first-change fields are null if nothing changed in time,
 which fails the trial. Before this measurement, a second baseline draw
 fell between the two timers, so old sums understate the full interval.
+
+The top-level fields still describe the outline alone. Compare `shading`
+and `combined` on the **same frames**. Both report `changed`,
+`firstFeedbackMs` (including setup) and `longestGapMs`, with the same
+gesture deadline and endpoint gaps. A shading update needs at least one
+pixel on the edited copy that:
+
+- was covered at baseline, on the preceding draw and now; and
+- differs from **both** earlier readings by at least four 8-bit levels
+  in green, the dominant channel of the teal material.
+
+This excludes new coverage, clearing, repeated frames and small colour
+fluctuations. `combined` counts a frame once if either test registers a
+change. `finalLitPixels` counts pixels that meet the shading threshold
+against baseline at release; require a nonzero count even if shading
+alone missed the motion window. One changed pixel is a raster signal,
+not evidence a person noticed it. Neither the four-level threshold nor
+the proposed latency targets are perceptual acceptance criteria.
 
 Preparation breakdown, in milliseconds:
 
