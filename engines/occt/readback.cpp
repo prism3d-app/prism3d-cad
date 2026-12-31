@@ -40,48 +40,61 @@ static bool helix(const TopoDS_Shape& solid, int sign, double pitch) {
   return true;
 }
 
+struct Bore {
+  std::vector<TopoDS_Shape> walls, skin;
+  Bnd_Box cut;
+  bool hasCylinder = false;
+};
+
 // Only the bore fixtures: five original vertical walls and two outer
 // planes at z=0 and z=8. Include the cut floor, shoulder and groove ends
 // when measuring the nearest wall and the deepest cut.
-static bool bore(const TopoDS_Shape& solid, const std::string& name, std::ostream& out) {
-  std::vector<TopoDS_Shape> walls, skin;
-  Bnd_Box cut;
-  bool first = true;
+static bool collect(Bore& bore, const TopoDS_Shape& face, std::ostream& out) {
+  const BRepAdaptor_Surface surface(TopoDS::Face(face));
+  Bnd_Box box;
+  BRepBndLib::AddOptimal(face, box, false, false);
+  const double lo = box.CornerMin().Z(), hi = box.CornerMax().Z();
+  if (surface.GetType() == GeomAbs_Plane) {
+    if (hi - lo > 7.999) {
+      bore.walls.push_back(face);
+      return true;
+    }
+    if (hi < 1e-5 || lo > 8 - 1e-5) return true;
+  }
+  bore.skin.push_back(face);
+  bore.cut.Add(box);
+  if (surface.GetType() != GeomAbs_Cylinder) return true;
+  const auto cylinder = surface.Cylinder();
+  const auto p = cylinder.Location();
+  if (std::abs(cylinder.Axis().Direction().Z()) < 1 - 1e-9) return false;
+  if (bore.hasCylinder) out << ',';
+  bore.hasCylinder = true;
+  out << '[' << p.X() << ',' << p.Y() << ',' << cylinder.Radius() << ',' << lo << ',' << hi << ']';
+  return true;
+}
+
+static bool dimensions(const TopoDS_Shape& solid, std::ostream& out) {
+  Bore bore;
   out << ",\"cylinders\":[";
   for (TopExp_Explorer ex(solid, TopAbs_FACE); ex.More(); ex.Next()) {
-    const auto& face = TopoDS::Face(ex.Current());
-    const BRepAdaptor_Surface surface(face);
-    Bnd_Box box;
-    BRepBndLib::AddOptimal(face, box, false, false);
-    const double lo = box.CornerMin().Z(), hi = box.CornerMax().Z();
-    if (surface.GetType() == GeomAbs_Plane) {
-      if (hi - lo > 7.999) {
-        walls.push_back(face);
-        continue;
-      }
-      if (hi < 1e-5 || lo > 8 - 1e-5) continue;
-    }
-    skin.push_back(face);
-    cut.Add(box);
-    if (surface.GetType() != GeomAbs_Cylinder) continue;
-    const auto cylinder = surface.Cylinder();
-    const auto p = cylinder.Location();
-    if (std::abs(cylinder.Axis().Direction().Z()) < 1 - 1e-9) return false;
-    if (!first) out << ',';
-    first = false;
-    out << '[' << p.X() << ',' << p.Y() << ',' << cylinder.Radius() << ',' << lo << ',' << hi << ']';
+    if (!collect(bore, ex.Current(), out)) return false;
   }
-  if (first || walls.size() != 5) return false;
+  if (!bore.hasCylinder || bore.walls.size() != 5) return false;
   double clearance = 100;
-  for (const auto& side : walls) {
-    for (const auto& face : skin) {
+  for (const auto& side : bore.walls) {
+    for (const auto& face : bore.skin) {
       BRepExtrema_DistShapeShape distance(side, face);
       if (!distance.IsDone()) return false;
       clearance = std::min(clearance, distance.Value());
     }
   }
-  out << "],\"wall\":" << clearance << ",\"cutZ\":[" << cut.CornerMin().Z() << ','
-      << cut.CornerMax().Z() << ']';
+  out << "],\"wall\":" << clearance << ",\"cutZ\":[" << bore.cut.CornerMin().Z() << ','
+      << bore.cut.CornerMax().Z() << ']';
+  return true;
+}
+
+static bool bore(const TopoDS_Shape& solid, const std::string& name, std::ostream& out) {
+  if (!dimensions(solid, out)) return false;
   if (name == "bore-tap-start") return helix(solid, 1, 1);
   if (name == "bore-tap-end") return helix(solid, -1, 1);
   if (name == "bore-tap-edit") return helix(solid, -1, 1.25);
