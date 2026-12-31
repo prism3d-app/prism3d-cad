@@ -98,17 +98,35 @@ function sectionHeights(a: Triangle, plane: Triangle) {
   return heights;
 }
 
+// At a shared corner let u,v point to the next two corners in winding
+// order. The other normal crossed with this normal is h(v)u - h(u)v.
+// After separation, for distinct planes the coefficients have the same
+// weak sign and at least one is nonzero. Which ray enters this triangle?
+function positiveRay(heights: bigint[], corner: number) {
+  return heights[(corner + 2) % 3]! > 0n || heights[(corner + 1) % 3]! < 0n;
+}
+
+// A strict edge crossing not already caught by a plane piercing needs
+// both edges in both planes. Two nonparallel such edges imply one plane.
+function coplanarOverlap(a: Triangle, b: Triangle) {
+  return a.corners.every(p => b.corners.includes(p))
+    || a.edges.some(e => b.edges.some(f => skew(e, f)?.n === 0n));
+}
+
 export function intersects(a: Triangle, b: Triangle) {
   const ab = sectionHeights(a, b);
   if (!ab) return false;
   const ba = sectionHeights(b, a);
   if (!ba) return false;
-  if (directedContact(a, b, ab) || directedContact(b, a, ba)) return true;
-  // A strict edge crossing not already caught by a plane piercing needs
-  // both edges in both planes. Two nonparallel such edges imply one plane.
-  if (ab.some(h => h !== 0n)) return false;
-  return a.corners.every(p => b.corners.includes(p))
-    || a.edges.some(e => b.edges.some(f => skew(e, f)?.n === 0n));
+  const coplanar = ab.every(h => h === 0n);
+  if (!coplanar) {
+    // A shared edge would already have separated. Swapping the two
+    // normals reverses the line, so opposite signs mean the same ray.
+    const i = a.corners.findIndex(p => b.corners.includes(p));
+    if (i >= 0) return positiveRay(ab, i) !== positiveRay(ba, b.corners.indexOf(a.corners[i]!));
+  }
+  return directedContact(a, b, ab) || directedContact(b, a, ba)
+    || (coplanar && coplanarOverlap(a, b));
 }
 
 export function faceGap(a: Triangle, b: Triangle) {
