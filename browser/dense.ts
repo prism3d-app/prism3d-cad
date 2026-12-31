@@ -156,15 +156,40 @@ async function querySamples(body: PackedSurface, query: MeshQuery) {
   return samples;
 }
 
+async function interruptedQuery(source: PackedSurface, query: MeshQuery) {
+  const interrupted = await queryJob(source, query, true);
+  if (interrupted.response !== "cancelled") throw new Error("Expected cancellation");
+  return interrupted.elapsedMs;
+}
+
+async function limitedQuery(source: PackedSurface, query: MeshQuery, limits: QueryLimits) {
+  const { response } = await queryJob(source, query, false, limits);
+  if (response === "cancelled" || response.result.ok) throw new Error("Expected refusal");
+  return response.result;
+}
+
+export async function sections(organic: boolean) {
+  const source = await packed(loft(organic).bytes);
+  const section = (height: number): MeshQuery => ({
+    kind: "section", plane: { origin: [0, 0, height], normal: [0, 0, 1] },
+  });
+  const middle = section(organic ? 18 : 12);
+  // The smaller loft may finish before the 50 ms cancellation signal.
+  const cancelMs = organic ? await interruptedQuery(source, middle) : null;
+  const refusal = await limitedQuery(source, middle, { ...queryLimits, segments: 1 });
+  const runs = await querySamples(source, middle);
+  const { response } = await queryJob({ ...source, errorMm: 0.01 }, section(0));
+  if (response === "cancelled" || !response.result.ok) throw new Error("Expected bottom section");
+  return { runs, cancelMs, refusal, sha256: source.sha256, bottom: response };
+}
+
 export async function queries(separated: boolean) {
   const shift = separated ? 1 / 128 : 0;
   const source = await packed(openStrip(101, 51));
   const other = await packed(openStrip(101, 51, shift));
   const comparison = { kind: "deviation", other } as const;
-  const interrupted = await queryJob(source, comparison, true);
-  if (interrupted.response !== "cancelled") throw new Error("Expected cancellation");
-  const limited = await queryJob(source, comparison, false, { ...queryLimits, candidates: 1 });
-  if (limited.response === "cancelled") throw new Error("Expected refusal");
+  const cancelMs = await interruptedQuery(source, comparison);
+  const refusal = await limitedQuery(source, comparison, { ...queryLimits, candidates: 1 });
   const runs = [];
   const requests: MeshQuery[] = [
     comparison, { kind: "clearance", other }, { kind: "nearest", point: [0, 0, -1] },
@@ -176,7 +201,7 @@ export async function queries(separated: boolean) {
     runs.push(await querySamples(body, query));
   }
   return {
-    runs, cancelMs: interrupted.elapsedMs, refusal: limited.response.result, shift,
+    runs, cancelMs, refusal, shift,
     digests: [source.sha256, other.sha256, cylinder.sha256],
   };
 }
