@@ -38,9 +38,10 @@ function validBinding({ figure, mount }: DenseFitPlan) {
 }
 
 function validLocalFit(seam: Seam, attachment: Attachment) {
-  if (!Array.isArray(seam?.ring) || seam.ring.length < 3 || seam.ring.length > 128 || !attachment) return false;
-  return (attachment.kind === "pin" || attachment.kind === "magnets")
-    && Number.isSafeInteger(attachment.maxFaces) && attachment.maxFaces >= 1 && attachment.maxFaces <= maxFaces;
+  const ring = seam?.ring;
+  const faces = attachment?.maxFaces;
+  return Array.isArray(ring) && ring.length >= 3 && ring.length <= 128
+    && ["pin", "magnets"].includes(attachment?.kind) && Number.isSafeInteger(faces) && faces >= 1 && faces <= maxFaces;
 }
 
 function admitPlan(request: DenseFitPlan): DenseFitPlan | Refusal {
@@ -57,7 +58,7 @@ function admitPlan(request: DenseFitPlan): DenseFitPlan | Refusal {
 function conversionRecipe(json: string) {
   const recipe = parseRecipe(json);
   if (typeof recipe === "string" || recipe.operation !== "solid.tessellate" || recipe.version !== 1
-    || recipe.inputs.length !== 1 || recipe.outputs.length !== 1) return;
+    || recipe.inputs.length !== 1 || recipe.outputs.length !== 1 || recipe.inputs[0]!.representation !== brepFormat) return;
   return recipe;
 }
 
@@ -73,7 +74,7 @@ async function checkedMount({ solid, conversion }: FitInputs, { mount }: DenseFi
   const recipe = conversionRecipe(mount.recipeJson);
   if (!recipe || !conversion.ok) return;
   const input = recipe.inputs[0]!;
-  if (input.representation !== brepFormat || input.id !== mount.id || input.bytes !== solid.size
+  if (input.id !== mount.id || input.bytes !== solid.size
     || !sameMeasurement(conversion, mount, input.sha256) || input.sha256 !== await sha256(await solid.arrayBuffer())) return;
   const checked = await validateManufacturing({
     mode: "joined", surfaceToleranceMm: recipe.toleranceMm, parts: [mount],
