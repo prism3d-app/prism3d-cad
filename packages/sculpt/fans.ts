@@ -1,4 +1,5 @@
 import { dot, triangle, vector, type Mesh, type Point, type Triangle, type Vector } from "../analysis/geometry.ts";
+import { Exhausted, inspectionLimits } from "../analysis/packed.ts";
 import { areaThreshold, centroid, fanDeviation } from "../polygon/detail.ts";
 import { LineageError, type FanEdit, type PackedEdit } from "./job.ts";
 import type { Surface } from "./local.ts";
@@ -22,13 +23,19 @@ function mean(weights: number[], [a, b, c]: Fan["rim"]) {
   return Math.fround((weights[a]! + weights[b]! + weights[c]!) / 3);
 }
 
-function split(source: Surface, selection: readonly number[], detail: FanEdit) {
+function split(source: Surface, selection: readonly number[], detail: FanEdit, stars: Triangle[][]) {
   const threshold = detail.kind === "adaptive" ? areaThreshold(detail.splitAboveMm2) : 0n;
+  const valence = new Map<number, number>();
   const fans: Fan[] = [];
   for (const slot of selection) {
     const { normal, ids } = source.faces[slot]!;
     if (dot(normal, normal) <= threshold) continue;
     const rim = ids as Fan["rim"];
+    for (const id of rim) {
+      const updated = (valence.get(id) ?? stars[id]!.length) + 1;
+      if (updated > inspectionLimits.valence) throw new Exhausted("valence");
+      valence.set(id, updated);
+    }
     const centre = source.mesh.points.length + fans.length;
     const tail = source.faces.length + 2 * fans.length;
     const point = rounded(centroid(source.mesh.points, ...rim));
@@ -41,7 +48,7 @@ function inverse(source: Surface, slot: number, centre: number, tail: number, in
   const [a, b, id] = source.faces[slot]!.ids as Fan["rim"];
   const [from, c, next] = source.faces[tail]!.ids as Fan["rim"];
   const [to, end, last] = source.faces[tail + 1]!.ids as Fan["rim"];
-  if (incident.length !== 3 || slot >= tail || ![id, next, last].every(v => v === centre)) throw new LineageError();
+  if (incident.length !== 3 || ![id, next, last].every(v => v === centre)) throw new LineageError();
   if (b !== from || c !== to || a !== end) throw new LineageError();
   const rim: Fan["rim"] = [a, b, c];
   const weight = source.weights[centre]!;
@@ -70,11 +77,16 @@ function childFaces(fan: Fan, vectors: Map<number, Vector>) {
   return [child(slot, a, b), child(tail[0], b, c), child(tail[1], c, a)];
 }
 
-export function planFans(source: Surface, request: PackedEdit, detail: FanEdit, stars: Triangle[][]) {
+function planSelection(source: Surface, request: PackedEdit, detail: FanEdit, stars: Triangle[][]) {
   const collapse = detail.kind === "simplify";
   const fans = collapse ? simplify(source, request.faces, detail.centres, stars)
-    : split(source, request.faces, detail);
+    : split(source, request.faces, detail, stars);
   if (!fans.length && !("stroke" in request)) throw new SculptError("empty");
+  return { collapse, fans };
+}
+
+export function planFans(source: Surface, request: PackedEdit, detail: FanEdit, stars: Triangle[][]) {
+  const { collapse, fans } = planSelection(source, request, detail, stars);
   const removed = new Set<Triangle>();
   const vectors = new Map<number, Vector>();
   const replacements: Triangle[] = [];

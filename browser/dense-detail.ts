@@ -5,7 +5,9 @@ import { checked, input, same } from "./dense-brush.ts";
 import { digest } from "./dense.ts";
 
 const slot = 290; // side zero, strip between rings 144 and 145, one half-weight corner
-const split: PackedEdit = { ordinal: 1, faces: [slot], detail: { kind: "subdivide", maxDeviationMm: 1e-5 } };
+// One fan per side uses exactly the 200-face growth allowance.
+const slots = Array.from({ length: 100 }, (_, i) => slot + i * 998);
+const split: PackedEdit = { ordinal: 1, faces: slots, detail: { kind: "subdivide", maxDeviationMm: 1e-5 } };
 
 function adaptive(job: SculptJob): PackedEdit {
   const view = new DataView(job.source.bytes.buffer, job.source.bytes.byteOffset);
@@ -13,7 +15,7 @@ function adaptive(job: SculptJob): PackedEdit {
   const ids = [0, 4, 8].map(i => view.getUint32(offset + i, true));
   const axis = (j: number) => Math.fround(ids.reduce((sum, id) => sum + view.getFloat32(8 + 12 * id + j, true), 0) / 3);
   return {
-    ordinal: 2, faces: [slot], stroke: {
+    ordinal: 2, faces: slots, stroke: {
       centresMm: [[axis(0), axis(4), axis(8)]], symmetry: "none", falloff: "linear",
       radiusMm: 0.05, strength: 1, brush: { kind: "draw", direction: [1, 0, 0], heightMm: 0.001 },
       detail: { splitAboveMm2: 0.0001, maxDeviationMm: 1e-5 },
@@ -39,19 +41,30 @@ async function candidate(source: SculptJob, result: Checked): Promise<SculptJob>
 function verifyExterior(before: SculptJob, after: SculptJob) {
   const a = before.source.bytes, b = after.source.bytes;
   const offset = 8 + 12 * 49_902;
-  if (b.length !== a.length + 36 || !before.mask.bytes.every((x, i) => x === after.mask.bytes[i])) {
+  if (b.length !== a.length + 36 * slots.length || !before.mask.bytes.every((x, i) => x === after.mask.bytes[i])) {
     throw new Error("Unexpected output size or mask");
   }
+  const changed = new Set(slots);
   for (let i = 8; i < a.length; i++) {
-    if (Math.floor((i - offset) / 12) === slot) continue;
-    if (a[i] !== b[i < offset ? i : i + 12]) throw new Error("Changed exterior record");
+    if (changed.has(Math.floor((i - offset) / 12))) continue;
+    if (a[i] !== b[i < offset ? i : i + 12 * slots.length]) throw new Error("Changed exterior record");
   }
   const prior = new DataView(a.buffer, a.byteOffset + offset);
-  const next = new DataView(b.buffer, b.byteOffset + offset + 12);
-  const id = (i: number) => prior.getUint32(12 * slot + i, true);
+  const next = new DataView(b.buffer, b.byteOffset + offset + 12 * slots.length);
+  slots.forEach((face, i) => verifySeam(prior, next, face, i));
+  const mask = after.mask.bytes;
+  if (mask.length !== before.mask.bytes.length + 4 * slots.length ||
+    new DataView(mask.buffer, mask.byteOffset).getFloat32(before.mask.bytes.length, true) !== Math.fround(1 / 6)) {
+    throw new Error("Wrong centre weight");
+  }
+}
+
+function verifySeam(prior: DataView, next: DataView, parent: number, index: number) {
+  const id = (i: number) => prior.getUint32(12 * parent + i, true);
   const read = (face: number) => [0, 4, 8].map(i => next.getUint32(12 * face + i, true));
-  const rim = [read(slot), read(99_800), read(99_801)];
-  const expected = [[id(0), id(4), 49_902], [id(4), id(8), 49_902], [id(8), id(0), 49_902]];
+  const rim = [read(parent), read(99_800 + index * 2), read(99_801 + index * 2)];
+  const centre = 49_902 + index;
+  const expected = [[id(0), id(4), centre], [id(4), id(8), centre], [id(8), id(0), centre]];
   if (!same(rim, expected)) throw new Error("Broken seam");
 }
 
@@ -66,7 +79,8 @@ export async function detail() {
   const refined = await candidate(source, cold);
   verifyExterior(source, refined);
   const remove: PackedEdit = {
-    ordinal: 3, faces: [slot], detail: { kind: "simplify", centres: [49_902], maxDeviationMm: 0.002 },
+    ordinal: 3, faces: slots,
+    detail: { kind: "simplify", centres: slots.map((_, i) => 49_902 + i), maxDeviationMm: 0.002 },
   };
   const local = await checked({ ...refined, invocation: "simplify", alternatives: [remove] });
   const inverse = await checked({ ...refined, invocation: "restore", mode: "rebuild", alternatives: [remove] });

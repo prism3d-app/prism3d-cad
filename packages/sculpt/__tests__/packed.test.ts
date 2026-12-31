@@ -293,6 +293,34 @@ test("adaptive brushes include unchanged-topology triangles incident to a moved 
   expect(patch.sizeAfter.maxMm).toEqual([4, 4, 12]);
 });
 
+test("a mixed source star and inserted centres use the same ordered neighbours on cold replay", async () => {
+  const box = createPrimitive({ kind: "box", sizeMm: [6, 6, 3] });
+  const source = job(box, [{
+    ...draw, centresMm: [[3, 3, 3]], symmetry: "none", radiusMm: 4, strength: 0.05,
+    detail: { splitAboveMm2: 17, maxDeviationMm: 0 }, brush: { kind: "smooth" },
+  }]);
+  const { patch } = await agreement(source);
+  expect(patch.positions.some(p => p.vertex === 6)).toBe(true);
+  expect(patch.fans).toHaveLength(4);
+  expect(patch.affectedFaces.some(id => id >= 4)).toBe(true);
+  expect(patch.motionUpperMm).toBeGreaterThan(0);
+});
+
+test("no partial fan patch on invalid detail, stroke miss or exceeded clearance of the opposite surface", async () => {
+  const box = createPrimitive({ kind: "box", sizeMm: [6, 6, 1] });
+  const input = job(box, [{
+    ...draw, centresMm: [[1, -1, 1]], symmetry: "none", radiusMm: 0.1,
+    detail: { splitAboveMm2: 1, maxDeviationMm: 0 }, brush: { kind: "grab", deltaMm: [0, 0, -1.1] },
+  }]);
+  input.alternatives[0]!.faces = [2];
+  expect(await sculptPackedMesh(input, limits)).toEqual({ ok: false, reason: "surface" });
+  input.alternatives[0]!.stroke.centresMm = [[0, 0, 30]];
+  expect(await sculptPackedMesh(input, limits)).toEqual({ ok: false, reason: "empty" });
+  const bad = { ...split, detail: { kind: "subdivide" as const, maxDeviationMm: -1 } };
+  expect(admitPackedSculpt({ ...input, alternatives: [split, bad] }, limits).ok).toBe(false);
+  expect(admitPackedSculpt({ ...input, alternatives: [bad] }, limits)).toEqual({ ok: false, reason: "budget" });
+});
+
 test("reserve worst-case growth and cumulative reply bytes before copying independent alternatives", async () => {
   const source = job();
   const input = { ...source, alternatives: [split, { ...split, ordinal: 22 }] };

@@ -23,7 +23,10 @@ self.onmessage = async ({ data }: MessageEvent<Job>) => {
   // the worker even while the synchronous geometry code is running.
   self.postMessage("started");
   const result = await job;
-  const inspectionMs = performance.now() - start;
+  send(result, performance.now() - start);
+};
+
+function send(result: Awaited<ReturnType<typeof evaluate>>, inspectionMs: number) {
   const candidate = result.ok && "candidate" in result ? result.candidate : null;
   const mask = candidate?.mask;
   const payload = candidate ? { ...result, candidate: { sha256: candidate.sha256, mask: mask && { sha256: mask.sha256 } } } : result;
@@ -34,4 +37,4 @@ self.onmessage = async ({ data }: MessageEvent<Job>) => {
   const transfer = bytes ? [reply.buffer, bytes.buffer] : [reply.buffer];
   if (mask) transfer.push(mask.bytes.buffer);
   self.postMessage({ reply, bytes, maskBytes: mask?.bytes, inspectionMs, replyBytes }, { transfer });
-};
+}

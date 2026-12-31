@@ -145,8 +145,14 @@ function fanEdit(detail: FanEdit, count: number): FanEdit {
     return { kind, ...adaptive(options) };
   }
   if (kind !== "simplify" || !fields(detail, ["kind", "maxDeviationMm", "centres"])) throw new TypeError();
-  if (!Array.isArray(detail.centres) || detail.centres.length !== count) throw new LineageError();
-  return { kind, maxDeviationMm, centres: [...detail.centres] };
+  return { kind, maxDeviationMm, centres: centreIds(detail.centres, count) };
+}
+
+function centreIds(ids: readonly number[], count: number) {
+  if (!Array.isArray(ids) || ids.length !== count) throw new LineageError();
+  const centres = [...ids];
+  if (!centres.every(Number.isSafeInteger)) throw new LineageError();
+  return centres;
 }
 
 function selection(faces: readonly number[], work: Work, charge: Charge) {

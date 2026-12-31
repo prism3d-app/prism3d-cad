@@ -155,17 +155,21 @@ async function detail(page) {
   const report = await page.evaluate(async () => (await import("/dense-detail.js")).detail());
   assert.deepEqual(report.refused, { ok: false, reason: "limit", limit: "faces" });
   const { split, adaptive, restored } = report;
-  assert.deepEqual(adaptive.affectedAfter, [290, 99_800, 99_801]);
+  const slots = Array.from({ length: 100 }, (_, i) => 290 + i * 998);
+  assert.deepEqual(adaptive.affectedAfter, [...slots, ...Array.from({ length: 200 }, (_, i) => 99_800 + i)]);
   assert.deepEqual(restored.affectedFaces, adaptive.affectedAfter);
-  assert.deepEqual(restored.affectedAfter, [290]);
+  assert.deepEqual(restored.affectedAfter, slots);
   assert.deepEqual(restored.after, { vertices: 49_902, faces: 99_800 });
-  assert.deepEqual(adaptive.after, { vertices: 49_903, faces: 99_802 });
+  assert.deepEqual(adaptive.after, { vertices: 50_002, faces: 100_000 });
   assert.equal(adaptive.fans[0].weight, split.fans[0].weight);
   assert.equal(split.fans[0].weight, Math.fround(1 / 6));
   assert.ok(Math.abs(adaptive.fans[0].point[0] - split.fans[0].point[0] - 0.001 * 5 / 6) < 1e-6);
   assert.ok(adaptive.deviationUpperMm <= 0.002 && restored.deviationUpperMm <= 0.002);
   assert.notEqual(report.source, report.refined);
-  return report;
+  return {
+    source: report.source, refined: report.refined, runs: report.runs, refused: report.refused,
+    splitUpperMm: split.deviationUpperMm, adaptiveUpperMm: adaptive.deviationUpperMm, inverseUpperMm: restored.deviationUpperMm,
+  };
 }
 
 function runFixture(page) {
