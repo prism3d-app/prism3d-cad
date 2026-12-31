@@ -13,10 +13,9 @@ function measured(holes: boolean) {
     floor: holes ? 16 : 0, volumeMm3: (holes ? 19200 : 5376) - 36 * Math.PI, faces: holes ? 8 : 9 };
 }
 
-async function side(representation: SolidEvidence["representation"], holes: boolean): Promise<SolidEvidence> {
+function intent(representation: SolidEvidence["representation"], holes: boolean) {
   const pins = { engine: digest(representation), adapter: digest(`a:${representation}`), extension: digest(`e:${representation}`) };
   const stock = new Blob([representation]);
-  const readerSha256 = digest(`reader:${representation}`);
   const id = holes ? "stock" : "bracket";
   const recipe: Recipe = {
     protocol: 1, pins, operation: holes ? "solid.holes" : "solid.bracket", version: 1, toleranceMm: 0.001,
@@ -25,6 +24,12 @@ async function side(representation: SolidEvidence["representation"], holes: bool
       references: ["stock/top"], space: "design", units: "mm" }] : [],
     outputs: [{ id, representation }],
   };
+  return { recipe, pins, stock, id };
+}
+
+async function side(representation: SolidEvidence["representation"], holes: boolean): Promise<SolidEvidence> {
+  const { recipe, pins, stock, id } = intent(representation, holes);
+  const readerSha256 = digest(`reader:${representation}`);
   const operations = [{ operation: recipe.operation, version: 1, inputs: recipe.inputs.map(p => p.representation), outputs: [representation] }];
   const client = new Evaluator({ pins, operations }, { maxInputBytes: 1024, maxOutputBytes: 1024, timeoutMs: 1000 },
     async job => ({ id: job.id, recipeSha256: job.recipeSha256, ok: true,
