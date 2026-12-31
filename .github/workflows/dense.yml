@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/dense.yml'
       - 'browser/dense*'
+      - 'browser/draw*'
       - 'browser/pack.mjs'
       - 'packages/analysis/**'
       - 'packages/polygon/detail.ts'
@@ -22,6 +23,7 @@ on:
     paths:
       - '.github/workflows/dense.yml'
       - 'browser/dense*'
+      - 'browser/draw*'
       - 'browser/pack.mjs'
       - 'packages/analysis/**'
       - 'packages/polygon/detail.ts'
@@ -60,3 +62,4 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: shellcheck browser/dense.sh
       - run: bun run test:dense
+      - run: bun run test:draw

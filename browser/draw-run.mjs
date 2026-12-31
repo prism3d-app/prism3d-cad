@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { chromium } from "playwright";
+
+const local = process.argv[2] === "--local";
+const directory = local ? process.argv[3] : "target/dense";
+const memory = name => readFileSync(`/sys/fs/cgroup/memory.${name}`, "utf8").trim();
+if (!local) {
+  assert.equal(process.argv[2], "--isolated");
+  assert.equal(Number(memory("max")), 1024 ** 3);
+  assert.equal(Number(memory("swap.max")), 0);
+  assert.equal(`${process.platform}-${process.arch}`, "linux-arm64");
+}
+
+// Software WebGL is permitted only in this offline fixture. Report what
+// actually ran instead of treating a CI software raster as hardware timing.
+const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+try {
+  assert.equal(browser.version(), "161.0.8219.4");
+  const page = await browser.newPage({ offline: true, viewport: { width: 512, height: 480 } });
+  page.on("console", message => console.error(message.text()));
+  page.on("crash", () => console.error("Draw page crashed"));
+  const origin = "https://draw.invalid";
+  await page.route(`${origin}/`, route => route.fulfill({ contentType: "text/html", body: "<!doctype html><body style='margin:0'>" }));
+  for (const name of ["draw-trial", "draw-worker", "dense-worker"]) {
+    await page.route(`${origin}/${name}.js`, route => route.fulfill({ path: `${directory}/${name}.js` }));
+  }
+  await page.goto(`${origin}/`);
+  const result = await page.evaluate(async () => (await import("/draw-trial.js")).exercise());
+  console.log(JSON.stringify({ browser: browser.version(), isolated: !local, ...result }));
+  assert.equal(result.faces, 100_000);
+  assert.equal(result.moved, 34);
+  assert.equal(result.runs.length, 3);
+  for (const run of result.runs) {
+    assert.ok(run.changed > 1);
+    assert.ok(run.maxTraceErrorPx <= 1);
+    assert.ok(run.maxContourErrorPx <= 1);
+  }
+} finally {
+  await browser.close();
+  if (!local) {
+    const peakBytes = Number(memory("peak")), events = memory("events");
+    console.log(JSON.stringify({ peakBytes, events }));
+    assert.ok(peakBytes > 0 && peakBytes < 1024 ** 3);
+    assert.doesNotMatch(events, /^oom(?:_kill)? [1-9]/m);
+  }
+}

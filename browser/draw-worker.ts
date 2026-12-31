@@ -1,0 +1,38 @@
+import { admitPackedSculpt, sculptLimits, type SculptJob } from "@prism3d/cad/sculpt";
+import { digest } from "./dense.ts";
+
+// Test-only display preparation. The fixture has exactly one draw slot per
+// source vertex. No source points, replacements or topology in the reply.
+function basis({ source, mask }: SculptJob, vertices: number, faces: number, selection: readonly number[]) {
+  const weights = new Float32Array(mask.bytes.buffer, mask.bytes.byteOffset, vertices);
+  for (const value of weights) {
+    if (!(value >= 0 && value <= 1)) throw Error("Invalid mask");
+  }
+  const selected = new Set(selection);
+  const indices = new Uint32Array(source.bytes.buffer, source.bytes.byteOffset + 8 + 12 * vertices);
+  // A vertex is movable only if its entire incident star is selected.
+  // Every source vertex is referenced on the inspected closed surface.
+  for (let face = 0; face < faces; face++) {
+    if (selected.has(face)) continue;
+    for (let j = 0; j < 3; j++) weights[indices[3 * face + j]!] = 1;
+  }
+  for (let i = 0; i < vertices; i++) weights[i] = 1 - weights[i]!;
+  return weights;
+}
+
+self.onmessage = async ({ data }: MessageEvent<SculptJob>) => {
+  try {
+    const admitted = admitPackedSculpt(data, { ...sculptLimits, maxMoveMm: 0.1 });
+    const request = data.alternatives[0];
+    if (!admitted.ok || data.alternatives.length !== 1 || !request || !("stroke" in request)
+      || request.stroke.brush.kind !== "draw" || request.stroke.detail !== null) throw Error("Invalid Draw job");
+    // Recheck both private transfers against the already inspected revision.
+    for (const item of [data.source, data.mask]) {
+      if (await digest(item.bytes as Uint8Array<ArrayBuffer>) !== item.sha256) throw Error("Stale Draw input");
+    }
+    const weights = basis(data, admitted.work.vertices, admitted.work.faces, request.faces);
+    self.postMessage({ invocation: data.invocation, weights }, { transfer: [weights.buffer] });
+  } catch {
+    self.postMessage({ refused: true });
+  }
+};

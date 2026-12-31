@@ -48,6 +48,7 @@
     "check": "bun run typecheck && bun test",
     "test:browser": "node browser/run.mjs",
     "test:dense": "sh browser/dense.sh",
+    "test:draw": "sh browser/dense.sh --draw",
     "measure:dense": "sh browser/dense.sh --measure",
     "test:hybrid": "sh engines/hybrid/browser.sh",
     "test:clipper2": "sh engines/clipper2/build.sh && bun test ./engines/clipper2/conformance.mjs && sh engines/clipper2/measure.sh",

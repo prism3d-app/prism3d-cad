@@ -119,7 +119,7 @@ export function retained(job: SculptJob) {
   };
 }
 
-async function checkBytes(job: SculptJob, cold: Checked) {
+export async function checkBytes(job: SculptJob, cold: Checked) {
   const candidate = cold.candidate;
   if (!candidate) throw new Error("Missing cold geometry");
   const expected = job.source.bytes.slice();
