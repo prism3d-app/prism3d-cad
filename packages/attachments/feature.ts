@@ -2,6 +2,7 @@ import { clearance, distanceToMesh } from "../analysis/distance.ts";
 import { design, roundingMm, type Mesh, type Point } from "../analysis/geometry.ts";
 import { checkBudget } from "../polygon/region.ts";
 import { seat, solid, type Axis } from "./seat.ts";
+import type { Key } from "./index.ts";
 
 export function positive(...values: number[]) {
   if (!values.every(x => Number.isFinite(x) && x > 0 && x <= 1e6)) throw new RangeError("Invalid dimensions");
@@ -9,6 +10,25 @@ export function positive(...values: number[]) {
 
 type Seat = ReturnType<typeof seat>;
 type Profile = readonly Point[];
+
+export function opposite({ name, origin, direction: [x, y, z] }: Axis): Axis {
+  return { name, origin, direction: [-x, -y, -z] };
+}
+
+function rectangle(width: number, height: number, gap: number): Point[] {
+  const x = width / 2 + gap, y = height / 2 + gap;
+  return [[-x, -y, 0], [x, -y, 0], [x, y, 0], [-x, y, 0]];
+}
+
+export function constructKey(mesh: Mesh, options: Key) {
+  const { axis, widthMm, heightMm, depthMm, clearanceMm, minWallMm, maxFaces } = options;
+  positive(widthMm, heightMm, depthMm, clearanceMm, minWallMm);
+  const reserve = clearanceMm + 4 * roundingMm;
+  const key = rectangle(widthMm, heightMm, 0), socket = rectangle(widthMm, heightMm, reserve);
+  const a = makeFeature(mesh, axis, true, key, depthMm, minWallMm, maxFaces);
+  const b = makeFeature(mesh, opposite(axis), true, socket, -depthMm - reserve, minWallMm, maxFaces);
+  return { a, b };
+}
 
 // For a convex outer loop, connect each edge to the inner vertex supporting
 // its outward normal. Fan the intervening inner edges back to the outer corner.
@@ -76,7 +96,7 @@ export function makeFeature(
   const wallLowerMm = gap.distanceMm - gap.errorMm;
   if (wallLowerMm < minWallMm) throw new RangeError("Insufficient remaining wall");
   const radial = distanceToMesh(axis.origin, sides);
-  return { body, skin, wallLowerMm, radiusLowerMm: radial.distanceMm - radial.errorMm };
+  return { body, stock, skin, wallLowerMm, radiusLowerMm: radial.distanceMm - radial.errorMm };
 }
 
 export function circle(radius: number, sides: number): Point[] {
