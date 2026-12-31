@@ -28,9 +28,8 @@ const xz = z => [1, 0, 0, 8, 0, 0, -1, 12, 0, 1, 0, z];
 async function solve(pins, role, sketch, parameters, refs, transform, step) {
   const data = new Blob([JSON.stringify(sketch)]);
   const solved = await solveSection(pins, data, parameters, null, step);
-  const ports = await sources(input, data, solved, refs, [], role);
-  ports[1] = { ...ports[1], space: "local", transform };
-  return ports;
+  const [source, solution, binding] = await sources(input, data, solved, refs, [], role);
+  return [source, { ...solution, space: "local", transform }, binding];
 }
 
 function face(pins, role, scale) {
