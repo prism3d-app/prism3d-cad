@@ -76,10 +76,17 @@ ties. The inner scan compares ranks, never rounded coordinates. The ranks
 fit in 32 bits at the face ceiling, but the total projected pair count
 can exceed 32 bits and is charged in full before scanning. Scratch space
 is linear in faces; no candidate list is stored.
-Over-subscribed edges form stars; the total neighbour traversal across
-all vertex fans visits each face's neighbours three times, not once per
-pair of incident faces. At most one component membership per face is
-returned. The independent vertex ceiling leaves room beyond the 50,002
+Undirected edges use exact integer keys, with one row per larger
+endpoint. The first occurrence still determines edge direction and
+diagnostic order. Over-subscribed edges form stars. Count their links
+before filling a contiguous range per face in first-seen edge order.
+Each traversal marks only the faces in its vertex fan or the full mesh
+and clears each mark on enqueue, so repeated links cannot duplicate
+component members. Across all fans each face's links are visited three
+times, not once per pair of incident faces. Offsets, write positions
+and marks are linear scratch per inspection.
+
+The independent vertex ceiling leaves room beyond the 50,002
 points of the closed 100k fixture without assuming the memory cost of
 300,000 distinct points is safe. Run one job at a time and budget retained
 sources, scratch, copies and the surrounding application separately.

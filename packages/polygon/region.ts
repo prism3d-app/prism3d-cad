@@ -1,5 +1,5 @@
 import { design, maxFaces, triangles, type Mesh, type Point } from "../analysis/geometry.ts";
-import { incidence, inspectMesh } from "../analysis/inspect.ts";
+import { edgeKey, incidence, inspectMesh } from "../analysis/inspect.ts";
 
 export type Edge = readonly [number, number];
 export type Pick =
@@ -59,7 +59,7 @@ function selectedEdges(mesh: Mesh, ids: readonly Edge[]) {
     if (!Array.isArray(pair) || pair.length !== 2) throw new RangeError("Expected edge pair");
     checked(pair, mesh.points.length);
     const edge = canonical(pair[0], pair[1]);
-    if (!available.delete(edge.join(":"))) throw new RangeError("Unknown or repeated edge");
+    if (!available.delete(edgeKey(...edge))) throw new RangeError("Unknown or repeated edge");
     edges.push(Object.freeze(edge));
   }
   return edges.sort(([a, b], [c, d]) => a - c || b - d);

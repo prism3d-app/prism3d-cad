@@ -1,4 +1,5 @@
 import type { Mesh } from "../analysis/geometry.ts";
+import { edgeKey } from "../analysis/inspect.ts";
 import { canonical, corners, edgesOf, type Edge } from "./region.ts";
 
 export interface EditResult {
@@ -27,7 +28,7 @@ export function result(
     const from = canonical(a, b);
     const x = vertices[a], y = vertices[b];
     const pair = x == null || y == null ? null : canonical(x, y);
-    const to = pair && available.has(pair.join(":")) ? pair : null;
+    const to = pair && available.has(edgeKey(...pair)) ? pair : null;
     return { from, to };
   });
   const before: number[] = [];

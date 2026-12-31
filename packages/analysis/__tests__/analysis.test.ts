@@ -60,6 +60,22 @@ test("edge components, a pinched vertex and a repeated triangle are distinct def
   expect(duplicate.defects).toContainEqual({ kind: "self-intersection", faces: [0, 4] });
 });
 
+test("a path away from a pinched vertex connects the mesh but not its two fans", () => {
+  const strip = mesh([[0, 0, 1], [0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]],
+    [0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 0]);
+  const report = inspectMesh(strip);
+  expect(report.components).toEqual([[0, 1, 2, 3]]);
+  expect(report.defects).toEqual([
+    { kind: "open-edge", edge: [0, 1], faces: [0] },
+    { kind: "open-edge", edge: [2, 0], faces: [0] },
+    { kind: "open-edge", edge: [1, 3], faces: [1] },
+    { kind: "open-edge", edge: [4, 2], faces: [2] },
+    { kind: "open-edge", edge: [3, 0], faces: [3] },
+    { kind: "open-edge", edge: [0, 4], faces: [3] },
+    { kind: "non-manifold-vertex", vertex: 0, faces: [0, 3] },
+  ]);
+});
+
 test("find interior piercings, unindexed contacts and coplanar crossings, including adjacent folds", () => {
   for (const other of [
     mesh([[1, 1, -1], [1, 1, 1], [2, 1, 1]]),
