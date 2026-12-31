@@ -15,11 +15,11 @@ export async function digest(blob) {
   return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export function precisionCaller({ bindAdapter, brepFormat, factory, pins, engine }) {
+export function precisionCaller({ bindAdapter, brepFormat, factory, pins, engine, workerUrl = "/adapter-worker.mjs" }) {
   const grant = new AbortController();
   let interrupt = false;
   const adapter = factory(pins, () => {
-    const worker = new Worker("/adapter-worker.mjs", { type: "module" });
+    const worker = new Worker(workerUrl, { type: "module" });
     worker.addEventListener("message", event => {
       if (event.data !== "ready") return;
       event.stopImmediatePropagation();

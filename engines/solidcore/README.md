@@ -87,6 +87,24 @@ instance. The Rust reader refreshes derived caches from restored use links
 before checking integrity. Recheck the complete vertex set, shell count,
 volume and analytic cylinder after reading the actual bytes in a fresh kernel.
 
+## Paired comparison
+
+After the single-provider gate, `bun run test:solidcore` runs the
+[packed comparison caller](pair.mjs) in a separate 1 GiB no-swap container.
+It checks the [locked OCCT browser release](../occt/browser.sha256) and
+compares independently generated 40 and 48 mm through brackets and a
+single blind 4 mm radius, 2 mm deep stock edit. Solidcore observations
+require a match to the locked native reader's exact output bytes; OCCT
+uses a fresh kernel to re-open the actual binary and inspect its faces.
+Both use a 0.001 mm recipe tolerance and a separate 0.001 mm³ volume
+allowance. The two measurement allowances (0.00001 mm, 0.0001 mm³)
+are fixture assumptions, not general bounds for other solids.
+
+The `solid-comparison` report includes build and reader digests, timings,
+named origins, topology and intervals. No translation between B-rep
+formats, shared memory, substitution, adoption or engine activation.
+Passing these controls is not proof of general equivalence.
+
 ## Qualification scope
 
 `bun run test:solidcore` requires six `solidcore-qualification` records with
