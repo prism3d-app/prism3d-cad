@@ -103,8 +103,12 @@ heights. If every non-shared corner of one triangle lies strictly on the
 same side of the other plane, any contact is confined to their shared
 vertex or edge. Only the same indexed vertex counts as shared. Duplicate
 faces, coplanar overlaps and contacts at distinct vertices with identical
-coordinates still reach the general contact test. This shortcut does not
-reduce candidate charges or skip validation of any part of the mesh.
+coordinates still reach the general contact test. Reuse the heights to
+test corners on the plane and edges crossing it in either direction.
+Only coplanar faces need the additional edge-to-edge crossing test:
+two crossing edges that lie in both planes determine a single plane.
+These tests do not reduce candidate charges or skip validation of any
+part of the mesh. Clearance still measures distances between skew edges.
 
 For larger surfaces use [packed inspection](dense-inspection.md) or
 [packed queries](packed-queries.md) in a disposable worker.

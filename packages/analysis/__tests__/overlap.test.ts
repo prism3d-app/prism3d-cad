@@ -79,6 +79,31 @@ test("only shared indices may touch a separating plane, in either winding", () =
   check([], [2, 0, 1], true);
 });
 
+test("edge-only crossings survive plane and edge permutations without a corner inside", () => {
+  const tiny = 2 ** -149;
+  const floor: Point[] = [[0, 0, 0], [4, 0, 0], [0, 4, 0]];
+  function check(other: Point[], contact: boolean) {
+    for (let i = 0; i < 3; i++) {
+      const rotated = other.slice(i).concat(other.slice(0, i));
+      const mesh = independent([...floor, ...rotated]);
+      const [a, b] = triangles(mesh);
+      expect(intersects(a!, b!)).toBe(contact);
+      expect(intersects(b!, a!)).toBe(contact);
+      expect(inspectMesh(mesh).defects.some(d => d.kind === "self-intersection")).toBe(contact);
+    }
+  }
+  // No vertex lies on the opposite triangle; two sides of the floor
+  // pierce the other triangle at the boundary of its in-plane edge.
+  check([[1, -1, 0], [1, 5, 0], [1, 2, tiny]], true);
+  check([[1, -1, tiny], [1, 5, tiny], [1, 2, 2 * tiny]], false);
+  // The only common point is strictly inside an edge of each triangle.
+  check([[1, -1, -tiny], [1, 1, tiny], [1, -1, tiny]], true);
+  check([[1, -2, -tiny], [1, 1, tiny], [1, -2, tiny]], false);
+  // No plane piercing in either direction; coplanar edge tests decide.
+  check([[-1, 1, 0], [5, 1, 0], [2, -1, 0]], true);
+  check([[3, 2, 0], [5, 3, 0], [4, 4, 0]], false);
+});
+
 test("independent tilted triangles agree with exact zero clearance, without rounding", () => {
   // Equal coordinates in different faces are deliberately not welded.
   // Every box includes the origin, so the sweep cannot filter these cases.
