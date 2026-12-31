@@ -290,6 +290,15 @@ function verifyBasis(weights: Float32Array, symmetry: Tool["symmetry"]) {
   }
 }
 
+function cancelDisplay(observation: Observation, scope: ReturnType<typeof gesture>, canvas: HTMLCanvasElement) {
+  const frame = observation.capture(samples / 2);
+  if (frame.error > 1) throw Error("Wrong pre-cancel silhouette");
+  if (!frame.displacement) throw Error("Missing pre-cancel deformation");
+  scope.cancel();
+  if (scope.current() || canvas.isConnected) throw Error("Stale drawing");
+  return null;
+}
+
 async function display(job: SculptJob, trace: Trace, cancel = false) {
   const { camera, tool } = trace;
   const start = performance.now();
@@ -309,14 +318,7 @@ async function display(job: SculptJob, trace: Trace, cancel = false) {
     try {
       const observing = performance.now();
       const observation = observe(draw, trace);
-      if (cancel) {
-        const frame = observation.capture(samples / 2);
-        if (frame.error > 1) throw Error("Wrong pre-cancel silhouette");
-        if (!frame.displacement) throw Error("Missing pre-cancel deformation");
-        scope.cancel();
-        if (scope.current() || canvas.isConnected) throw Error("Stale drawing");
-        return null;
-      }
+      if (cancel) return cancelDisplay(observation, scope, canvas);
       console.info("Rendering brush trace", tool.brush.kind);
       const result = await motion(observation, scope.current, start);
       const directPx = difference(observation.baseline.subarray(0, height), result.edge.subarray(0, height));

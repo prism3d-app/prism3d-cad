@@ -38,18 +38,21 @@ function separate(points: readonly Point[], expansion: number) {
     || points.every(p => p[axis]! > high[axis]! + pad));
 }
 
-export function clearPath(path: readonly Point[], radius: number, symmetry: "none" | "mirror-x") {
-  if (!path.length || path.length > 64 || !(radius > 0)) return false;
-  if (symmetry !== "none" && symmetry !== "mirror-x") return false;
+function clearSegments(path: readonly Point[], radius: number) {
   let previous = path[0]!;
   for (const p of path) {
     if (p.length !== 3 || !p.every(Number.isFinite)) return false;
-    const pair = [previous, p];
-    if (!separate(pair, radius)) return false;
-    if (symmetry === "mirror-x" && !separate(pair.map(([x, y, z]) => [-x, y, z]), radius)) return false;
+    if (!separate([previous, p], radius)) return false;
     previous = p;
   }
   return true;
+}
+
+export function clearPath(path: readonly Point[], radius: number, symmetry: "none" | "mirror-x") {
+  if (!path.length || path.length > 64 || !(radius > 0)) return false;
+  if (!clearSegments(path, radius)) return false;
+  if (symmetry === "none") return true;
+  return symmetry === "mirror-x" && clearSegments(path.map(([x, y, z]) => [-x, y, z]), radius);
 }
 
 function centres(points: Float32Array, progress: number): Point[] {
@@ -74,15 +77,21 @@ export function pocketCommand({ ids, source, points }: PocketFigure): StrokeRequ
   } };
 }
 
-async function checkPlan({ baseline, pin, required }: PocketSource) {
+async function checkGauge({ pin }: PocketSource) {
+  const gauge = pin.gauge.bytes;
+  if (await digest(gauge as Uint8Array<ArrayBuffer>) !== pin.gauge.sha256) throw Error("Changed gauge");
+  const count = new DataView(gauge.buffer, gauge.byteOffset).getUint32(0, true);
+  const xyz = new Float32Array(gauge.buffer, gauge.byteOffset + 8, 3 * count);
+  for (let i = 0; i < count; i++) if (!enclosed(point(xyz, i))) throw Error("Gauge outside guard");
+}
+
+async function checkPlan({ baseline, pin, required, original }: PocketSource) {
   const entry = required[0];
   if (required.length !== 1 || !entry || entry.name !== "figure/pin" || pin.minClearanceMm !== 0.124
     || entry.planSha256 !== await interfaceDigest(baseline, pin)) throw Error("Wrong pocket plan");
-  const gauge = pin.gauge.bytes;
-  if (await digest(gauge as Uint8Array<ArrayBuffer>) !== pin.gauge.sha256) throw Error("Changed gauge");
-  const xyz = new Float32Array(gauge.buffer, gauge.byteOffset + 8, 24);
-  for (let i = 0; i < 8; i++) if (!enclosed(point(xyz, i))) throw Error("Gauge outside guard");
-  return entry.retainedFaces;
+  if (entry.retainedFaces.length !== 160 || !same(entry.retainedFaces, original.retainedFaces)) {
+    throw Error("Lost pocket lineage");
+  }
 }
 
 function checkRegion(original: PocketFigure, request: StrokeRequest) {
@@ -104,10 +113,10 @@ function checkRegion(original: PocketFigure, request: StrokeRequest) {
 
 export async function guardPocket(host: PocketSource, job: SculptJob) {
   const { baseline, original, request } = host;
-  const retainedFaces = await checkPlan(host);
+  await checkPlan(host);
+  await checkGauge(host);
   if (baseline.body !== job.body || baseline.baselineGeneration !== job.generation
-    || baseline.baselineSha256 !== job.source.sha256 || retainedFaces.length !== 160
-    || !same(retainedFaces, original.retainedFaces)) throw Error("Lost pocket lineage");
+    || baseline.baselineSha256 !== job.source.sha256) throw Error("Lost pocket lineage");
   // Compare the gesture with the original selection, not its fresh worker ID.
   const selected = { ...job, invocation: host.preview.invocation };
   if (job.alternatives.length !== 1 || await previewDigest(selected, limits, request.ordinal) !== host.requestSha256) {

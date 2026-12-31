@@ -152,8 +152,21 @@ export function bindPocket(
 }
 
 type Prepared = ReturnType<typeof bindPocket>;
+type Accepted = Extract<ProtectedResult, { ok: true }>;
 
-export async function checkReply({ input, trusted, selected }: Prepared, reply: Extract<ProtectedResult, { ok: true }>) {
+async function checkCandidate({ input, selected }: Prepared, candidate: Accepted["candidate"]) {
+  const expectedMask = selected.patches[0]!.correspondence !== "identity";
+  if (expectedMask !== Boolean(candidate.mask)) throw new Error("Wrong mask correspondence");
+  const mask = candidate.mask ?? input.edit.mask;
+  for (const [record, sha] of [[candidate, selected.meshSha256], [mask, selected.maskSha256]] as const) {
+    if (record.sha256 !== sha || await digest(record.bytes as Uint8Array<ArrayBuffer>) !== sha) {
+      throw new Error("Wrong candidate");
+    }
+  }
+}
+
+export async function checkReply(prepared: Prepared, reply: Accepted) {
+  const { input, trusted, selected } = prepared;
   const { source, mask, alternatives, ...identity } = input.edit;
   const binding = {
     ...identity, sourceSha256: source.sha256, maskSha256: mask.sha256, maskFormat: mask.format, maxMoveMm: limits.maxMoveMm,
@@ -166,14 +179,7 @@ export async function checkReply({ input, trusted, selected }: Prepared, reply: 
     return { name, planSha256, retainedFaces: original.faces };
   });
   if (!same(plans, trusted.required) || !same(alternatives[0], reply.patches[0]!.request)) throw new Error("Lost evidence");
-  const { candidate } = reply;
-  const expectedMask = selected.patches[0]!.correspondence !== "identity";
-  if (expectedMask !== Boolean(candidate.mask)) throw new Error("Wrong mask correspondence");
-  for (const [record, sha] of [[candidate, selected.meshSha256], [candidate.mask ?? mask, selected.maskSha256]] as const) {
-    if (record.sha256 !== sha || await digest(record.bytes as Uint8Array<ArrayBuffer>) !== sha) {
-      throw new Error("Wrong candidate");
-    }
-  }
+  await checkCandidate(prepared, reply.candidate);
 }
 
 export async function pocket() {

@@ -50,16 +50,7 @@ function checkPocket(result) {
     assert.equal(report.clearance.distanceMm, 0.125);
     assert.ok(report.clearance.distanceMm - report.clearance.errorMm >= 0.124);
   }
-  assert.equal(result.runs.length, 3);
-  for (const run of result.runs) {
-    checkTiming(run);
-    assert.ok(run.drawnFaces > 0 && run.drawnFaces < result.referenceFaces);
-    assert.equal(run.uploadBytes, 12_066 * 16 + run.drawnFaces * 12);
-    assert.ok(run.changed > 1 && run.directPx > 0);
-    assert.equal(run.reflectedPx, 0);
-    assert.ok(run.maxTraceErrorPx <= 1);
-    assert.equal(run.maxContourErrorPx, 0);
-  }
+  checkRuns(result, 12_066 * 16, 0);
 }
 
 if (!local) {
@@ -112,20 +103,24 @@ function checkBrush(result) {
   // brush radius. Every other mode follows the crest exactly.
   assert.equal(result.moved - result.reflected, mode === "flatten" ? 32 : 34);
   assert.equal(result.reflected, symmetry === "mirror-x" ? 25 : 0);
-  assert.equal(result.runs.length, 3);
   const vertexBytes = 50_002 * (["inflate", "deflate", "smooth"].includes(mode) ? 28 : 16);
+  // In the whole view a single pixel may be the entire deformation.
+  checkRuns(result, vertexBytes, framing === "whole" ? 0 : 1);
+}
+
+function checkRuns(result, vertexBytes, finalTolerancePx) {
+  assert.equal(result.runs.length, 3);
   for (const run of result.runs) {
     assert.ok(run.changed > 1);
     assert.ok(run.directPx > 0);
     if (symmetry === "mirror-x") assert.ok(run.reflectedPx > 0);
     else assert.equal(run.reflectedPx, 0);
     assert.equal(run.finalDisplacementPx, Math.max(run.directPx, run.reflectedPx));
-    if (framing === "whole") assert.equal(run.drawnFaces, result.faces);
-    else assert.ok(run.drawnFaces > 0 && run.drawnFaces < result.faces);
+    if (framing === "whole") assert.equal(run.drawnFaces, result.referenceFaces);
+    else assert.ok(run.drawnFaces > 0 && run.drawnFaces < result.referenceFaces);
     assert.equal(run.uploadBytes, vertexBytes + 12 * run.drawnFaces);
     checkTiming(run);
     assert.ok(run.maxTraceErrorPx <= 1);
-    // In the whole view a single pixel may be the entire deformation.
-    assert.ok(run.maxContourErrorPx <= (framing === "whole" ? 0 : 1));
+    assert.ok(run.maxContourErrorPx <= finalTolerancePx);
   }
 }
