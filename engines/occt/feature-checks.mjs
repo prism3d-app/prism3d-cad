@@ -152,7 +152,7 @@ function checkTurns(turns) {
   assert.equal(turns.preserved, true);
 }
 
-function checkEdges({ fillet, chamfer, invalid, reversed, stale, budget, stopped, retry, resized, preserved, sameSource, changed }, bodies) {
+function checkEdges({ fillet, chamfer, invalid, reversed, stale, budget, stopped, retry, resized, preserved, recipes }, bodies) {
   const refs = ["pad/end", "pad/side/front"];
   for (const [before, after, middle] of [[fillet, retry, "in"], [chamfer, resized, "out"]]) {
     assert.deepEqual([before.id, after.id], ["mount/1", "mount/1"]);
@@ -160,6 +160,8 @@ function checkEdges({ fillet, chamfer, invalid, reversed, stale, budget, stopped
     assert.deepEqual(after.references, [...refs].reverse());
     assert.deepEqual(before.section, ["out", middle, "in", "in"]);
     assert.deepEqual(after.section, before.section);
+    assert.equal(before.source, after.source);
+    assert.notEqual(before.stock, after.stock);
     assert.notEqual(before.digest, after.digest);
     assert.notEqual(before.invocation, after.invocation);
   }
@@ -172,7 +174,10 @@ function checkEdges({ fillet, chamfer, invalid, reversed, stale, budget, stopped
   assert.deepEqual(stale, { ok: false, reason: "unsupported" });
   assert.deepEqual(budget, { ok: false, reason: "limit" });
   assert.deepEqual(stopped, { ok: false, reason: "cancelled" });
-  assert.deepEqual([preserved, sameSource, changed], [true, true, true]);
+  assert.equal(preserved, true);
+  assert.notEqual(recipes[0], recipes[1]);
+  assert.equal(fillet.stock, chamfer.stock);
+  assert.equal(retry.stock, resized.stock);
 }
 
 export function compareFeatures({ bodies, profile, sections, finishes, flank, impossible, preserved }) {

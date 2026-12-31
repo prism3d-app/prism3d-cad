@@ -43,12 +43,15 @@ async function measure(k, result, name, record) {
   const [body] = result.outputs;
   await record(name, body.data);
   const shape = k.fromBREPBinary(new Uint8Array(await body.data.arrayBuffer()));
+  const { inputs } = result.provenance.recipe;
   // Front corner removed, middle of round retained but bevel removed,
   // adjacent left edge and opposite cap remain sharp.
   const probes = [[16, 4.1, 7.9], [16, 4.7, 7.3], [4.1, 12, 7.9], [16, 4.1, 0.1]];
   return {
     id: body.id, digest: body.sha256, invocation: result.provenance.id,
-    references: result.provenance.recipe.inputs[0].references,
+    references: inputs.find(s => s.id === id).references,
+    stock: inputs.find(s => s.id === id).sha256,
+    source: inputs.find(s => s.id === "profile/source").sha256,
     section: probes.map(([x, y, z]) => k.classifyPoint(shape, { x, y, z }, 1e-6)),
   };
 }
@@ -78,7 +81,6 @@ export async function edgeCases(k, pins, call, input, record) {
   const preserved = await Promise.all([...first, ...next, ...original.outputs].map(async s => await digest(s.data) === s.sha256));
   return {
     fillet, chamfer, invalid, reversed, stale, budget, stopped, retry, resized,
-    preserved: preserved.every(Boolean), sameSource: first[1].sha256 === next[1].sha256,
-    changed: initial.pick.recipeSha256 !== edited.pick.recipeSha256 && first[0].sha256 !== next[0].sha256,
+    preserved: preserved.every(Boolean), recipes: [initial.pick.recipeSha256, edited.pick.recipeSha256],
   };
 }
