@@ -49,7 +49,7 @@ function collarArea(rim: readonly Point[]) {
   }, 0) / 2;
 }
 
-async function sources(mount: Mounted, pins: Pins, baseZ = 5, offsetX = 0) {
+async function sources(mount: Mounted, pins: Pins, baseZ = 5, offsetX = 0): Promise<{ inputs: Inputs; plan: DenseJoinPlan }> {
   const { figure, collar } = fixture(baseZ, offsetX);
   if (!mount.conversion.ok) throw Error("Missing joined conversion");
   const exactMount = mount.conversion.result.outputs[0]!.data;
@@ -67,7 +67,7 @@ async function sources(mount: Mounted, pins: Pins, baseZ = 5, offsetX = 0) {
 
 function invoke(
   module: Blob, { inputs, plan }: Awaited<ReturnType<typeof sources>>,
-  mode: Mode = "run", limits: DenseJoinLimits = denseJoinLimits,
+  mode: Mode = "run", limits: DenseJoinLimits = denseJoinLimits, options?: Parameters<typeof joinDense>[5],
 ) {
   const worker = new Worker("/hybrid-join-worker.js", { type: "module" });
   let timer: number;
@@ -81,7 +81,7 @@ function invoke(
       }
     };
     worker.onerror = event => reject(Error(event.message));
-    worker.postMessage({ args: [inputs, plan, limits], module, mode });
+    worker.postMessage({ args: [inputs, plan, limits], module, mode, options });
   }).finally(() => { clearTimeout(timer); worker.terminate(); });
 }
 
@@ -136,3 +136,5 @@ export async function denseJoin(original: Mounted, wider: Mounted, pins: Pins) {
     || await digest(solid) !== original.conversion.evidence.sourceSha256) throw Error("Changed joined sources");
   return { figure: { bytes: figureBytes, sha256: bound.plan.figure.sha256 }, baseline, retry, widened, refusals };
 }
+
+export { invoke as invokeJoin, signedVolume, sources as joinSources, type Mounted };

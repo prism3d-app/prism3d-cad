@@ -1,5 +1,5 @@
 import type { Mesh, Point } from "@prism3d/cad/analysis";
-import { denseFitLimits, type DenseFitLimits, type DenseFitPlan, type fitDense } from "@prism3d/cad/attachments";
+import { denseFitLimits, type DenseFitLimits, type DenseFitPlan, type DenseLocalOptions, type fitDense } from "@prism3d/cad/attachments";
 import type { Conversion } from "@prism3d/cad/manufacturing";
 import type { PackedSculptResult, SculptJob } from "@prism3d/cad/sculpt";
 import { encode } from "./hybrid-fixture.ts";
@@ -96,8 +96,8 @@ function plan(part: PackedMount["part"], sha256: string): DenseFitPlan {
 }
 
 function fit(inputs: FitInput, request: DenseFitPlan, limits: DenseFitLimits = denseFitLimits, cancel = false,
-  reverseParts = false) {
-  return invoke<Fit>({ fit: [inputs, request, limits], reverseParts }, cancel);
+  reverseParts = false, options?: DenseLocalOptions) {
+  return invoke<Fit>({ fit: [inputs, request, limits, options], reverseParts }, cancel);
 }
 
 async function accept(result: Awaited<ReturnType<typeof fit>>, request: DenseFitPlan) {
@@ -161,4 +161,4 @@ export async function denseRotated(mount: PackedMount) {
   };
 }
 
-export { miniature, ring };
+export { fit, miniature, plan as fitPlan, raiseTip, ring };

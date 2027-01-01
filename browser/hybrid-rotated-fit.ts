@@ -111,3 +111,5 @@ export async function rotatedFit(run: Run, inputs: Inputs, mesh: Mesh, request: 
     reversedMagnets, retry, insertEdit: larger, fitEdit: looser, inputsPreserved: true,
     convertedMount: { sha256: request.mount.sha256, bytes: before[2]!.toBase64() } };
 }
+
+export { assembled };

@@ -1,10 +1,14 @@
-import { decodeMesh, maxFaces } from "../analysis/geometry.ts";
+import { decodeMesh, encodeMesh, maxFaces, type Mesh } from "../analysis/geometry.ts";
 import { inspectionLimits } from "../analysis/packed.ts";
+import { sha256 } from "../evaluation/protocol.ts";
 import {
   bindDense, denseLimits, densePart, denseRequest, guardedDense,
   type DenseInputs, type DenseLimits, type DenseSources,
 } from "./dense-source.ts";
 import { placeMesh, validAssemblyAxes, type AssemblyAxes } from "./dense-pose.ts";
+import {
+  denseLocalKey, localMismatch, readLocal, retainLocal, snapshotLocal, type DenseLocalOptions, type LocalPart,
+} from "./dense-local.ts";
 import { fitFoot } from "./round-fit.ts";
 import { separateFoot } from "./seam.ts";
 import type { Attachment } from "./index.ts";
@@ -25,29 +29,59 @@ function validLocalFit(attachment: Attachment) {
   return ["pin", "magnets"].includes(attachment?.kind) && Number.isSafeInteger(faces) && faces >= 1 && faces <= maxFaces;
 }
 
-async function fit(inputs: DenseInputs, plan: DenseFitPlan, budget: DenseFitLimits) {
+function attachmentControls(plan: DenseFitPlan) {
+  const { axis, kind, sides, depthMm, diameterMm, clearanceMm, minWallMm, maxFaces } = plan.attachment;
+  return [plan.assemblyAxes ?? null, [axis.name, axis.origin, axis.direction],
+    kind, sides, depthMm, diameterMm, clearanceMm, minWallMm, maxFaces];
+}
+
+async function fitKey(plan: DenseFitPlan, options: DenseLocalOptions, mountBytes: Uint8Array<ArrayBuffer>, foot: Mesh) {
+  const operands = [await sha256(mountBytes), await sha256(encodeMesh(foot.points, foot.indices))] as const;
+  return denseLocalKey(plan, options, operands, "fit", attachmentControls(plan));
+}
+
+function cappedPartBytes(plan: DenseFitPlan) {
+  return 8 + 48 * plan.attachment.maxFaces;
+}
+
+async function fit(
+  inputs: DenseInputs, plan: DenseFitPlan, retention: Extract<ReturnType<typeof snapshotLocal<DenseFitLimits>>, { ok: true }>,
+) {
+  const { budget, options, retainedBytes, retentionBytes } = retention;
   const bound = await bindDense(inputs, plan, budget, plan.attachment.maxFaces);
   if (!bound.ok) return bound;
   const { mount, figureBytes, reservation } = bound;
   const source = separateFoot(placeMesh(figureBytes, plan.assemblyAxes), plan.seam, { ...inspectionLimits,
     projectedPairs: budget.projectedPairs, candidatePairs: budget.candidatePairs });
   const mountBytes = placeMesh(new Uint8Array(await mount.data.arrayBuffer()), plan.assemblyAxes);
-  const pair = fitFoot(decodeMesh(mountBytes, 0), source.foot, plan.seam, plan.attachment, mount.surfaceErrorMm);
+  const key = options && await fitKey(plan, options, mountBytes, source.foot);
+  const cached = key && options?.prior
+    ? await readLocal(options.prior, key, [plan.mount.id, plan.figure.id], cappedPartBytes(plan)) : undefined;
+  if (options?.prior && !cached) return localMismatch;
+  const pair = fitFoot(decodeMesh(mountBytes, 0), source.foot, plan.seam, plan.attachment, mount.surfaceErrorMm,
+    cached as readonly [LocalPart, LocalPart] | undefined);
   const figure = source.restore(pair.foot.bytes);
   const parts = [
     await densePart(plan.mount.id, pair.mount),
     await densePart(plan.figure.id, { ...pair.foot, bytes: figure.bytes, volumeMm3: figure.volumeMm3 }),
   ] as const;
-  return { ok: true, plan, parts, reservation, clearanceLowerMm: pair.clearanceLowerMm,
+  const retained = key && await retainLocal(plan, key, [
+    { id: plan.mount.id, bytes: pair.mount.bytes, stock: pair.layouts[0] },
+    { id: plan.figure.id, bytes: pair.foot.bytes, stock: pair.layouts[1] },
+  ], options?.prior?.approved);
+  return { ok: true, plan, parts, ...(retained ? { retained } : {}), clearanceLowerMm: pair.clearanceLowerMm,
+    reservation: { ...reservation, inputBytes: reservation.inputBytes + retainedBytes,
+      outputBytes: reservation.outputBytes + retentionBytes },
     work: { source: source.work, restored: figure.work } } as const;
 }
 
 /** Worker-side proof only. The host still owns currency, approval and adoption. */
-export async function fitDense(inputs: DenseInputs, request: DenseFitPlan, limits: DenseFitLimits) {
+export async function fitDense(inputs: DenseInputs, request: DenseFitPlan, limits: DenseFitLimits, options?: DenseLocalOptions) {
   return guardedDense(async () => {
     const admitted = denseRequest(inputs, request, limits, denseFitLimits, plan =>
       validLocalFit(plan.attachment) && validAssemblyAxes(plan.assemblyAxes));
     if (!admitted.ok) return admitted;
-    return fit(admitted.inputs, admitted.plan, admitted.budget);
+    const retention = snapshotLocal(options, admitted.plan, admitted.budget, 2 * cappedPartBytes(admitted.plan));
+    return retention.ok ? fit(admitted.inputs, admitted.plan, retention) : retention;
   });
 }

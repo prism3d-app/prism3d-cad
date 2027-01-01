@@ -1,7 +1,8 @@
 import { roundingMm, validSurfaceError, type Mesh } from "../analysis/geometry.ts";
 import { measureOpening } from "../manufacturing/opening.ts";
 import { constructRound, opposite, positive } from "./feature.ts";
-import { clearanceLower, socketReserveMm, storeFeature } from "./feature-storage.ts";
+import { clearanceLower, readStoredFeature, socketReserveMm, storeFeature } from "./feature-storage.ts";
+import type { LocalPart } from "./dense-local.ts";
 import type { Attachment } from "./index.ts";
 import { boundary, frame, type Axis } from "./seat.ts";
 
@@ -67,7 +68,10 @@ function seamDepth(foot: Mesh, axis: Axis, seam: Axis) {
 /** Only for a measured mount and the exact closed operand from separateFoot.
  * The seat is shared intentionally. New profiles reference the exact datum;
  * conversion uncertainty applies to the retained mount skin, not the insert. */
-export function fitFoot(mount: Mesh, foot: Mesh, seam: Axis, plan: Attachment, conversionErrorMm: number) {
+export function fitFoot(
+  mount: Mesh, foot: Mesh, seam: Axis, plan: Attachment, conversionErrorMm: number,
+  retained?: readonly [LocalPart, LocalPart],
+) {
   positive(plan.clearanceMm);
   if (!validSurfaceError(conversionErrorMm)) throw new RangeError("Invalid conversion allowance");
   for (const stock of [mount, foot]) {
@@ -75,8 +79,26 @@ export function fitFoot(mount: Mesh, foot: Mesh, seam: Axis, plan: Attachment, c
   }
   const depth = seamDepth(foot, plan.axis, seam);
   const reserve = plan.clearanceMm + socketReserveMm;
+  const [first, second] = retained ? reuseFit(retained, plan) : constructFit(mount, foot, plan, reserve);
+  return checkStoredFit(first, second, plan, depth, reserve, conversionErrorMm);
+}
+
+function constructFit(mount: Mesh, foot: Mesh, plan: Attachment, reserve: number) {
   const { a, b } = constructRound(mount, foot, { ...plan, clearanceMm: reserve });
-  const first = storeFeature(a), second = storeFeature(b);
+  return [storeFeature(a), storeFeature(b)] as const;
+}
+
+function reuseFit(parts: readonly [LocalPart, LocalPart], plan: Attachment) {
+  return parts.map(({ bytes, stock }) => {
+    if (!stock) throw new RangeError("Missing retained fit layout");
+    // Two wall triangles per side and sides minus two for the end cap.
+    return readStoredFeature(bytes, stock, 3 * plan.sides - 2, plan.maxFaces);
+  }) as [Stored, Stored];
+}
+
+function checkStoredFit(
+  first: Stored, second: Stored, plan: Attachment, depth: number, reserve: number, conversionErrorMm: number,
+) {
   checkSeat(first.stock, plan.axis);
   checkSeat(second.stock, plan.axis);
   const socketDepth = plan.depthMm + (plan.kind === "pin" ? reserve + 4 * roundingMm : 0);
@@ -93,6 +115,7 @@ export function fitFoot(mount: Mesh, foot: Mesh, seam: Axis, plan: Attachment, c
   return {
     mount: { bytes: first.bytes, volumeMm3: first.volumeMm3, wallLowerMm: mountWall, ...fit.first },
     foot: { bytes: second.bytes, wallLowerMm: footWall, ...socket },
+    layouts: [first.layout, second.layout] as const,
     clearanceLowerMm: fit.clearanceLowerMm,
   };
 }
