@@ -6,7 +6,8 @@ export interface Observation {
   /** Origin, positive Z endpoint and positive X calibration mark, in source units. */
   readonly anchors: readonly [Point, Point, Point];
   readonly units: "mm" | "cm" | "in";
-  readonly scale: number;
+  /** Null requests calibration from confirmed dimensions, never unit inference. */
+  readonly scale: number | null;
 }
 
 export interface HandlePlan {
@@ -62,14 +63,16 @@ function cross(a: Point, b: Point): Point {
 }
 
 function frame({ anchors, units, scale }: Observation, plan: HandlePlan) {
-  if (!finite(scale)) throw new RangeError("Invalid scale");
-  const mmPerUnit = { mm: 1, cm: 10, in: 25.4 }[units] * scale;
-  if (!finite(mmPerUnit)) throw new RangeError("Invalid scale");
   if (anchors.length !== 3) throw new RangeError("Expected three anchors");
-  const [origin, end, mark] = anchors;
-  checked(origin);
-  const axis = delta(checked(end), origin, mmPerUnit);
-  const radial = delta(checked(mark), origin, mmPerUnit);
+  const [origin, end, mark] = [checked(anchors[0]), checked(anchors[1]), checked(anchors[2])];
+  const nominal = { mm: 1, cm: 10, in: 25.4 }[units];
+  // Solve one scalar from the axial measurement. The independent radial
+  // mark must then agree; do not average two conflicting calibrations.
+  const correction = scale === null ? plan.lengthMm / Math.hypot(...delta(end, origin, nominal)) : scale;
+  const mmPerUnit = nominal * correction;
+  if (!finite(correction) || !finite(mmPerUnit)) throw new RangeError("Invalid scale");
+  const axis = delta(end, origin, mmPerUnit);
+  const radial = delta(mark, origin, mmPerUnit);
   const z = unit(axis), y = unit(cross(z, radial)), x = unit(cross(y, z));
   const axialError = Math.abs(Math.hypot(...axis) - plan.lengthMm);
   const markError = Math.hypot(dot(radial, x) - plan.calibrationMm, dot(radial, z));
@@ -80,7 +83,8 @@ function frame({ anchors, units, scale }: Observation, plan: HandlePlan) {
   const transform = [x, y, z].flatMap(row => [
     ...row.map(n => n * mmPerUnit), -dot(row, origin) * mmPerUnit,
   ]);
-  return { place, transform, residualMm: Math.max(axialError, markError) };
+  return { place, transform, residualMm: Math.max(axialError, markError),
+    scale: correction, scaleSource: scale === null ? "calibrated" as const : "provided" as const };
 }
 
 export function position(plan: HandlePlan, cell: number, radius: number): Point {
@@ -103,12 +107,12 @@ function sample(plan: HandlePlan, point: Point, index: number, observation: stri
 
 export function register(observation: Observation, plan: HandlePlan) {
   const { data, id } = observation;
-  const { place, residualMm, transform } = frame(observation, plan);
+  const { place, ...calibration } = frame(observation, plan);
   if ("points" in data) {
     if (observation.units !== "mm") throw new RangeError("Mesh already in mm");
     triangles(data);
   }
   const raw = "points" in data ? data.points : data;
   const samples = Array.from(raw, (p, i) => sample(plan, place(p), i, id));
-  return { id, residualMm, samples, transform, units: observation.units, scale: observation.scale };
+  return { id, samples, units: observation.units, ...calibration };
 }

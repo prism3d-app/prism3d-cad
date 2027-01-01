@@ -22,13 +22,17 @@ else console.log(result.registration, result.repairs, result.inferredFaces);
 
 - Each view has a unique stable `id`, a `Point[]` or an open strip
   [analysis mesh](analysis.md), explicit `units` (`mm`, `cm`, `in`) and a
-  positive dimensionless `scale` correction. A mesh already uses mm.
+  positive dimensionless `scale` correction or `scale: null` to calibrate
+  it. A mesh already uses mm. Omitting units or scale is not calibration.
   Keep the original observations, source uncertainty, files and permissions
   with the caller. No upload, mutation or replacement occurs.
 - Specify three confirmed anchors in source coordinates: origin, end on
   the +Z axis and a +X mark at the base plane. The first two define the
-  axis; the mark fixes the right-handed orientation. Require agreement with
-  both known distances. `registration` gives units, scale, row-major 3 × 4
+  axis; the mark fixes the right-handed orientation. When the correction
+  is unknown, solve it from the confirmed axial length and require the
+  independent radial mark to agree in length and lie in the base plane.
+  Do not average conflicting dimensions. `registration` gives units,
+  scale and its source (`provided` or `calibrated`), the row-major 3 × 4
   source-to-design-mm transform (includes scaling), worst anchor residual
   in mm and accepted overlap cell count with prior views (zero on the
   first). Never apply this transform to an already reconstructed output.
@@ -78,6 +82,20 @@ has a missing centre sample, an outlier and overlapping translated and rotated
 mm/cm views. It checks the reconstructed handle against independent profile
 dimensions. Negative cases include a missing strip face, conflicting scale,
 noise, a thin station and a failed budget followed by a successful retry.
+
+The [packed mixed-view recovery](../browser/scan-recovery.mjs) for
+[#92](https://github.com/prism3d-app/prism3d-cad/issues/92) uses an
+irregular open mesh strip and a noisy translated cloud rotated about two
+axes. It recovers an unknown `1.25` correction, rejects a radial outlier,
+and recovers one explicitly approved missing interior cell. The reader
+independently checks the raw sample references, registered points and
+inferred-triangle mask. A conflicting calibration, degenerate anchors,
+sparse overlap, unapproved dropout and a one-sample-short budget refuse
+without output. The host terminates a disposable worker and cold retries
+from unchanged observations; both successful replies are identical.
+The report identifies the 105-sample, 168-face fixture by digest and
+records worker and round-trip times. Its sample residual is not a
+bound on the unmeasured original grip.
 
 ## Fit two measured mounting bores
 
