@@ -35,7 +35,7 @@ function validPoint(point: Point) {
   return Array.isArray(point) && point.length === 3 && Array.from(point).every(n => Number.isFinite(n) && Math.abs(n) <= 1e6);
 }
 
-function validWitness({ observation, index, point }: Witness) {
+export function validWitness({ observation, index, point }: Witness) {
   return identifier(observation) && Number.isSafeInteger(index) && index >= 0 && validPoint(point);
 }
 

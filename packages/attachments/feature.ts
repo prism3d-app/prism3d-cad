@@ -8,7 +8,6 @@ export function positive(...values: number[]) {
   if (!values.every(x => Number.isFinite(x) && x > 0 && x <= 1e6)) throw new RangeError("Invalid dimensions");
 }
 
-type Seat = ReturnType<typeof seat>;
 type Profile = readonly Point[];
 
 export function opposite({ name, origin, direction: [x, y, z] }: Axis): Axis {
@@ -45,10 +44,9 @@ function support(p: Point, q: Point, profile: Profile) {
   return index;
 }
 
-function annulus({ loop, stock, basis }: Seat, profile: Profile) {
-  const outer = loop.map(i => basis.local(stock.points[i]!));
+export function annulus(loop: readonly number[], outer: Profile, profile: Profile, offset: number) {
   const stop = outer.map((p, i) => support(p, outer[(i + 1) % loop.length]!, profile));
-  const offset = stock.points.length, indices: number[] = [];
+  const indices: number[] = [];
   let remaining = profile.length;
   loop.forEach((p, i) => {
     const next = (i + 1) % loop.length;
@@ -66,9 +64,9 @@ function annulus({ loop, stock, basis }: Seat, profile: Profile) {
   return indices;
 }
 
-function featureMesh({ basis }: Seat, profile: Profile, offset: number) {
+export function featureMesh(world: (point: Point) => Point, profile: Profile, offset: number) {
   const n = profile.length;
-  const points = [...profile.map(basis.world), ...profile.map(([x, y]) => basis.world([x, y, offset]))];
+  const points = [...profile.map(world), ...profile.map(([x, y]) => world([x, y, offset]))];
   const indices: number[] = [];
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
@@ -86,8 +84,8 @@ export function makeFeature(
   const cut = seat(mesh, axis, split, maxFaces);
   const { stock, loop } = cut;
   checkBudget(stock.indices.length / 3 + loop.length + 4 * profile.length - 2, maxFaces);
-  const ring = annulus(cut, profile);
-  const { sides, skin } = featureMesh(cut, profile, offset);
+  const ring = annulus(loop, loop.map(i => cut.basis.local(stock.points[i]!)), profile, stock.points.length);
+  const { sides, skin } = featureMesh(cut.basis.world, profile, offset);
   const indices = [...stock.indices, ...ring, ...skin.indices.map(i => i + stock.points.length)];
   const body = solid({ ...stock, indices, points: [...stock.points, ...skin.points] }, maxFaces);
   // All external faces except the intentionally opened seat. Check the ends
