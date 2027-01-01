@@ -61,14 +61,25 @@ export function snapshotLocal<K extends DenseLimits>(
     budget: { ...budget, inputBytes: budget.inputBytes - retainedBytes, outputBytes: budget.outputBytes - retentionBytes } } as const;
 }
 
-function priorBytes({ approved, from, outputs }: NonNullable<DenseLocalOptions["prior"]>, current: Figure) {
-  if (!sameFigure(from, approved.figure) || current.id !== from.id
-    || current.revision === from.revision || current.sha256 === from.sha256) return null;
+function isRemoteRevision(current: Figure, from: Figure) {
+  return current.id === from.id && current.revision !== from.revision && current.sha256 !== from.sha256;
+}
+
+function boundedBlobs(outputs: readonly DenseLocalBlob[], ports: readonly Port[]) {
   if (!Array.isArray(outputs) || outputs.length < 1 || outputs.length > 2) return null;
-  if (!Array.isArray(approved.ports) || approved.ports.length !== outputs.length) return null;
+  if (!Array.isArray(ports) || ports.length !== outputs.length) return null;
   const blobs = outputs.map(output => output.data);
   if (!blobs.every(blob => blob instanceof Blob && blob.size >= 8 && blob.size <= maxMeshBytes)) return null;
   return blobs.reduce((bytes, blob) => bytes + blob.size, 0);
+}
+
+function priorBytes({ approved, from, outputs }: NonNullable<DenseLocalOptions["prior"]>, current: Figure) {
+  if (!sameFigure(from, approved.figure) || !isRemoteRevision(current, from)) return null;
+  return boundedBlobs(outputs, approved.ports);
+}
+
+export function localReservation<T extends DenseLimits>(reservation: T, retainedBytes: number, retentionBytes: number) {
+  return { ...reservation, inputBytes: reservation.inputBytes + retainedBytes, outputBytes: reservation.outputBytes + retentionBytes };
 }
 
 export async function denseLocalKey(

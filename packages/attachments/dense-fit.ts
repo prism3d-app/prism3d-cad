@@ -7,7 +7,7 @@ import {
 } from "./dense-source.ts";
 import { placeMesh, validAssemblyAxes, type AssemblyAxes } from "./dense-pose.ts";
 import {
-  denseLocalKey, localMismatch, readLocal, retainLocal, snapshotLocal, type DenseLocalOptions, type LocalPart,
+  denseLocalKey, localMismatch, localReservation, readLocal, retainLocal, snapshotLocal, type DenseLocalOptions,
 } from "./dense-local.ts";
 import { fitFoot } from "./round-fit.ts";
 import { separateFoot } from "./seam.ts";
@@ -44,6 +44,24 @@ function cappedPartBytes(plan: DenseFitPlan) {
   return 8 + 48 * plan.attachment.maxFaces;
 }
 
+async function fitLocal(plan: DenseFitPlan, options: DenseLocalOptions | undefined, mount: Uint8Array<ArrayBuffer>, foot: Mesh) {
+  if (!options) return { ok: true } as const;
+  const key = await fitKey(plan, options, mount, foot);
+  if (!options.prior) return { ok: true, key } as const;
+  const parts = await readLocal(options.prior, key, [plan.mount.id, plan.figure.id], cappedPartBytes(plan));
+  return parts ? { ok: true, key, parts: [parts[0]!, parts[1]!] as const } as const : localMismatch;
+}
+
+async function retainedFit(plan: DenseFitPlan, options: DenseLocalOptions | undefined, key: string | undefined,
+  pair: ReturnType<typeof fitFoot>) {
+  if (!key) return {};
+  const retained = await retainLocal(plan, key, [
+    { id: plan.mount.id, bytes: pair.mount.bytes, stock: pair.layouts[0] },
+    { id: plan.figure.id, bytes: pair.foot.bytes, stock: pair.layouts[1] },
+  ], options?.prior?.approved);
+  return { retained };
+}
+
 async function fit(
   inputs: DenseInputs, plan: DenseFitPlan, retention: Extract<ReturnType<typeof snapshotLocal<DenseFitLimits>>, { ok: true }>,
 ) {
@@ -54,24 +72,17 @@ async function fit(
   const source = separateFoot(placeMesh(figureBytes, plan.assemblyAxes), plan.seam, { ...inspectionLimits,
     projectedPairs: budget.projectedPairs, candidatePairs: budget.candidatePairs });
   const mountBytes = placeMesh(new Uint8Array(await mount.data.arrayBuffer()), plan.assemblyAxes);
-  const key = options && await fitKey(plan, options, mountBytes, source.foot);
-  const cached = key && options?.prior
-    ? await readLocal(options.prior, key, [plan.mount.id, plan.figure.id], cappedPartBytes(plan)) : undefined;
-  if (options?.prior && !cached) return localMismatch;
+  const local = await fitLocal(plan, options, mountBytes, source.foot);
+  if (!local.ok) return local;
   const pair = fitFoot(decodeMesh(mountBytes, 0), source.foot, plan.seam, plan.attachment, mount.surfaceErrorMm,
-    cached as readonly [LocalPart, LocalPart] | undefined);
+    local.parts);
   const figure = source.restore(pair.foot.bytes);
   const parts = [
     await densePart(plan.mount.id, pair.mount),
     await densePart(plan.figure.id, { ...pair.foot, bytes: figure.bytes, volumeMm3: figure.volumeMm3 }),
   ] as const;
-  const retained = key && await retainLocal(plan, key, [
-    { id: plan.mount.id, bytes: pair.mount.bytes, stock: pair.layouts[0] },
-    { id: plan.figure.id, bytes: pair.foot.bytes, stock: pair.layouts[1] },
-  ], options?.prior?.approved);
-  return { ok: true, plan, parts, ...(retained ? { retained } : {}), clearanceLowerMm: pair.clearanceLowerMm,
-    reservation: { ...reservation, inputBytes: reservation.inputBytes + retainedBytes,
-      outputBytes: reservation.outputBytes + retentionBytes },
+  return { ok: true, plan, parts, ...await retainedFit(plan, options, local.key, pair), clearanceLowerMm: pair.clearanceLowerMm,
+    reservation: localReservation(reservation, retainedBytes, retentionBytes),
     work: { source: source.work, restored: figure.work } } as const;
 }
 

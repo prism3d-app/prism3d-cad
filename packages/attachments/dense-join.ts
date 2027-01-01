@@ -7,7 +7,7 @@ import type { Part } from "../manufacturing/contract.ts";
 import { matchesPose } from "../manufacturing/plan.ts";
 import { certifyOverlap } from "./dense-overlap.ts";
 import { bindDense, denseLimits, densePart, denseRequest, guardedDense, type DenseInputs, type DenseSources } from "./dense-source.ts";
-import { denseLocalKey, localMismatch, readLocal, retainLocal, snapshotLocal, type DenseLocalOptions } from "./dense-local.ts";
+import { denseLocalKey, localMismatch, localReservation, readLocal, retainLocal, snapshotLocal, type DenseLocalOptions } from "./dense-local.ts";
 import { separateFoot } from "./seam.ts";
 
 export const denseJoinLimits = Object.freeze({ ...denseLimits, ...booleanLimits });
@@ -128,6 +128,19 @@ async function retainedUnion(
   return parts ? { ok: true, bytes: parts[0]!.bytes, union } as const : localMismatch;
 }
 
+async function joinLocal(
+  plan: DenseJoinPlan, operands: Operands, budget: DenseJoinLimits, evaluate: Evaluate,
+  signal: AbortSignal, options: DenseLocalOptions | undefined,
+) {
+  const recipe = await unionRecipe(plan, operands);
+  const controls = [recipe.outputs[0]!.id, JSON.stringify(recipe.pins), recipe.toleranceMm,
+    plan.overlap.centre, plan.overlap.radiusMm, plan.output.volumeToleranceMm3];
+  const key = options && await denseLocalKey(plan, options, [recipe.inputs[0]!.sha256, recipe.inputs[1]!.sha256], "join", controls);
+  const local = key && options?.prior
+    ? await retainedUnion(options.prior, key, recipe, budget) : await execute(recipe, operands, budget, evaluate, signal);
+  return { local, key };
+}
+
 async function join(
   inputs: DenseInputs, plan: DenseJoinPlan, budget: DenseJoinLimits, evaluate: Evaluate, signal: AbortSignal,
   retention: Extract<ReturnType<typeof snapshotLocal<DenseJoinLimits>>, { ok: true }>,
@@ -136,13 +149,8 @@ async function join(
   const prepared = await prepare(inputs, plan, budget);
   if (!prepared.ok) return prepared;
   const { operands, reservation, source } = prepared;
-  const recipe = await unionRecipe(plan, operands);
   const { options, retainedBytes, retentionBytes } = retention;
-  const controls = [recipe.outputs[0]!.id, JSON.stringify(recipe.pins), recipe.toleranceMm,
-    plan.overlap.centre, plan.overlap.radiusMm, plan.output.volumeToleranceMm3];
-  const key = options && await denseLocalKey(plan, options, [recipe.inputs[0]!.sha256, recipe.inputs[1]!.sha256], "join", controls);
-  const local = key && options?.prior
-    ? await retainedUnion(options.prior, key, recipe, budget) : await execute(recipe, operands, budget, evaluate, signal);
+  const { local, key } = await joinLocal(plan, operands, budget, evaluate, signal, options);
   if (!local.ok) return local;
   if (signal.aborted) return cancelled();
   const restored = source.restore(local.bytes);
@@ -151,8 +159,7 @@ async function join(
   const retained = key && await retainLocal(plan, key, [{ id: part.id, bytes: local.bytes }], options?.prior?.approved, local.union);
   if (signal.aborted) return cancelled();
   return { ok: true, plan, part, union: local.union, ...(retained ? { retained } : {}),
-    reservation: { ...reservation, inputBytes: reservation.inputBytes + retainedBytes,
-      outputBytes: reservation.outputBytes + retentionBytes },
+    reservation: localReservation(reservation, retainedBytes, retentionBytes),
     work: { source: source.work, restored: restored.work, operandBytes: operands.map(p => p.size) } } as const;
 }
 
