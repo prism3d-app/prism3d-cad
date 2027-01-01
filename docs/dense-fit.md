@@ -10,13 +10,22 @@ operation, not an editor or a manufacturing receipt.
 
 Run once in a host-owned disposable worker. Use the exact original mount
 B-rep, its completed [measured conversion](tessellation.md), and the full
-packed figure in **assembled design millimetres**. `DenseFitPlan` names
+packed figure in a common **design-millimetre** frame. `DenseFitPlan` names
 the mount and figure and binds their revisions, figure digest, conversion
 invocation, exact conversion recipe/build pins, measured error, and
 independently selected output identity, mesh digest and pose landmarks.
-The original mount bytes must still match the conversion recipe. The
-function does not tessellate, infer placement, or transform the conversion
-a second time.
+The original mount bytes must still match the conversion recipe.
+
+By default the common frame is already assembled. To rotate it, set
+`assemblyAxes` to a right-handed signed permutation: `[3, 2, -1]` maps
+`(x, y, z)` to `(z, y, -x)`, a +90° turn about Y. Convert first in a frame
+supported by #90 (design mm or translation-only local mm). Keep the
+conversion receipt and its landmarks in that frame. `fitDense` checks the
+sources and receipt there, then rotates only the private packed snapshots,
+once. This permutation adds no float32 rounding. No arbitrary angles,
+reflections, extra translation, or inferred alignment are accepted.
+Declare the seat and collar in **assembled design millimetres**, even
+when the input geometry is not yet in that frame.
 
 Supply the oriented seat through the attachment plan and the authored
 ordered collar as `seam`. The collar is above the attachment, in the
@@ -32,8 +41,10 @@ the collar, which bounds its distance to the untouched detail.
 The operation removes the temporary closure, restores the original
 triangles above the collar, and inspects the complete stored shell.
 Success returns exactly two parts, identified by the plan's mount and
-figure IDs, with stored mesh bytes/digests and measured fit. The result
-echoes the snapshotted plan. No cutter, cap or partial result is returned.
+figure IDs, with stored mesh bytes/digests and measured fit. For a pin,
+the mount owns the integral projection and the figure owns the socket.
+Resolve both IDs against the retained plan, not by enumeration order.
+The result echoes the snapshotted plan. No cutter, cap or partial result is returned.
 The host must recheck the current sources, authority and plan before
 adopting both parts together. The worker cannot make that decision.
 
@@ -52,7 +63,8 @@ acquires authority from the existence of a fit result. Joined dense
 composition, reusable local results, general alignments, protected
 topology changes and the trusted native manufacturing handoff remain
 separate work. The low-face manufacturing validator checks the converted
-mount only; it does not certify the dense restored mesh for Slicer.
+mount only; it does not validate the pin/socket assembly or certify the
+dense restored mesh for Slicer.
 
 To produce one connected part instead of a detachable pair, see
 [joining a dense sculpt](dense-join.md).
@@ -68,3 +80,16 @@ output byte-identical. Widening the B-rep mount from 20 to 22 mm leaves the
 figure output byte-identical. Changing the fit allowance updates both
 parts. Stale input, a reversed collar, protection, one-byte-over budget
 and cancellation are checked before a fresh retry.
+
+The same unmodified sources also exercise a quarter-turn with opposed
+magnet pockets and with an integral mount pin. The independent reader
+checks stored landmarks and every retained triangle, each opening along its
+whole profile, blind depth, remaining wall, and radial and pin-end
+clearance. The wall bound includes measured mount conversion error; the
+stored geometry bounds include float32 allowance. Insert diameter and
+radial allowance change independently. An off-seat tangent and an
+obstruction are refused, as are insufficient wall and an aggregate
+inspection budget one pair short. After cancellation, fresh results match
+all bytes and measurements by role, including when both declarations and
+result enumeration are reordered. The packed caller rejects missing,
+duplicate, swapped and stale role bindings without adopting a partial pair.

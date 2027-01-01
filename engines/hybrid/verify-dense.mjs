@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
 export function stored({ sha256, bytes }) {
-  const data = Uint8Array.from(bytes);
+  const data = typeof bytes === "string" ? Buffer.from(bytes, "base64") : Uint8Array.from(bytes);
   assert.equal(createHash("sha256").update(data).digest("hex"), sha256);
-  const view = new DataView(data.buffer);
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const vertices = view.getUint32(0, true), faces = view.getUint32(4, true);
   assert.equal(data.length, 8 + 12 * (vertices + faces));
   const points = Array.from({ length: vertices }, (_, i) =>
