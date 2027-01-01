@@ -7,6 +7,7 @@ import type { Part } from "../manufacturing/contract.ts";
 import { matchesPose } from "../manufacturing/plan.ts";
 import { certifyOverlap } from "./dense-overlap.ts";
 import { bindDense, denseLimits, densePart, denseRequest, guardedDense, type DenseInputs, type DenseSources } from "./dense-source.ts";
+import { denseLocalKey, localMismatch, localReservation, readLocal, retainLocal, snapshotLocal, type DenseLocalOptions } from "./dense-local.ts";
 import { separateFoot } from "./seam.ts";
 
 export const denseJoinLimits = Object.freeze({ ...denseLimits, ...booleanLimits });
@@ -115,31 +116,70 @@ function validJoined({ mesh, volumeMm3 }: ReturnType<ReturnType<typeof separateF
   return Math.abs(volumeMm3 - plan.output.volumeMm3) <= plan.output.volumeToleranceMm3 && matchesPose(mesh, plan.output.pose);
 }
 
+async function retainedUnion(
+  prior: NonNullable<DenseLocalOptions["prior"]>, key: string, recipe: Recipe, budget: DenseJoinLimits,
+) {
+  const [port] = prior.approved.ports;
+  const union = prior.approved.union;
+  const recipeSha256 = await sha256(new TextEncoder().encode(JSON.stringify(recipe)));
+  if (!union || !port || !identifier(union.id) || union.recipeSha256 !== recipeSha256
+    || union.outputSha256 !== port.sha256 || union.bytes !== port.bytes) return localMismatch;
+  const parts = await readLocal(prior, key, [recipe.outputs[0]!.id], Math.min(budget.resultBytes, maxMeshBytes));
+  return parts ? { ok: true, bytes: parts[0]!.bytes, union } as const : localMismatch;
+}
+
+async function joinLocal(
+  plan: DenseJoinPlan, operands: Operands, budget: DenseJoinLimits, evaluate: Evaluate,
+  signal: AbortSignal, options: DenseLocalOptions | undefined,
+) {
+  const recipe = await unionRecipe(plan, operands);
+  const controls = [recipe.outputs[0]!.id, JSON.stringify(recipe.pins), recipe.toleranceMm,
+    plan.overlap.centre, plan.overlap.radiusMm, plan.output.volumeToleranceMm3];
+  const key = options && await denseLocalKey(plan, options, [recipe.inputs[0]!.sha256, recipe.inputs[1]!.sha256], "join", controls);
+  const local = key && options?.prior
+    ? await retainedUnion(options.prior, key, recipe, budget) : await execute(recipe, operands, budget, evaluate, signal);
+  return { local, key };
+}
+
+async function retainedJoin(
+  plan: DenseJoinPlan, key: string | undefined, options: DenseLocalOptions | undefined,
+  bytes: Uint8Array<ArrayBuffer>, union: Extract<Awaited<ReturnType<typeof unionOutput>>, { ok: true }>["union"],
+) {
+  if (!key) return {};
+  return { retained: await retainLocal(plan, key, [{ id: plan.output.id, bytes }], options?.prior?.approved, union) };
+}
+
 async function join(
   inputs: DenseInputs, plan: DenseJoinPlan, budget: DenseJoinLimits, evaluate: Evaluate, signal: AbortSignal,
+  retention: Extract<ReturnType<typeof snapshotLocal<DenseJoinLimits>>, { ok: true }>,
 ) {
   if (signal.aborted) return cancelled();
   const prepared = await prepare(inputs, plan, budget);
   if (!prepared.ok) return prepared;
   const { operands, reservation, source } = prepared;
-  const recipe = await unionRecipe(plan, operands);
-  const local = await execute(recipe, operands, budget, evaluate, signal);
+  const { options, retainedBytes, retentionBytes } = retention;
+  const { local, key } = await joinLocal(plan, operands, budget, evaluate, signal, options);
   if (!local.ok) return local;
   if (signal.aborted) return cancelled();
   const restored = source.restore(local.bytes);
   if (!validJoined(restored, plan)) return { ok: false, reason: "joined-evidence" } as const;
   const part = await densePart(plan.output.id, { bytes: restored.bytes, volumeMm3: restored.volumeMm3 });
+  const retained = await retainedJoin(plan, key, options, local.bytes, local.union);
   if (signal.aborted) return cancelled();
-  return { ok: true, plan, part, union: local.union, reservation,
+  return { ok: true, plan, part, union: local.union, ...retained,
+    reservation: localReservation(reservation, retainedBytes, retentionBytes),
     work: { source: source.work, restored: restored.work, operandBytes: operands.map(p => p.size) } } as const;
 }
 
 /** Caller authorizes and disposes the local evaluation, and owns result adoption. */
 export async function joinDense(
   inputs: DenseInputs, request: DenseJoinPlan, limits: DenseJoinLimits, evaluate: Evaluate, signal: AbortSignal,
+  options?: DenseLocalOptions,
 ) {
   return guardedDense(async () => {
     const admitted = denseRequest(inputs, request, limits, denseJoinLimits, validJoin);
-    return admitted.ok ? join(admitted.inputs, admitted.plan, admitted.budget, evaluate, signal) : admitted;
+    if (!admitted.ok) return admitted;
+    const retention = snapshotLocal(options, admitted.plan, admitted.budget, Math.min(admitted.budget.resultBytes, maxMeshBytes));
+    return retention.ok ? join(admitted.inputs, admitted.plan, retention.budget, evaluate, signal, retention) : retention;
   });
 }

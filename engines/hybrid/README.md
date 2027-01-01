@@ -9,6 +9,7 @@ bun run test:manifold
 bun run test:hybrid
 bun run test:hybrid --join
 bun run test:hybrid --rotated
+bun run test:hybrid --reuse
 ```
 
 The second test reuses the [locked Manifold bridge](../manifold/README.md)
@@ -67,6 +68,11 @@ an integral mount pin with a figure socket after a right-handed
 quarter-turn. The [stored-byte reader](verify-rotated-fit.mjs) checks
 assembled landmarks, dimensions, retained surfaces, seat contact,
 identity after reorder, and recovery in a separate isolated run.
+
+`--reuse` checks [caller-retained local results](../../docs/dense-reuse.md)
+against independent cold evaluations for a joined shell and both rotated
+detachable fits. It checks stale bindings, final geometry after a remote
+edit, cancellation and recovery. It does not introduce a persistent session.
 
 The JSON report records engine, adapter and fixture
 package hashes, Chromium version, platform, measurements, refusals and

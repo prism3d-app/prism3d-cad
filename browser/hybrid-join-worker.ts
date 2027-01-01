@@ -7,7 +7,7 @@ import { encode } from "./hybrid-fixture.ts";
 
 type Join = Parameters<typeof joinDense>;
 type Mode = "run" | "cancel" | "stale" | "extra-shell";
-type Request = { args: [Join[0], Join[1], Join[2]]; mode: Mode; module: Blob };
+type Request = { args: [Join[0], Join[1], Join[2]]; mode: Mode; module: Blob; options?: Join[5] };
 
 async function separateShell(result: Extract<Result, { ok: true }>) {
   const port = result.outputs[0]!;
@@ -47,7 +47,7 @@ async function exercise(request: Request) {
     if (mode === "stale") return { ...reply, provenance: { ...reply.provenance, recipeSha256: "0".repeat(64) } };
     if (mode === "extra-shell") return separateShell(reply);
     return reply;
-  }, signal);
+  }, signal, request.options);
   return { result, dispatches };
 }
 

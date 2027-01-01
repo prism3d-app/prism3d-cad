@@ -59,15 +59,15 @@ enabled. The local stock must be within ±1,024 mm for the storage reserve.
 These counters bound work and payloads, not full process memory.
 
 A nonempty or unknown protection set cannot use this path. No body
-acquires authority from the existence of a fit result. Joined dense
-composition, reusable local results, general alignments, protected
-topology changes and the trusted native manufacturing handoff remain
-separate work. The low-face manufacturing validator checks the converted
+acquires authority from the existence of a fit result. General
+alignments and protected topology changes remain unsupported.
+The low-face manufacturing validator checks the converted
 mount only; it does not validate the pin/socket assembly or certify the
 dense restored mesh for Slicer.
 
 To produce one connected part instead of a detachable pair, see
 [joining a dense sculpt](dense-join.md).
+For an admitted remote edit, see [explicit local reuse](dense-reuse.md).
 
 ## Reproduce
 

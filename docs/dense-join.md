@@ -43,8 +43,8 @@ without welding. Check the complete stored shell, landmarks and volume
 before returning its single named output. Local invocation evidence does
 not attest to the restored mesh on its own. No cutter, cap or partial
 result is exposed. Nonempty or unknown protection requirements are
-refused; protected topology changes and local-result reuse aren't
-enabled by this operation.
+refused; protected topology changes stay unsupported. Callers can opt
+into [checked local reuse](dense-reuse.md) for an admitted remote edit.
 
 `denseJoinLimits` retains the 64 KiB per-operand, 256 KiB result and
 32 MiB local bridge caps. Full source and rebuilt-shell inspections share

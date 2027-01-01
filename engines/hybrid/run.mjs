@@ -7,6 +7,7 @@ import { checkComposition } from "./verify.mjs";
 import { checkDense, stored } from "./verify-dense.mjs";
 import { checkJoin } from "./verify-join.mjs";
 import { checkRotated, comparableRotated } from "./verify-rotated-fit.mjs";
+import { checkReuse } from "./verify-reuse.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const asset = name => readFileSync(`target/hybrid/${name}`);
@@ -17,6 +18,7 @@ const denseWorker = asset("hybrid-dense-worker.js");
 const denseCaller = asset("hybrid-dense.js");
 const joinWorker = asset("hybrid-join-worker.js");
 const joinCaller = asset("hybrid-join.js");
+const reuseCaller = asset("hybrid-reuse.js");
 const wasm = checkedBytes("boolean.wasm", asset("boolean.wasm"));
 const solidWorker = readFileSync(new URL("../occt/adapter-worker.mjs", import.meta.url));
 const conversion = readFileSync(new URL("./conversion-worker.mjs", import.meta.url));
@@ -36,6 +38,7 @@ const pins = {
   mesh: { engine: hash(wasm), adapter: hash(worker), extension: hash(Buffer.concat([caller, worker, wasm])) },
   dense: hash(Buffer.concat([denseCaller, denseWorker])),
   joined: hash(Buffer.concat([joinCaller, joinWorker, denseCaller])),
+  reuse: hash(Buffer.concat([reuseCaller, joinWorker, denseWorker])),
 };
 
 async function exercise({ solid, mesh, converter }) {
@@ -61,6 +64,14 @@ async function exerciseRotated({ converter }) {
   return denseRotated(mount);
 }
 
+async function exerciseReuse({ converter, mesh, reuse }) {
+  const { denseMounts } = await import("/curved.mjs");
+  const { denseReuse } = await import("/hybrid-reuse.js");
+  const [mount] = await denseMounts(converter);
+  const [cold] = await denseMounts(converter);
+  return denseReuse(mount, cold, mesh, reuse);
+}
+
 async function cold(browser, run) {
   const page = await browser.newPage({ offline: true });
   const origin = "https://hybrid.invalid";
@@ -73,6 +84,7 @@ async function cold(browser, run) {
     ["conversion-worker.mjs", conversion], ["curved.mjs", curved],
     ["hybrid-dense.js", denseCaller], ["hybrid-dense-worker.js", denseWorker],
     ["hybrid-join.js", joinCaller], ["hybrid-join-worker.js", joinWorker],
+    ["hybrid-reuse.js", reuseCaller],
     ["boolean-worker.js", worker], ["boolean.wasm", wasm]]) {
     const contentType = name.endsWith(".wasm") ? "application/wasm" : "text/javascript";
     await page.route(`${origin}/${name}`, route => route.fulfill({ contentType, body }));
@@ -104,6 +116,7 @@ function compareReplay(mode, results, replay) {
 function reportFor(mode, results) {
   if (mode === "join") return { kind: "dense-join", joined: checkJoin(results) };
   if (mode === "rotated") return { kind: "dense-rotated", rotated: rotatedReport(results) };
+  if (mode === "reuse") return { kind: "dense-reuse", reuse: checkReuse(results) };
   return { kind: "hybrid-composition", ...checkComposition(results), dense: checkDense(results.dense) };
 }
 
@@ -115,8 +128,9 @@ try {
     assert.equal(browser.version(), "161.0.8219.4");
   }
   const start = performance.now();
-  const mode = process.argv.includes("--join") ? "join" : process.argv.includes("--rotated") ? "rotated" : "regular";
-  const run = { join: exerciseJoin, rotated: exerciseRotated, regular: exercise }[mode];
+  const modes = { join: exerciseJoin, rotated: exerciseRotated, reuse: exerciseReuse, regular: exercise };
+  const mode = Object.keys(modes).find(mode => process.argv.includes(`--${mode}`)) ?? "regular";
+  const run = modes[mode];
   const results = await cold(browser, run);
   const report = reportFor(mode, results);
   compareReplay(mode, results, await cold(browser, run));
