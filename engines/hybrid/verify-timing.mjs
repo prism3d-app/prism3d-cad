@@ -37,6 +37,13 @@ function measure({ cold, affected, coldConversionMs, retainedConversionMs, modul
   };
 }
 
+function checkAggregate({ inputBytes, outputBytes, faces, projectedPairs, candidatePairs }, fullOutputBytes, { source, restored }) {
+  assert.ok(inputBytes <= 1_048_576 && outputBytes <= 1_048_576 && fullOutputBytes <= outputBytes);
+  assert.ok(source.faces + restored.faces <= faces && faces <= 16_384);
+  assert.ok(source.projectedPairs + restored.projectedPairs <= projectedPairs && projectedPairs <= 64_000_000);
+  assert.ok(source.candidatePairs + restored.candidatePairs <= candidatePairs && candidatePairs <= 2_000_000);
+}
+
 function checkReservation({ payload, work }) {
   const { sourceBytes, engineBytes, retainedBytes, replacementBytes, operands, localOutputBytes, fullOutputBytes, reservations } = payload;
   const { cold, affected } = reservations;
@@ -52,12 +59,7 @@ function checkReservation({ payload, work }) {
   assert.equal(fullOutputBytes, work.restored.bytes);
   assert.equal(payload.capFaces, payload.collarVertices - 2);
   assert.equal(payload.capIndexBytes, 12 * payload.capFaces);
-  for (const { inputBytes, outputBytes, faces, projectedPairs, candidatePairs } of [cold, affected]) {
-    assert.ok(inputBytes <= 1_048_576 && outputBytes <= 1_048_576 && fullOutputBytes <= outputBytes);
-    assert.ok(work.source.faces + work.restored.faces <= faces && faces <= 16_384);
-    assert.ok(work.source.projectedPairs + work.restored.projectedPairs <= projectedPairs && projectedPairs <= 64_000_000);
-    assert.ok(work.source.candidatePairs + work.restored.candidatePairs <= candidatePairs && candidatePairs <= 2_000_000);
-  }
+  for (const reservation of [cold, affected]) checkAggregate(reservation, fullOutputBytes, work);
 }
 
 export function hybridTiming(results) {

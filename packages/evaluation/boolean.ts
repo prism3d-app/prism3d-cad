@@ -125,6 +125,22 @@ function combine(engine: Bridge, op: number, a: Uint8Array, b: Uint8Array, domai
   return result;
 }
 
+async function runLocal(
+  { recipe, sources }: BooleanRequest, approved: Blob, op: number, domain?: MeshDomain, observe?: (timing: BooleanTiming) => void,
+) {
+  const now = observe ? () => performance.now() : () => 0;
+  const start = now();
+  const a = await placed(recipe.inputs[0]!, sources[0]!, domain);
+  if (typeof a === "string") return a;
+  const b = await placed(recipe.inputs[1]!, sources[1]!, domain);
+  if (typeof b === "string") return b;
+  const setup = now();
+  const engine = await bridge(await approved.arrayBuffer(), recipe.pins.engine);
+  if (!engine) return "unavailable";
+  const profile = observe && { observe, inputMs: setup - start, setupMs: now() - setup };
+  return combine(engine, op, a, b, domain, profile);
+}
+
 /** Worker-side entry for one negotiated request. Not a loader or authorization check. */
 export async function runBoolean(
   request: BooleanRequest, approved: Blob, domain?: MeshDomain, observe?: (timing: BooleanTiming) => void,
@@ -134,16 +150,7 @@ export async function runBoolean(
   const op = operations.indexOf(recipe.operation) + 1;
   if (!op) return fail("unsupported");
   if (sources.some(source => source.size > inputLimit)) return fail("limit");
-  const start = observe ? performance.now() : 0;
-  const a = await placed(recipe.inputs[0]!, sources[0]!, domain);
-  if (typeof a === "string") return fail(a);
-  const b = await placed(recipe.inputs[1]!, sources[1]!, domain);
-  if (typeof b === "string") return fail(b);
-  const setup = observe ? performance.now() : 0;
-  const engine = await bridge(await approved.arrayBuffer(), recipe.pins.engine);
-  if (!engine) return fail("unavailable");
-  const profile = observe && { observe, inputMs: setup - start, setupMs: performance.now() - setup };
-  const data = combine(engine, op, a, b, domain, profile);
+  const data = await runLocal(request, approved, op, domain, observe);
   if (typeof data === "string") return fail(data);
   return { id, recipeSha256, ok: true, outputs: [{ ...recipe.outputs[0]!, data }] };
 }
