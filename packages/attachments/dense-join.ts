@@ -42,16 +42,16 @@ function limit(field: keyof DenseJoinLimits) {
   return { ok: false, reason: "limit", limit: field } as const;
 }
 
-async function descriptor(id: string, data: Blob): Promise<Source> {
-  return { ...design, id, bytes: data.size, representation: meshFormat, references: [],
-    sha256: await sha256(await data.arrayBuffer()) };
+function descriptor(id: string, data: Blob, digest: string): Source {
+  return { ...design, id, bytes: data.size, representation: meshFormat, references: [], sha256: digest };
 }
 
 async function unionRecipe(plan: DenseJoinPlan, sources: Operands): Promise<Recipe> {
   const [mount, foot] = sources;
+  const footDigest = await sha256(await foot.arrayBuffer());
   return {
     protocol: 1, version: 1, operation: "mesh.union", pins: plan.union.pins, toleranceMm: plan.union.toleranceMm,
-    parameters: {}, inputs: await Promise.all([descriptor(plan.mount.id, mount), descriptor(plan.figure.id, foot)]),
+    parameters: {}, inputs: [descriptor(plan.mount.id, mount, plan.mount.sha256), descriptor(plan.figure.id, foot, footDigest)],
     outputs: [{ id: plan.output.id, representation: meshFormat }],
   };
 }

@@ -102,7 +102,9 @@ function revised(bound: Awaited<ReturnType<typeof sources>>, changes: Partial<De
   return { ...bound, plan: { ...bound.plan, ...changes } };
 }
 
-async function rejected(module: Blob, bound: Awaited<ReturnType<typeof sources>>, mount: Mounted, pins: Pins) {
+async function rejected(
+  module: Blob, bound: Awaited<ReturnType<typeof sources>>, mount: Mounted, pins: Pins, operandBytes: number,
+) {
   const { inputs, plan } = bound;
   return {
     gap: await invoke(module, await sources(mount, pins, 7)),
@@ -113,7 +115,7 @@ async function rejected(module: Blob, bound: Awaited<ReturnType<typeof sources>>
     source: await invoke(module, revised(bound, { figure: { ...plan.figure, sha256: "0".repeat(64) } })),
     conversion: await invoke(module, revised(bound, { mount: { ...plan.mount, conversionId: "outdated" } })),
     protect: await invoke(module, revised(bound, { requiredProtection: ["mount/seat"] })),
-    budget: await invoke(module, bound, "run", { ...denseJoinLimits, operandBytes: 1 }),
+    budget: await invoke(module, bound, "run", { ...denseJoinLimits, operandBytes: operandBytes - 1 }),
     staleUnion: await invoke(module, { inputs, plan }, "stale"),
     extraShell: await invoke(module, bound, "extra-shell"),
     cancelled: await invoke(module, bound, "cancel"),
@@ -125,7 +127,7 @@ export async function denseJoin(original: Mounted, wider: Mounted, pins: Pins) {
   const module = await (await fetch("/boolean.wasm")).blob();
   const bound = await sources(original, pins);
   const baseline = await accept(module, bound);
-  const refusals = await rejected(module, bound, original, pins);
+  const refusals = await rejected(module, bound, original, pins, Math.max(...baseline.work.operandBytes));
   const retry = await accept(module, bound);
   const widened = await accept(module, await sources(wider, pins));
   const { figure, solid } = bound.inputs;

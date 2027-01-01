@@ -35,13 +35,15 @@ function validCollar(seam: Seam) {
   return Array.isArray(ring) && ring.length >= 3 && ring.length <= 128;
 }
 
+function validProtocol(plan: DenseSources) {
+  return plan?.version === 1 && identifier(plan.invocation) && Array.isArray(plan.requiredProtection);
+}
+
 export function denseRequest<P extends DenseSources, K extends string>(
   inputs: DenseInputs, request: P, limits: Record<K, number>, ceilings: Record<K, number>,
   supported: (plan: P) => boolean,
 ) {
-  if (request?.version !== 1 || !identifier(request.invocation) || !Array.isArray(request.requiredProtection)) {
-    return { ok: false, reason: "invalid-plan" } as const;
-  }
+  if (!validProtocol(request)) return { ok: false, reason: "invalid-plan" } as const;
   if (request.requiredProtection.length) return { ok: false, reason: "protection" } as const;
   if (!validBinding(request) || !validCollar(request.seam) || !supported(request)) {
     return { ok: false, reason: "invalid-plan" } as const;
