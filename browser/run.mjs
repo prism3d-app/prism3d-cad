@@ -9,6 +9,7 @@ import { exerciseSculpt, reportPeak } from "./sculpt.mjs";
 import { exerciseKeys } from "./keys.mjs";
 import { exerciseCorrection } from "./correction.mjs";
 import { exerciseScanRecovery } from "./scan-recovery.mjs";
+import { exerciseScanMount } from "./scan-mount.mjs";
 
 const directory = mkdtempSync(join(tmpdir(), "cad-consumer-"));
 try {
@@ -97,6 +98,7 @@ try {
     await exerciseKeys(page, origin, directory);
     await exerciseCorrection(page, origin, directory);
     console.log("Calibrated mixed-view scan recovery", await exerciseScanRecovery(page, origin, directory));
+    console.log("Checked tilted scan mount", await exerciseScanMount(page));
     console.log(`Packed CAD reference, evaluation, analysis, manufacturing, comparison and sculpt passed in Chromium ${browser.version()}`);
   } finally {
     await browser.close();

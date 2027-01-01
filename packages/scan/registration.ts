@@ -48,7 +48,7 @@ function delta(p: Point, q: Point, scale: number): Point {
   return [(p[0] - q[0]) * scale, (p[1] - q[1]) * scale, (p[2] - q[2]) * scale];
 }
 
-function dot(a: Point, b: Point) {
+export function dot(a: Point, b: Point) {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
@@ -58,7 +58,7 @@ function unit(v: Point): Point {
   return [v[0] / length, v[1] / length, v[2] / length];
 }
 
-function cross(a: Point, b: Point): Point {
+export function cross(a: Point, b: Point): Point {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 

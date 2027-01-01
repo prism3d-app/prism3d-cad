@@ -151,3 +151,68 @@ remain independent of that change.
 `bun run test:occt` also exercises the packed proposal against STEP stock:
 the fixed hole stays at x=10 mm while the other moves from x=22 to x=24.
 Both are measured in the returned B-reps, not just in the proposal.
+
+## Rebuild a tilted mount without remeshing the grip
+
+Use `fitMeasuredMount(selection, accepted)` for a design-space sketch on a
+tilted plane. Supply a named datum: three distinct references (`origin`,
+`along` and `across`) in the selected measured plane. They define the
+right-handed orientation; the fit then finds the mean seat height in
+that frame and checks all selected samples. The datum determines the
+bore direction: the tool checks near and far rims in its plane coordinates,
+not a separate free-axis cylinder solve. It refuses a poorly distributed
+rim, excessive residual or a pose inconsistent with the selected plane.
+The fit returns centres in design mm, unit axes, coverage and residuals.
+
+`accepted` is the caller's retained registry of **registered measured
+samples**, not reconstructed vertices. Use stable `{ observation, index }`
+references for the datum, plane, rims and retained-surface witnesses.
+Duplicate IDs are ambiguous and an absent ID cannot become a sample.
+The SDK checks membership, not scan authenticity: it cannot detect a
+caller who mislabels an inferred point as measured. Keep raw inputs, masks
+and calibration with the caller. Neither API guesses geometry from missing
+observations, and confirmations cannot replace insufficient evidence.
+
+`replaceMeasuredMount(grip, options, accepted)` previews both blind pockets
+on the **same** exact mesh (`errorMm: 0` describes its triangles, not scan
+accuracy). `options.mount` is the measured selection. Select two separate,
+non-touching triangle disks by `{ bore, faces }`, keyed by bore name on
+that exact grip. Each carries an old pocket inside one strictly convex
+rim on the named seat. The new pockets must point into the grip, fit
+within their rims, and satisfy the requested `minWallMm` to the retained
+stock and each other. The circular sketch is analytic; the preview
+uses an inscribed polygon with `sides` facets. It neither welds nor fits
+the untouched surface, and rechecks the rebuilt mesh for a single closed
+embedded shell. Return no partial mesh on refusal. The caller owns face
+selection and adoption; face IDs are not persistent across source edits.
+
+- `retained.fromFaces[i]` maps the original face to output face `i`.
+  These triangles have identical coordinates and winding, so their
+  surface-to-surface deviation is exactly zero. `retained.measuredUpperMm`
+  bounds the distance from each selected untouched witness to that
+  surface before and after the edit, not the unknown unmeasured grip.
+- `seatUpperMm` and each patch's `sourceUpperMm` check the selected
+  seat and bore measurements against the input grip. These and the
+  untouched samples must satisfy the independent `maxMeasuredOffsetMm`.
+  `fitted` preserves the original measurements; `sketch` reports
+  how far the proposed rims depart from them after a confirmed edit.
+- Work is limited to 8,192 registry samples, 512 references per fit
+  group, 3–128 untouched witnesses, at most 1,024 source and output
+  faces, and 8–128 facets per bore (multiples of four). No arbitrary
+  curved seams, through-bores, whole-scan conversion or print approval.
+
+Run `bun test packages/scan` and `bun run test:browser`. The packed
+[tilted fixture](../browser/scan-mount-fixture.mjs) measures a faceted,
+asymmetric grip with two noisy blind bores on a plane rotated about two
+axes. The offline worker checks an as-measured preview and a 12-to-14 mm
+spacing edit with the left bore fixed. The host measures the generated
+rim and floor vertices independently of the fit, compares all 58
+untouched triangles exactly, and checks all 73 witness identities against
+the original registry. The admitted 190-face preview bounds untouched
+sample offset below 0.00701 mm. A wrong patch, missing witness, sparse
+rim, cut beyond the seat, insufficient wall, measured deviation and
+one-face-short budget all refuse. Cancellation leaves the sources intact;
+a fresh worker returns the identical edited result. The browser report
+includes fixture and result digests plus worker and round-trip timings;
+each request has a five-second harness deadline, not an SDK latency
+guarantee.

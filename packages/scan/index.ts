@@ -5,6 +5,8 @@ import { finite, position, register, type HandlePlan, type Observation, type Sam
 
 export type { HandlePlan, Observation, Sample };
 export { fitMount, type MountSelection, type Witness } from "./fit";
+export { fitMeasuredMount, maxMountWitnesses, type MeasuredMountSelection, type MeasuredDatum, type WitnessRef } from "./measured-mount.ts";
+export { replaceMeasuredMount, type MountReplacement } from "./mount-replacement.ts";
 
 type Reason = "budget" | "invalid-input" | "alignment" | "overlap" | "noise" | "thin" | "hole" | "invalid-surface";
 function refuse(reason: Reason, cells: number[] = [], observation?: string) {
