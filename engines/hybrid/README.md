@@ -74,6 +74,10 @@ against independent cold evaluations for a joined shell and both rotated
 detachable fits. It checks stale bindings, final geometry after a remote
 edit, cancellation and recovery. It does not introduce a persistent session.
 
+See [dense composition qualification](../../docs/dense-composition-evidence.md)
+for the complete backend matrix and how to read the per-case Boolean,
+conversion, copies, full rebuild and memory evidence.
+
 The JSON report records engine, adapter and fixture
 package hashes, Chromium version, platform, measurements, refusals and
 elapsed time for both runs. CI requires Chromium 161.0.8219.4 and measures

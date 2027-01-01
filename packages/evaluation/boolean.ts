@@ -12,6 +12,16 @@ export interface MeshDomain {
   placementErrorMm: number;
 }
 
+/** Wall-clock stages inside one local bridge invocation, not the caller's end-to-end time. */
+export interface BooleanTiming {
+  readonly inputMs: number;
+  readonly setupMs: number;
+  readonly copyMs: number;
+  readonly engineMs: number;
+}
+
+type Profile = { readonly inputMs: number; readonly setupMs: number; readonly observe: (timing: BooleanTiming) => void };
+
 /** Shared protocol and bridge ABI, not a choice of geometry provider. */
 export function booleanAdapter(pins: Pins, createWorker: () => Worker, domain?: MeshDomain): Adapter {
   return {
@@ -97,31 +107,43 @@ async function bridge(bytes: ArrayBuffer, expected: string): Promise<Bridge | un
   return engine;
 }
 
-function combine(engine: Bridge, op: number, a: Uint8Array, b: Uint8Array, domain?: MeshDomain): Blob | Failure {
+function combine(engine: Bridge, op: number, a: Uint8Array, b: Uint8Array, domain?: MeshDomain, profile?: Profile): Blob | Failure {
+  const now = profile ? () => performance.now() : () => 0;
+  const start = now();
   const memory = new Uint8Array(engine.memory.buffer);
   memory.set(a, engine.operandA());
   memory.set(b, engine.operandB());
+  const writing = now();
   const size = engine.combine(op, a.length, b.length);
+  const completed = now();
   if (size <= 0) return errors[-size - 1] ?? "failed";
   if (size > outputLimit) return "limit";
   const bytes = new Uint8Array(engine.memory.buffer, engine.resultMesh(), size);
-  return domain?.check(bytes, true) ?? new Blob([bytes]);
+  const result = domain?.check(bytes, true) ?? new Blob([bytes]);
+  if (profile) profile.observe({ inputMs: profile.inputMs, setupMs: profile.setupMs,
+    copyMs: writing - start + (performance.now() - completed), engineMs: completed - writing });
+  return result;
 }
 
 /** Worker-side entry for one negotiated request. Not a loader or authorization check. */
-export async function runBoolean(request: BooleanRequest, approved: Blob, domain?: MeshDomain): Promise<Reply> {
+export async function runBoolean(
+  request: BooleanRequest, approved: Blob, domain?: MeshDomain, observe?: (timing: BooleanTiming) => void,
+): Promise<Reply> {
   const { id, recipeSha256, recipe, sources } = request;
   const fail = (reason: Failure): Reply => ({ id, recipeSha256, ok: false, reason });
   const op = operations.indexOf(recipe.operation) + 1;
   if (!op) return fail("unsupported");
   if (sources.some(source => source.size > inputLimit)) return fail("limit");
+  const start = observe ? performance.now() : 0;
   const a = await placed(recipe.inputs[0]!, sources[0]!, domain);
   if (typeof a === "string") return fail(a);
   const b = await placed(recipe.inputs[1]!, sources[1]!, domain);
   if (typeof b === "string") return fail(b);
+  const setup = observe ? performance.now() : 0;
   const engine = await bridge(await approved.arrayBuffer(), recipe.pins.engine);
   if (!engine) return fail("unavailable");
-  const data = combine(engine, op, a, b, domain);
+  const profile = observe && { observe, inputMs: setup - start, setupMs: performance.now() - setup };
+  const data = combine(engine, op, a, b, domain, profile);
   if (typeof data === "string") return fail(data);
   return { id, recipeSha256, ok: true, outputs: [{ ...recipe.outputs[0]!, data }] };
 }
