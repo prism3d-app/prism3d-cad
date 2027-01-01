@@ -10,6 +10,8 @@ type Figure = Retained["record"]["figure"];
 const hash = async (bytes: ArrayBuffer) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
   b => b.toString(16).padStart(2, "0")).join("");
 const textHash = (text: string) => hash(new TextEncoder().encode(text).buffer);
+type JoinReply = Awaited<ReturnType<typeof invokeJoin>>;
+type JoinSuccess = Extract<JoinReply["result"], { ok: true }>;
 
 function reuse(cold: DenseLocalOptions, { record, outputs }: Retained, from: Figure): DenseLocalOptions {
   return { binding: cold.binding, prior: { from, approved: record, outputs: [...outputs].reverse() } };
@@ -30,9 +32,15 @@ function refused(result: "cancelled" | { ok: boolean }) {
   return result;
 }
 
-function loadJoin(result: Awaited<ReturnType<typeof invokeJoin>>, expectedDispatches: number) {
+function loadJoin(result: JoinReply, expectedDispatches: number) {
   if (!result.result.ok || result.dispatches !== expectedDispatches) throw Error(`Wrong joined execution: ${JSON.stringify(result)}`);
   return result.result;
+}
+
+function measuredJoin(reply: JoinReply, dispatches: number) {
+  const result = loadJoin(reply, dispatches);
+  if (!reply.timing) throw Error("Missing join measurement");
+  return { result, timing: reply.timing, dispatches };
 }
 
 async function changedFoot(figure: Blob, byMm: number) {
@@ -77,6 +85,23 @@ async function joinMisses(
   };
 }
 
+function payload(
+  inputs: Awaited<ReturnType<typeof joinSources>>["inputs"], module: Blob, first: JoinSuccess, hit: JoinSuccess,
+  cold: JoinSuccess, collarVertices: number,
+) {
+  const retained = first.retained?.outputs[0]?.data.size;
+  const replacement = hit.retained?.outputs[0]?.data.size;
+  if (!inputs.conversion.ok || retained === undefined || replacement === undefined) throw Error("Missing payload evidence");
+  const capFaces = collarVertices - 2;
+  return {
+    sourceBytes: { brep: inputs.solid.size, converted: inputs.conversion.result.outputs[0]!.data.size, figure: inputs.figure.size },
+    engineBytes: module.size, retainedBytes: retained, replacementBytes: replacement,
+    collarVertices, capFaces, capIndexBytes: 12 * capFaces,
+    operands: cold.work.operandBytes, localOutputBytes: cold.union.bytes, fullOutputBytes: cold.part.bytes.byteLength,
+    reservations: { cold: cold.reservation, affected: hit.reservation },
+  };
+}
+
 async function reuseJoin(module: Blob, mount: Mounted, coldMount: Mounted, pins: Pins, options: DenseLocalOptions) {
   const base = await joinSources(mount, pins);
   const first = loadJoin(await invokeJoin(module, base, "run", denseJoinLimits, options), 1);
@@ -90,10 +115,12 @@ async function reuseJoin(module: Blob, mount: Mounted, coldMount: Mounted, pins:
   const previous = reuse(options, first.retained, base.plan.figure);
   const call = (options: DenseLocalOptions, patch?: Partial<typeof plan>) =>
     invokeJoin(module, { ...edit, plan: { ...plan, ...patch } }, "run", denseJoinLimits, options);
-  const hit = loadJoin(await call(previous), 0);
+  const affected = measuredJoin(await invokeJoin(module, edit, "run", denseJoinLimits, previous, true), 0);
+  const { result: hit } = affected;
   if (carried(hit, base.plan.invocation)?.record.key !== first.retained.record.key) throw Error("Changed join local key");
-  const cold = loadJoin(await invokeJoin(module, { inputs: { figure: tip.figure, solid: coldMount.solid,
-    conversion: coldMount.conversion }, plan: { ...plan, mount: coldMount.part } }), 1);
+  const measuredCold = measuredJoin(await invokeJoin(module, { inputs: { figure: tip.figure, solid: coldMount.solid,
+    conversion: coldMount.conversion }, plan: { ...plan, mount: coldMount.part } }, "run", denseJoinLimits, undefined, true), 1);
+  const { result: cold } = measuredCold;
   const misses = await joinMisses(call, previous, edit, base, module);
   // A new conversion of the exact same B-rep still has a different checked
   // invocation. The old local approval cannot silently bind to it.
@@ -102,7 +129,10 @@ async function reuseJoin(module: Blob, mount: Mounted, coldMount: Mounted, pins:
   const retry = loadJoin(await call(previous), 0);
   return { source: { bytes: new Uint8Array(await tip.figure.arrayBuffer()).toBase64(), sha256: tip.sha256, rotated: false },
     hit: part(hit.part), cold: part(cold.part), retry: part(retry.part), work: hit.work, coldWork: cold.work,
-    misses: { ...misses, rebound: refused(rebound.result) } };
+    misses: { ...misses, rebound: refused(rebound.result) },
+    timing: { affected: affected.timing, cold: measuredCold.timing,
+      coldDispatches: measuredCold.dispatches, affectedDispatches: affected.dispatches },
+    payload: payload(edit.inputs, module, first, hit, cold, plan.seam.ring.length) };
 }
 
 function loadFit(result: Awaited<ReturnType<typeof fit>>) {
@@ -154,9 +184,11 @@ export async function denseReuse(mount: Mounted, coldMount: Mounted, pins: Pins,
     || mount.part.recipeJson !== coldMount.part.recipeJson) throw Error("Expected an independent cold conversion of identical sources");
   const options = { binding: { builderSha256, selectionSha256: await textHash("figure/collar"),
     protectionSha256: await textHash("no-required-interfaces") } };
+  const start = performance.now();
   const module = await (await fetch("/boolean.wasm")).blob();
+  const moduleMs = performance.now() - start;
   return {
-    join: await reuseJoin(module, mount, coldMount, pins, options),
+    moduleMs, join: await reuseJoin(module, mount, coldMount, pins, options),
     magnets: await reuseFit(mount, coldMount, options, "magnets", true),
     pin: await reuseFit(mount, coldMount, options, "pin", false),
   };

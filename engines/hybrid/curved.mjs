@@ -71,18 +71,27 @@ async function convert(pins, id, source, dimensions, deflectionMm, toleranceMm, 
     volumeMm3: checked.volumeMm3, data: checked.data };
 }
 
+async function denseMount(pins, solid, i) {
+  const lengthMm = 20 + 2 * i;
+  const receipt = await conversion(pins, "mount", solid, { ...mount, lengthMm }, 0.02, 0.02, placementOf(mount, 12));
+  if (typeof receipt === "string") throw Error(`Dense mount: ${receipt}`);
+  const { converted, json } = receipt;
+  const { evidence: e } = converted;
+  return { solid, conversion: converted, part: { id: "mount", revision: `mount-${i + 1}`,
+    conversionId: e.id, recipeJson: json, sha256: e.outputSha256, surfaceErrorMm: e.surfaceErrorMm,
+    pose: [[15, 10, 0], [lengthMm + 9, 10, 0], [15, 10, 6]] } };
+}
+
 export async function denseMounts(pins) {
   const solids = await run("dense-mounts");
-  return Promise.all(solids.map(async (solid, i) => {
-    const lengthMm = 20 + 2 * i;
-    const receipt = await conversion(pins, "mount", solid, { ...mount, lengthMm }, 0.02, 0.02, placementOf(mount, 12));
-    if (typeof receipt === "string") throw Error(`Dense mount: ${receipt}`);
-    const { converted, json } = receipt;
-    const { evidence: e } = converted;
-    return { solid, conversion: converted, part: { id: "mount", revision: `mount-${i + 1}`,
-      conversionId: e.id, recipeJson: json, sha256: e.outputSha256, surfaceErrorMm: e.surfaceErrorMm,
-      pose: [[15, 10, 0], [lengthMm + 9, 10, 0], [15, 10, 6]] } };
-  }));
+  return Promise.all(solids.map((solid, i) => denseMount(pins, solid, i)));
+}
+
+export async function measuredMount(pins) {
+  const [solid] = await run("dense-mounts");
+  const start = performance.now();
+  const mount = await denseMount(pins, solid, 0);
+  return { mount, conversionMs: performance.now() - start };
 }
 
 export async function exerciseConversion(pins, solid) {

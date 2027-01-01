@@ -1,6 +1,7 @@
 import type { Point } from "@prism3d/cad/analysis";
 import { denseJoinLimits, type DenseJoinLimits, type DenseJoinPlan, type joinDense } from "@prism3d/cad/attachments";
 import type { Pins } from "@prism3d/cad";
+import type { BooleanTiming } from "@prism3d/cad/manifold";
 import { miniature, ring } from "./hybrid-dense.ts";
 import { encode } from "./hybrid-fixture.ts";
 
@@ -8,6 +9,9 @@ type Inputs = Parameters<typeof joinDense>[0];
 type Join = Awaited<ReturnType<typeof joinDense>>;
 type Mounted = Pick<Inputs, "solid" | "conversion"> & { part: DenseJoinPlan["mount"] };
 type Mode = "run" | "cancel" | "stale" | "extra-shell";
+type JoinTiming = {
+  workerMs: number; roundTripMs: number; throughUnionMs: number | null; evaluatedMs: number | null; bridge: BooleanTiming | null;
+};
 const radius = 4, x = 22, y = 17.5;
 
 async function digest(blob: Blob) {
@@ -67,21 +71,25 @@ async function sources(mount: Mounted, pins: Pins, baseZ = 5, offsetX = 0): Prom
 
 function invoke(
   module: Blob, { inputs, plan }: Awaited<ReturnType<typeof sources>>,
-  mode: Mode = "run", limits: DenseJoinLimits = denseJoinLimits, options?: Parameters<typeof joinDense>[5],
+  mode: Mode = "run", limits: DenseJoinLimits = denseJoinLimits, options?: Parameters<typeof joinDense>[5], measure = false,
 ) {
+  const start = measure ? performance.now() : 0;
   const worker = new Worker("/hybrid-join-worker.js", { type: "module" });
   let timer: number;
-  return new Promise<{ result: Join; dispatches: number }>((resolve, reject) => {
+  return new Promise<{ result: Join; dispatches: number; timing?: JoinTiming }>((resolve, reject) => {
     timer = window.setTimeout(() => reject(Error("Dense join worker timed out")), 30_000);
     worker.onmessage = ({ data }) => {
-      if (data !== "union-started") return resolve(data);
+      if (data !== "union-started") {
+        if (data.timing) data.timing.roundTripMs = performance.now() - start;
+        return resolve(data);
+      }
       if (mode === "cancel") {
         worker.terminate();
         resolve({ result: { ok: false, reason: "cancelled" }, dispatches: 1 });
       }
     };
     worker.onerror = event => reject(Error(event.message));
-    worker.postMessage({ args: [inputs, plan, limits], module, mode, options });
+    worker.postMessage({ args: [inputs, plan, limits], module, mode, options, measure });
   }).finally(() => { clearTimeout(timer); worker.terminate(); });
 }
 

@@ -8,6 +8,7 @@ import { checkDense, stored } from "./verify-dense.mjs";
 import { checkJoin } from "./verify-join.mjs";
 import { checkRotated, comparableRotated } from "./verify-rotated-fit.mjs";
 import { checkReuse } from "./verify-reuse.mjs";
+import { hybridTiming } from "./verify-timing.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const asset = name => readFileSync(`target/hybrid/${name}`);
@@ -65,11 +66,14 @@ async function exerciseRotated({ converter }) {
 }
 
 async function exerciseReuse({ converter, mesh, reuse }) {
-  const { denseMounts } = await import("/curved.mjs");
+  const { measuredMount } = await import("/curved.mjs");
   const { denseReuse } = await import("/hybrid-reuse.js");
-  const [mount] = await denseMounts(converter);
-  const [cold] = await denseMounts(converter);
-  return denseReuse(mount, cold, mesh, reuse);
+  const retained = await measuredMount(converter);
+  const cold = await measuredMount(converter);
+  const { moduleMs, join, magnets, pin } = await denseReuse(retained.mount, cold.mount, mesh, reuse);
+  const { timing, ...joined } = join;
+  return { join: joined, magnets, pin, timing: { ...timing, moduleMs,
+    coldConversionMs: cold.conversionMs, retainedConversionMs: retained.conversionMs } };
 }
 
 async function cold(browser, run) {
@@ -100,6 +104,12 @@ function rotatedReport({ source, surfaceErrorMm, rotated }) {
 }
 
 function compareReplay(mode, results, replay) {
+  if (mode === "reuse") {
+    const { timing, ...evidence } = results;
+    const { timing: later, ...laterEvidence } = replay;
+    assert.deepEqual(laterEvidence, evidence, "cold replay changed reuse outputs or proof");
+    return;
+  }
   if (mode !== "rotated") {
     assert.deepEqual(replay, results, "cold replay changed inputs, recipes or output bytes");
     return;
@@ -133,15 +143,20 @@ try {
   const run = modes[mode];
   const results = await cold(browser, run);
   const report = reportFor(mode, results);
-  compareReplay(mode, results, await cold(browser, run));
+  const replay = await cold(browser, run);
+  compareReplay(mode, results, replay);
+  const timings = mode === "reuse" ? hybridTiming([results, replay]) : undefined;
   const elapsedMs = performance.now() - start;
   assert.ok(elapsedMs < 60000, `cold hybrid replay took ${elapsedMs.toFixed(0)} ms`);
   const memory = isolated ? await peakMemory(1024 ** 3) : null;
-  if (memory) assert.ok(memory.bytes > 0 && memory.bytes <= 1024 ** 3);
+  if (memory) {
+    assert.ok(memory.bytes > 0 && memory.bytes <= 1024 ** 3);
+    assert.doesNotMatch(readFileSync("/sys/fs/cgroup/memory.events", "utf8"), /^oom(?:_kill)? [1-9]/m);
+  }
   console.log(JSON.stringify({ pins, browser: browser.version(),
     platform: `${process.platform}-${process.arch}/wasm32`, elapsedMs, memory, coldReplay: true,
     limits: { solidWorkingBytes: 1024 ** 3, meshWorkingBytes: 32 * 1024 ** 2, surfaceMm: 0.001, volumeMm3: 0.001 },
-    ...report }));
+    ...report, ...(timings ? { timings } : {}) }));
 } finally {
   await browser.close();
 }
