@@ -60,6 +60,26 @@ test("calibration cannot default unknown units, conflicting scale or degenerate 
   expect(reconstructHandle(plan, [{ ...view(half), scale: 2, anchors: [anchors[0], [0, 0, 20], [5, 0, 0]] }]).ok).toBe(true);
 });
 
+test("calibrate unknown scale only when the independent radial mark agrees", () => {
+  const half = points.map(([x, y, z]): Point => [x / 2, y / 2, z / 2]);
+  const unknown: Observation = { ...view(half), scale: null, anchors: [anchors[0], [0, 0, 20], [5, 0, 0]] };
+  const result = reconstructHandle(plan, [unknown]);
+  if (!result.ok) throw Error(result.reason);
+  expect(result.registration[0]).toMatchObject({ scale: 2, scaleSource: "calibrated", residualMm: 0 });
+  expect(result.mesh.points[0]).toEqual(points[0]!);
+  const provided = reconstructHandle(plan, [{ ...unknown, scale: 2 }]);
+  if (!provided.ok) throw Error(provided.reason);
+  expect(provided.registration[0]).toMatchObject({ scale: 2, scaleSource: "provided" });
+  expect(provided.mesh).toEqual(result.mesh);
+  const [origin, end] = unknown.anchors;
+  expect(reconstructHandle(plan, [{ ...unknown, anchors: [origin, end, [4.8, 0, 0]] }]))
+    .toMatchObject({ ok: false, reason: "alignment", observation: "left" });
+  expect(reconstructHandle(plan, [{ ...unknown, anchors: [origin, end, end] }]))
+    .toMatchObject({ ok: false, reason: "invalid-input" });
+  expect(reconstructHandle(plan, [{ ...unknown, units: "unknown" } as unknown as Observation]))
+    .toMatchObject({ ok: false, reason: "invalid-input" });
+});
+
 const check = (data: readonly Point[], patch: Partial<HandlePlan> = {}) => reconstructHandle({ ...plan, ...patch }, [view(data)]);
 
 test("refuse ambiguous noise, disjoint views, unapproved holes and thin regions", () => {

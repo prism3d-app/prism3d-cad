@@ -63,10 +63,10 @@ function combine(plan: HandlePlan, scans: readonly Observation[]) {
   const cells: Sample[][] = Array.from({ length: plan.rings * plan.sectors }, () => []);
   const residuals = [];
   for (const scan of scans) {
-    const { samples, id, residualMm, transform, units, scale } = register(scan, plan);
+    const { samples, id, residualMm, ...calibration } = register(scan, plan);
     if (residualMm > plan.toleranceMm) return refuse("alignment", [], id);
     for (const sample of samples) cells[sample.cell]!.push(sample);
-    residuals.push({ observation: id, residualMm, transform, units, scale });
+    residuals.push({ observation: id, residualMm, ...calibration });
   }
   const kept = cells.map(cell => consensus(cell, plan.toleranceMm));
   const accepted = new Set(kept.flat());
