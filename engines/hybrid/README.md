@@ -7,6 +7,7 @@ Run from the repository root on Linux ARM64 with Docker, cgroup v2,
 bun install --frozen-lockfile --ignore-scripts
 bun run test:manifold
 bun run test:hybrid
+bun run test:hybrid --join
 ```
 
 The second test reuses the [locked Manifold bridge](../manifold/README.md)
@@ -53,6 +54,11 @@ kernel handles or mesh groups. Curved parts are not the Boolean operands.
   Remeasure both openings and check every retained triangle. The report
   records unchanged dependent outputs, refusals and byte-for-byte cold
   replay. The dense case does not use the Boolean bridge.
+
+`--join` runs the [dense joined control](../../docs/dense-join.md) in
+its own isolated browser group with the same locked artifacts. Check the
+closed foot and converted mount as separate small operands, reconstruct
+the entire detailed shell, and verify refusals and a cold replay.
 
 The `hybrid-composition` JSON line records engine, adapter and fixture
 package hashes, Chromium version, platform, measurements, refusals and

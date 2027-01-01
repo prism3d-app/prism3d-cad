@@ -147,3 +147,5 @@ export async function denseFit(original: PackedMount, wider: PackedMount) {
     fitEdit: await accept(await fit(inputs, widerFit), widerFit),
   };
 }
+
+export { miniature, ring };

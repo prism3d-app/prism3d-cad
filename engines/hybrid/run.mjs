@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 import { checkedBytes, peakMemory } from "../manifold/verify.mjs";
 import { checkComposition } from "./verify.mjs";
 import { checkDense } from "./verify-dense.mjs";
+import { checkJoin } from "./verify-join.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const asset = name => readFileSync(`target/hybrid/${name}`);
@@ -13,6 +14,8 @@ const worker = asset("boolean-worker.js");
 const caller = asset("hybrid.js");
 const denseWorker = asset("hybrid-dense-worker.js");
 const denseCaller = asset("hybrid-dense.js");
+const joinWorker = asset("hybrid-join-worker.js");
+const joinCaller = asset("hybrid-join.js");
 const wasm = checkedBytes("boolean.wasm", asset("boolean.wasm"));
 const solidWorker = readFileSync(new URL("../occt/adapter-worker.mjs", import.meta.url));
 const conversion = readFileSync(new URL("./conversion-worker.mjs", import.meta.url));
@@ -31,6 +34,7 @@ const pins = {
   validator: hash(Buffer.concat([caller, curved])),
   mesh: { engine: hash(wasm), adapter: hash(worker), extension: hash(Buffer.concat([caller, worker, wasm])) },
   dense: hash(Buffer.concat([denseCaller, denseWorker])),
+  joined: hash(Buffer.concat([joinCaller, joinWorker, denseCaller])),
 };
 
 async function exercise({ solid, mesh, converter }) {
@@ -43,7 +47,13 @@ async function exercise({ solid, mesh, converter }) {
   return { ...combined, reports, dense: await denseFit(...await denseMounts(converter)) };
 }
 
-async function cold(browser) {
+async function exerciseJoin({ mesh, converter }) {
+  const { denseMounts } = await import("/curved.mjs");
+  const { denseJoin } = await import("/hybrid-join.js");
+  return denseJoin(...await denseMounts(converter), mesh);
+}
+
+async function cold(browser, run) {
   const page = await browser.newPage({ offline: true });
   const origin = "https://hybrid.invalid";
   await page.route(`${origin}/`, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
@@ -54,12 +64,13 @@ async function cold(browser) {
   for (const [name, body] of [["occt.js", caller], ["adapter-worker.mjs", solidWorker],
     ["conversion-worker.mjs", conversion], ["curved.mjs", curved],
     ["hybrid-dense.js", denseCaller], ["hybrid-dense-worker.js", denseWorker],
+    ["hybrid-join.js", joinCaller], ["hybrid-join-worker.js", joinWorker],
     ["boolean-worker.js", worker], ["boolean.wasm", wasm]]) {
     const contentType = name.endsWith(".wasm") ? "application/wasm" : "text/javascript";
     await page.route(`${origin}/${name}`, route => route.fulfill({ contentType, body }));
   }
   await page.goto(`${origin}/`);
-  const results = await page.evaluate(exercise, pins);
+  const results = await page.evaluate(run, pins);
   await page.close();
   return results;
 }
@@ -72,18 +83,19 @@ try {
     assert.equal(browser.version(), "161.0.8219.4");
   }
   const start = performance.now();
-  const results = await cold(browser);
-  const report = checkComposition(results);
-  const dense = checkDense(results.dense);
-  assert.deepEqual(await cold(browser), results, "cold replay changed inputs, recipes or output bytes");
+  const join = process.argv.includes("--join");
+  const run = join ? exerciseJoin : exercise;
+  const results = await cold(browser, run);
+  const report = join ? { joined: checkJoin(results) } : { ...checkComposition(results), dense: checkDense(results.dense) };
+  assert.deepEqual(await cold(browser, run), results, "cold replay changed inputs, recipes or output bytes");
   const elapsedMs = performance.now() - start;
   assert.ok(elapsedMs < 60000);
   const memory = isolated ? await peakMemory(1024 ** 3) : null;
   if (memory) assert.ok(memory.bytes > 0 && memory.bytes <= 1024 ** 3);
-  console.log(JSON.stringify({ kind: "hybrid-composition", pins, browser: browser.version(),
+  console.log(JSON.stringify({ kind: join ? "dense-join" : "hybrid-composition", pins, browser: browser.version(),
     platform: `${process.platform}-${process.arch}/wasm32`, elapsedMs, memory, coldReplay: true,
     limits: { solidWorkingBytes: 1024 ** 3, meshWorkingBytes: 32 * 1024 ** 2, surfaceMm: 0.001, volumeMm3: 0.001 },
-    ...report, dense }));
+    ...report }));
 } finally {
   await browser.close();
 }

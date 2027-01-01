@@ -54,6 +54,9 @@ topology changes and the trusted native manufacturing handoff remain
 separate work. The low-face manufacturing validator checks the converted
 mount only; it does not certify the dense restored mesh for Slicer.
 
+To produce one connected part instead of a detachable pair, see
+[joining a dense sculpt](dense-join.md).
+
 ## Reproduce
 
 The [packed hybrid check](../engines/hybrid/README.md) uses a 16-sided,

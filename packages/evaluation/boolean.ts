@@ -3,9 +3,8 @@ import { placePointMm, sha256, type Failure, type Job, type Pins, type Reply, ty
 
 export const meshFormat = "mesh.xyz32.tri32.v1";
 const operations = ["mesh.union", "mesh.difference", "mesh.intersection"];
-const inputLimit = 65536;
-const outputLimit = 262144;
-const workingBytes = 32 * 1024 * 1024;
+export const booleanLimits = Object.freeze({ operandBytes: 65536, resultBytes: 262144, workingBytes: 32 * 1024 * 1024 });
+const { operandBytes: inputLimit, resultBytes: outputLimit, workingBytes } = booleanLimits;
 
 export interface MeshDomain {
   accepts(source: Source): boolean;

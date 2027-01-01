@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
-function stored({ sha256, bytes }) {
+export function stored({ sha256, bytes }) {
   const data = Uint8Array.from(bytes);
   assert.equal(createHash("sha256").update(data).digest("hex"), sha256);
   const view = new DataView(data.buffer);
@@ -14,7 +14,7 @@ function stored({ sha256, bytes }) {
   return { points, indices };
 }
 
-function remote({ indices, points }) {
+export function remote({ indices, points }) {
   const triangles = [];
   for (let i = 0; i < indices.length; i += 3) {
     const tri = indices.slice(i, i + 3).map(id => points[id]);
