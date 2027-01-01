@@ -127,6 +127,5 @@ function restoreDetail(stored: Uint8Array, detail: Mesh, seam: Seam, limits: Ins
   const indices = [...detail.indices];
   for (const id of lower.indices) indices.push(id < n ? id : id + detail.points.length - n);
   const bytes = encodeMesh(points, indices);
-  const { volumeMm3, work } = shell(bytes, limits);
-  return { bytes, volumeMm3, work };
+  return { bytes, ...shell(bytes, limits) };
 }

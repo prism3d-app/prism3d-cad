@@ -7,6 +7,8 @@ Run from the repository root on Linux ARM64 with Docker, cgroup v2,
 bun install --frozen-lockfile --ignore-scripts
 bun run test:manifold
 bun run test:hybrid
+bun run test:hybrid --join
+bun run test:hybrid --rotated
 ```
 
 The second test reuses the [locked Manifold bridge](../manifold/README.md)
@@ -52,9 +54,21 @@ kernel handles or mesh groups. Curved parts are not the Boolean operands.
   one sculpt tip independently, then change only the pocket allowance.
   Remeasure both openings and check every retained triangle. The report
   records unchanged dependent outputs, refusals and byte-for-byte cold
-  replay. The dense case does not use the Boolean bridge.
+  replay. The dense case does not use the Boolean bridge and is not
+  manufacturing validation.
 
-The `hybrid-composition` JSON line records engine, adapter and fixture
+`--join` runs the [dense joined control](../../docs/dense-join.md) in
+its own isolated browser group with the same locked artifacts. Check the
+closed foot and converted mount as separate small operands, reconstruct
+the entire detailed shell, and verify refusals and a cold replay.
+
+`--rotated` uses the dense fit sources to exercise opposed magnets and
+an integral mount pin with a figure socket after a right-handed
+quarter-turn. The [stored-byte reader](verify-rotated-fit.mjs) checks
+assembled landmarks, dimensions, retained surfaces, seat contact,
+identity after reorder, and recovery in a separate isolated run.
+
+The JSON report records engine, adapter and fixture
 package hashes, Chromium version, platform, measurements, refusals and
 elapsed time for both runs. CI requires Chromium 161.0.8219.4 and measures
 the whole offline process group in a fresh 1 GiB no-swap container, not just

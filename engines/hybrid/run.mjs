@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { checkedBytes, peakMemory } from "../manifold/verify.mjs";
 import { checkComposition } from "./verify.mjs";
-import { checkDense } from "./verify-dense.mjs";
+import { checkDense, stored } from "./verify-dense.mjs";
+import { checkJoin } from "./verify-join.mjs";
+import { checkRotated, comparableRotated } from "./verify-rotated-fit.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const asset = name => readFileSync(`target/hybrid/${name}`);
@@ -13,6 +15,8 @@ const worker = asset("boolean-worker.js");
 const caller = asset("hybrid.js");
 const denseWorker = asset("hybrid-dense-worker.js");
 const denseCaller = asset("hybrid-dense.js");
+const joinWorker = asset("hybrid-join-worker.js");
+const joinCaller = asset("hybrid-join.js");
 const wasm = checkedBytes("boolean.wasm", asset("boolean.wasm"));
 const solidWorker = readFileSync(new URL("../occt/adapter-worker.mjs", import.meta.url));
 const conversion = readFileSync(new URL("./conversion-worker.mjs", import.meta.url));
@@ -31,6 +35,7 @@ const pins = {
   validator: hash(Buffer.concat([caller, curved])),
   mesh: { engine: hash(wasm), adapter: hash(worker), extension: hash(Buffer.concat([caller, worker, wasm])) },
   dense: hash(Buffer.concat([denseCaller, denseWorker])),
+  joined: hash(Buffer.concat([joinCaller, joinWorker, denseCaller])),
 };
 
 async function exercise({ solid, mesh, converter }) {
@@ -43,7 +48,20 @@ async function exercise({ solid, mesh, converter }) {
   return { ...combined, reports, dense: await denseFit(...await denseMounts(converter)) };
 }
 
-async function cold(browser) {
+async function exerciseJoin({ mesh, converter }) {
+  const { denseMounts } = await import("/curved.mjs");
+  const { denseJoin } = await import("/hybrid-join.js");
+  return denseJoin(...await denseMounts(converter), mesh);
+}
+
+async function exerciseRotated({ converter }) {
+  const { denseMounts } = await import("/curved.mjs");
+  const { denseRotated } = await import("/hybrid-dense.js");
+  const [mount] = await denseMounts(converter);
+  return denseRotated(mount);
+}
+
+async function cold(browser, run) {
   const page = await browser.newPage({ offline: true });
   const origin = "https://hybrid.invalid";
   await page.route(`${origin}/`, route => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
@@ -54,14 +72,39 @@ async function cold(browser) {
   for (const [name, body] of [["occt.js", caller], ["adapter-worker.mjs", solidWorker],
     ["conversion-worker.mjs", conversion], ["curved.mjs", curved],
     ["hybrid-dense.js", denseCaller], ["hybrid-dense-worker.js", denseWorker],
+    ["hybrid-join.js", joinCaller], ["hybrid-join-worker.js", joinWorker],
     ["boolean-worker.js", worker], ["boolean.wasm", wasm]]) {
     const contentType = name.endsWith(".wasm") ? "application/wasm" : "text/javascript";
     await page.route(`${origin}/${name}`, route => route.fulfill({ contentType, body }));
   }
   await page.goto(`${origin}/`);
-  const results = await page.evaluate(exercise, pins);
+  const results = await page.evaluate(run, pins);
   await page.close();
   return results;
+}
+
+function rotatedReport({ source, surfaceErrorMm, rotated }) {
+  return checkRotated(rotated, stored(source), surfaceErrorMm, stored);
+}
+
+function compareReplay(mode, results, replay) {
+  if (mode !== "rotated") {
+    assert.deepEqual(replay, results, "cold replay changed inputs, recipes or output bytes");
+    return;
+  }
+  rotatedReport(replay);
+  const { rotated, ...source } = results;
+  const { rotated: later, ...laterSource } = replay;
+  assert.deepEqual(laterSource, source);
+  assert.notEqual(later.plans.magnets.mount.conversionId, rotated.plans.magnets.mount.conversionId,
+    "expected a fresh conversion invocation");
+  assert.deepEqual(comparableRotated(later), comparableRotated(rotated), "cold replay changed rotated fit evidence");
+}
+
+function reportFor(mode, results) {
+  if (mode === "join") return { kind: "dense-join", joined: checkJoin(results) };
+  if (mode === "rotated") return { kind: "dense-rotated", rotated: rotatedReport(results) };
+  return { kind: "hybrid-composition", ...checkComposition(results), dense: checkDense(results.dense) };
 }
 
 const browser = await chromium.launch();
@@ -72,18 +115,19 @@ try {
     assert.equal(browser.version(), "161.0.8219.4");
   }
   const start = performance.now();
-  const results = await cold(browser);
-  const report = checkComposition(results);
-  const dense = checkDense(results.dense);
-  assert.deepEqual(await cold(browser), results, "cold replay changed inputs, recipes or output bytes");
+  const mode = process.argv.includes("--join") ? "join" : process.argv.includes("--rotated") ? "rotated" : "regular";
+  const run = { join: exerciseJoin, rotated: exerciseRotated, regular: exercise }[mode];
+  const results = await cold(browser, run);
+  const report = reportFor(mode, results);
+  compareReplay(mode, results, await cold(browser, run));
   const elapsedMs = performance.now() - start;
-  assert.ok(elapsedMs < 60000);
+  assert.ok(elapsedMs < 60000, `cold hybrid replay took ${elapsedMs.toFixed(0)} ms`);
   const memory = isolated ? await peakMemory(1024 ** 3) : null;
   if (memory) assert.ok(memory.bytes > 0 && memory.bytes <= 1024 ** 3);
-  console.log(JSON.stringify({ kind: "hybrid-composition", pins, browser: browser.version(),
+  console.log(JSON.stringify({ pins, browser: browser.version(),
     platform: `${process.platform}-${process.arch}/wasm32`, elapsedMs, memory, coldReplay: true,
     limits: { solidWorkingBytes: 1024 ** 3, meshWorkingBytes: 32 * 1024 ** 2, surfaceMm: 0.001, volumeMm3: 0.001 },
-    ...report, dense }));
+    ...report }));
 } finally {
   await browser.close();
 }

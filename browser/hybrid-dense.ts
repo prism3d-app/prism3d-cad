@@ -3,6 +3,7 @@ import { denseFitLimits, type DenseFitLimits, type DenseFitPlan, type fitDense }
 import type { Conversion } from "@prism3d/cad/manufacturing";
 import type { PackedSculptResult, SculptJob } from "@prism3d/cad/sculpt";
 import { encode } from "./hybrid-fixture.ts";
+import { rotatedFit } from "./hybrid-rotated-fit.ts";
 
 type Fit = Awaited<ReturnType<typeof fitDense>>;
 type FitInput = Parameters<typeof fitDense>[0];
@@ -94,8 +95,9 @@ function plan(part: PackedMount["part"], sha256: string): DenseFitPlan {
   };
 }
 
-function fit(inputs: FitInput, request: DenseFitPlan, limits: DenseFitLimits = denseFitLimits, cancel = false) {
-  return invoke<Fit>({ fit: [inputs, request, limits] }, cancel);
+function fit(inputs: FitInput, request: DenseFitPlan, limits: DenseFitLimits = denseFitLimits, cancel = false,
+  reverseParts = false) {
+  return invoke<Fit>({ fit: [inputs, request, limits], reverseParts }, cancel);
 }
 
 async function accept(result: Awaited<ReturnType<typeof fit>>, request: DenseFitPlan) {
@@ -147,3 +149,16 @@ export async function denseFit(original: PackedMount, wider: PackedMount) {
     fitEdit: await accept(await fit(inputs, widerFit), widerFit),
   };
 }
+
+export async function denseRotated(mount: PackedMount) {
+  const mesh = miniature(), figure = encode(mesh), buffer = await figure.arrayBuffer();
+  const sha256 = await digest(buffer);
+  const inputs = { figure, solid: mount.solid, conversion: mount.conversion };
+  return {
+    source: { sha256, bytes: new Uint8Array(buffer).toBase64() },
+    surfaceErrorMm: mount.conversion.evidence.surfaceErrorMm,
+    rotated: await rotatedFit(fit, inputs, mesh, plan(mount.part, sha256)),
+  };
+}
+
+export { miniature, ring };

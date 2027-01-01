@@ -8,7 +8,9 @@ work=$(mktemp -d "$PWD/target/hybrid.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 cp target/manifold/boolean.wasm "$work/"
 node --input-type=module -e 'import { packConsumer } from "./browser/pack.mjs";
-    packConsumer(["hybrid.ts", "hybrid-fixture.ts", "boolean-worker.ts", "hybrid-dense.ts", "hybrid-dense-worker.ts"], process.argv[1])' "$work"
+    packConsumer(["hybrid.ts", "hybrid-fixture.ts", "boolean-worker.ts", "hybrid-dense.ts", "hybrid-dense-worker.ts",
+      "hybrid-join.ts", "hybrid-join-worker.ts"],
+        process.argv[1], ["hybrid-rotated-fit.ts"])' "$work"
 curl -fsSL --retry 3 --proto '=https' https://registry.npmjs.org/occt-wasm/-/occt-wasm-5.29.0.tgz \
     -o "$work/occt-wasm.tgz"
 docker run --rm --init --platform linux/arm64 --network none --memory=1g --memory-swap=1g --shm-size=256m \
@@ -27,5 +29,5 @@ docker run --rm --init --platform linux/arm64 --network none --memory=1g --memor
         sha256sum --strict -c ../../engines/occt/browser.sha256
         grep -Fx "OCCT commit: $(cat ../../engines/occt/kernel.commit)" package/SOURCE.txt
         cd ../..
-        node engines/hybrid/run.mjs --isolated
-    '
+        node engines/hybrid/run.mjs --isolated "$@"
+    ' sh "$@"

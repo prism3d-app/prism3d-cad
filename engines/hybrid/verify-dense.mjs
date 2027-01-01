@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
-function stored({ sha256, bytes }) {
-  const data = Uint8Array.from(bytes);
+export function stored({ sha256, bytes }) {
+  const data = typeof bytes === "string" ? Buffer.from(bytes, "base64") : Uint8Array.from(bytes);
   assert.equal(createHash("sha256").update(data).digest("hex"), sha256);
-  const view = new DataView(data.buffer);
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const vertices = view.getUint32(0, true), faces = view.getUint32(4, true);
   assert.equal(data.length, 8 + 12 * (vertices + faces));
   const points = Array.from({ length: vertices }, (_, i) =>
@@ -14,7 +14,7 @@ function stored({ sha256, bytes }) {
   return { points, indices };
 }
 
-function remote({ indices, points }) {
+export function remote({ indices, points }) {
   const triangles = [];
   for (let i = 0; i < indices.length; i += 3) {
     const tri = indices.slice(i, i + 3).map(id => points[id]);
