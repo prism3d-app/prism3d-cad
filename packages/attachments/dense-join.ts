@@ -141,6 +141,14 @@ async function joinLocal(
   return { local, key };
 }
 
+async function retainedJoin(
+  plan: DenseJoinPlan, key: string | undefined, options: DenseLocalOptions | undefined,
+  bytes: Uint8Array<ArrayBuffer>, union: Extract<Awaited<ReturnType<typeof unionOutput>>, { ok: true }>["union"],
+) {
+  if (!key) return {};
+  return { retained: await retainLocal(plan, key, [{ id: plan.output.id, bytes }], options?.prior?.approved, union) };
+}
+
 async function join(
   inputs: DenseInputs, plan: DenseJoinPlan, budget: DenseJoinLimits, evaluate: Evaluate, signal: AbortSignal,
   retention: Extract<ReturnType<typeof snapshotLocal<DenseJoinLimits>>, { ok: true }>,
@@ -156,9 +164,9 @@ async function join(
   const restored = source.restore(local.bytes);
   if (!validJoined(restored, plan)) return { ok: false, reason: "joined-evidence" } as const;
   const part = await densePart(plan.output.id, { bytes: restored.bytes, volumeMm3: restored.volumeMm3 });
-  const retained = key && await retainLocal(plan, key, [{ id: part.id, bytes: local.bytes }], options?.prior?.approved, local.union);
+  const retained = await retainedJoin(plan, key, options, local.bytes, local.union);
   if (signal.aborted) return cancelled();
-  return { ok: true, plan, part, union: local.union, ...(retained ? { retained } : {}),
+  return { ok: true, plan, part, union: local.union, ...retained,
     reservation: localReservation(reservation, retainedBytes, retentionBytes),
     work: { source: source.work, restored: restored.work, operandBytes: operands.map(p => p.size) } } as const;
 }

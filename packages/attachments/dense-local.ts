@@ -65,11 +65,15 @@ function isRemoteRevision(current: Figure, from: Figure) {
   return current.id === from.id && current.revision !== from.revision && current.sha256 !== from.sha256;
 }
 
+function validLocalBlob(blob: Blob) {
+  return blob instanceof Blob && blob.size >= 8 && blob.size <= maxMeshBytes;
+}
+
 function boundedBlobs(outputs: readonly DenseLocalBlob[], ports: readonly Port[]) {
   if (!Array.isArray(outputs) || outputs.length < 1 || outputs.length > 2) return null;
   if (!Array.isArray(ports) || ports.length !== outputs.length) return null;
   const blobs = outputs.map(output => output.data);
-  if (!blobs.every(blob => blob instanceof Blob && blob.size >= 8 && blob.size <= maxMeshBytes)) return null;
+  if (!blobs.every(validLocalBlob)) return null;
   return blobs.reduce((bytes, blob) => bytes + blob.size, 0);
 }
 
