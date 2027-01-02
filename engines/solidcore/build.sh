@@ -88,3 +88,10 @@ peak=$(cat /sys/fs/cgroup/memory.peak)
 test "$peak" -gt 0 && test "$peak" -le 1073741824 || exit 1
 echo "Solid comparison no-swap peak: $peak bytes"
 PAIR
+
+# Reuse this exact compiler output for signed qualification. That test has
+# its own container and never changes the 1 GiB reference or paired checks.
+if [ "${1:-}" = --signed ]; then
+    printf '%s\n' "$rust" "$commit" > build.info
+    (cd "$root" && bun run test:extensions --solidcore "$work")
+fi

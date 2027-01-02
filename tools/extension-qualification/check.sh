@@ -21,6 +21,8 @@ bun install --frozen-lockfile --ignore-scripts
 case ${1:-} in
     --solid-preflight|--solid-preflight-local)
         sh tools/solid-preflight/check.sh "$cad" "$1" ;;
+    --solidcore|--solidcore-local|--solidcore-bundles)
+        sh tools/solidcore/check.sh "$cad" "$@" ;;
     --planegcs|--planegcs-local|--planegcs-bundles)
         sh tools/planegcs/check.sh "$cad" "$@" ;;
     --organizer-local) sh tools/organizer/check.sh ;;
