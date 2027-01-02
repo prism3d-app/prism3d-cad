@@ -19,6 +19,8 @@ tar -xzf extensions.tar.gz --strip-components=1 \
     "$prefix/src" "$prefix/__tests__/fixtures.ts" "$prefix/tsconfig.json" "$prefix/LICENSE"
 bun install --frozen-lockfile --ignore-scripts
 case ${1:-} in
+    --solid-preflight|--solid-preflight-local)
+        sh tools/solid-preflight/check.sh "$cad" "$1" ;;
     --planegcs|--planegcs-local|--planegcs-bundles)
         sh tools/planegcs/check.sh "$cad" "$@" ;;
     --organizer-local) sh tools/organizer/check.sh ;;

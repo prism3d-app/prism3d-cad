@@ -24,6 +24,9 @@ production provider is involved.
   reproducible cuts before and after regeneration or withdrawal.
 - [PlaneGCS](tools/planegcs/README.md): separately run after `test:planegcs`
   to reuse its locked native and Wasm build rather than compile twice.
+- [Precision solids](tools/solid-preflight/README.md): a separate negative
+  preflight checks the Solidcore reservation and the pinned OpenCascade
+  module's import and memory declarations, without running either provider.
 
 `bun run test:extensions --bundle-check` checks package construction and
 host bundle digests without Docker compilation. The per-suite notes describe

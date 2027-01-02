@@ -83,6 +83,7 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: shellcheck tools/extension-qualification/check.sh tools/extension-qualification/tools/*/*.sh
+      - run: bun run test:extensions --solid-preflight
       - run: bun run test:extensions
 
   verify:
