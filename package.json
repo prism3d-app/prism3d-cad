@@ -55,6 +55,7 @@
     "test:clipper2": "sh engines/clipper2/build.sh && bun test ./engines/clipper2/conformance.mjs && sh engines/clipper2/measure.sh",
     "test:solidcore": "sh engines/solidcore/build.sh",
     "test:occt": "sh engines/occt/browser.sh --native",
+    "test:occt-bounded": "sh engines/occt/bounded/check.sh",
     "test:planegcs": "sh engines/planegcs/build.sh && bun test ./engines/planegcs/conformance.mjs && sh engines/planegcs/browser.sh",
     "test:manifold": "sh engines/manifold/build.sh && bun test ./engines/manifold/conformance.mjs && sh engines/manifold/measure.sh"
   },

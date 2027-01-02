@@ -6,6 +6,8 @@ import { sectionCases } from "./section.mjs";
 import { edgeCases, pristineMount } from "./edge.mjs";
 import { wallCases } from "./walls.mjs";
 import { boreCases } from "./bores.mjs";
+import { inspect } from "./inspect-body.mjs";
+export { inspect };
 
 const box = { lengthMm: 40, widthMm: 24, heightMm: 20 };
 
@@ -21,22 +23,6 @@ function output(result, name = "stock") {
   const port = result.outputs.find(p => p.id === name);
   if (!port || port.space !== "design" || port.units !== "mm") throw new Error(`Missing ${name}`);
   return port.data;
-}
-
-// Measure independently, after the producing worker (and all its handles) is gone.
-export async function inspect(k, blob) {
-  const shape = k.fromBREPBinary(new Uint8Array(await blob.arrayBuffer()));
-  if (!k.isValid(shape) || !k.isSolid(shape)) throw new Error("Expected one valid solid");
-  const { xmin, ymin, zmin, xmax, ymax, zmax } = k.getBoundingBox(shape);
-  const faces = k.getSubShapes(shape, "face");
-  const bores = faces.flatMap(face => {
-    const cylinder = k.getFaceCylinderData(face);
-    if (!cylinder) return [];
-    const b = k.getBoundingBox(face);
-    return [{ x: (b.xmin + b.xmax) / 2, y: (b.ymin + b.ymax) / 2, radius: cylinder.radius, depth: b.zmax - b.zmin }];
-  });
-  return { volumeMm3: k.getVolume(shape), faces: faces.length, bounds: [xmin, ymin, zmin, xmax, ymax, zmax],
-    bores: bores.sort((a, b) => a.x - b.x), bytes: blob.size };
 }
 
 async function bracketCases(k, call) {

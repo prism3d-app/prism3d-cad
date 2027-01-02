@@ -37,6 +37,11 @@ The fixed probe does not check arbitrary STEP support, hole location,
 reference continuity or print readiness. Both targets use the same kernel
 family. Independent analytic controls matter even when both agree.
 
+The separate [bounded worker candidate](bounded/README.md) builds from the
+same kernel and reuses these solid controls with fixed Wasm memory and
+host-owned, restricted imports. It does not replace or upgrade this
+standalone npm reference.
+
 ## Packed solid adapter
 
 `@prism3d/cad/occt` is a bounded development candidate. The host calls

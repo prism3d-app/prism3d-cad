@@ -89,7 +89,8 @@ try {
     ["sketch-worker.js", sketchWorker], ["edge.mjs", readFileSync("test/edge.mjs")],
     ["outline.mjs", readFileSync("test/outline.mjs")],
     ["walls.mjs", readFileSync("test/walls.mjs")], ["bores.mjs", readFileSync("test/bores.mjs")],
-    ["exercise.mjs", readFileSync("test/exercise.mjs")]]) {
+    ["exercise.mjs", readFileSync("test/exercise.mjs")],
+    ["inspect-body.mjs", readFileSync("test/inspect-body.mjs")]]) {
     await page.route(`${origin}/${name}`, route => route.fulfill({ contentType: "text/javascript", body }));
   }
   await page.route(`${origin}/solver.wasm`, route => route.fulfill({ contentType: "application/wasm", body: solver }));
