@@ -1,8 +1,10 @@
 import { Evaluator, type Evaluated } from "@prism3d/cad";
-import { decodeMesh, inspectMesh, type Mesh, type Point } from "@prism3d/cad/analysis";
+import { decodeMesh, inspectMesh } from "@prism3d/cad/analysis";
 import { discover, Generator } from "@prism3d/cad/generator";
 import { evaluateOrganizer, expandOrganizer, organizerDescription, organizerJson } from "@prism3d/cad/organizer";
-import { reconstructHandle } from "@prism3d/cad/scan";
+import { inspectRecess, measuredTool } from "./organizer-recess.ts";
+
+export { inspectRecess };
 
 const pins = { engine: "a".repeat(64), adapter: "b".repeat(64), extension: "c".repeat(64) };
 const limits = { maxSteps: 1, maxInputBytes: 1, maxOutputBytes: 20000, maxRetainedBytes: 20000, timeoutMs: 2000 };
@@ -17,28 +19,6 @@ async function measured(output: Evaluated) {
     return Math.max(...coordinates) - Math.min(...coordinates);
   });
   return { id: output.id, bytes, size, volumeMm3 };
-}
-
-function packTool({ points, indices }: Mesh) {
-  const buffer = new ArrayBuffer(8 + 4 * (points.length * 3 + indices.length));
-  const view = new DataView(buffer);
-  view.setUint32(0, points.length, true);
-  view.setUint32(4, indices.length / 3, true);
-  points.flat().forEach((v, i) => view.setFloat32(8 + i * 4, v, true));
-  indices.forEach((v, i) => view.setUint32(8 + points.length * 12 + i * 4, v, true));
-  return new Uint8Array(buffer);
-}
-
-// Synthetic observed tool end. Seat the bottom 1.5 mm in the first cell's floor.
-function tool() {
-  const data = [0, 2, 4].flatMap(z => Array.from({ length: 8 }, (_, i): Point =>
-    [5 * Math.cos(i * Math.PI / 4), 5 * Math.sin(i * Math.PI / 4), z]));
-  const result = reconstructHandle({
-    lengthMm: 4, calibrationMm: 5, rings: 3, sectors: 8, toleranceMm: 0.01,
-    minimumRadiusMm: 2, maxSamples: 24, maxFaces: 48, fill: [], capEnds: true,
-  }, [{ id: "grip", units: "mm", scale: 1, anchors: [[0, 0, 0], [0, 0, 4], [5, 0, 0]], data }]);
-  if (!result.ok) throw Error(result.reason);
-  return packTool({ ...result.mesh, points: result.mesh.points.map(([x, y, z]) => [x, y, z + 5.5]) });
 }
 
 async function fixture() {
@@ -83,5 +63,16 @@ export async function organize() {
     recovered: retry.provenance.reusedFrom === second.provenance.id, changed: first.output.sha256 !== retry.output.sha256,
     original: original.size, edited: edited.size, output: edited.id,
   };
-  return { report, stocks: [original, edited], tool: tool() };
+  return { report };
+}
+
+export async function recessInputs() {
+  const { build } = await fixture();
+  const stocks = [];
+  // Resize only the named width. Lip, magnet and wall cases remain enabled.
+  for (const columns of [3, 2]) {
+    const { output, recipe } = await build({ columns, lip: true, magnets: true });
+    stocks.push({ ...await measured(output), sha256: output.sha256, columns: recipe.parameters["columns"] });
+  }
+  return { stocks, ...measuredTool() };
 }

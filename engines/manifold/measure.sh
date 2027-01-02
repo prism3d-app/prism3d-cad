@@ -10,6 +10,7 @@ measure() {
     --mount "type=bind,src=$PWD/package.json,dst=/suite/package.json,readonly" \
     --mount "type=bind,src=$PWD/packages,dst=/suite/packages,readonly" \
     --mount "type=bind,src=$PWD/engines/manifold,dst=/suite/engines/manifold,readonly" \
+    --mount "type=bind,src=$PWD/engines/clipper2,dst=/suite/engines/clipper2,readonly" \
     --mount "type=bind,src=$PWD/target/manifold,dst=/suite/target/manifold,readonly" \
     -w /suite "$image" node "$@"
 }

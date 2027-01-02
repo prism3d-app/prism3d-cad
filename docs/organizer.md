@@ -91,13 +91,45 @@ and lip positions, floor and magnet clearances, and closed-shell topology.
 bin, changes it to 83.5 × 83.5 × 35 mm, rejects a missing operation version
 and zero wall, and reuses the last successful rebuild without changing IDs.
 
-The additional [Manifold consumer](../engines/manifold/boolean-run.mjs)
-in `bun run test:manifold` uses `bin` from **both** sizes as the first
-operand of `mesh.difference`. Its separate cutter comes from a synthetic
-[handle observation](scan.md) with eight sectors, three stations and
-inferred end caps. The 5 mm radius octagonal tool cuts 1.5 mm into the
-first cell floor. Require a connected, closed result and removal of
-$75\sqrt{2}$ mm³ within 0.001 mm³. No live scanner, printer, account or
-application checkout is required. This downstream check does not establish
-fit on real tools, qualify a provider or authorize enabling or distributing
-packages.
+### Checked measured-tool recess
+
+The [packed Manifold consumer](../engines/manifold/boolean-run.mjs) in
+`bun run test:manifold` cuts a recess into `bin` by changing only the
+named `columns` parameter from three to two. Both versions keep the same
+output ID, 42 mm pitch, 3 mm wall, retaining lip and four blind magnet
+sockets. The host checks these dimensions on both input and output meshes.
+
+The [tool fixture](../browser/organizer-recess.ts) keeps two original
+eight-sector, three-station [observations](scan.md) with opposed radial
+noise. A rotated centimetre view recovers its scale from confirmed
+anchors. All 48 samples survive; caps are inferred and missing side
+coverage refuses rather than being filled. The test uses a declared
+0.03 mm fixture allowance above the largest observed radius, then rounds
+the conservative gauge and cutter up to 1/16 mm stations. This yields
+a 5.0625 mm gauge radius and a 5.3125 mm cutter radius. The cutter removes
+1.5 mm of material from the first cell floor.
+
+Check the closed result, loss of volume against the regular octagon,
+and a complete vertical section through the recess that leaves 5.5 mm
+of floor at the measured line. The gauge sits 0.25 mm above the recess
+floor; its boundary must clear the cut stock by more than 0.2 mm.
+The section locates the gauge in the void, since unsigned clearance
+alone would not distinguish a mislocated part. Recheck unaffected
+horizontal sections and the original stock and cutter bytes. Below the
+foot shoulder, compare each protected plane's exact oriented boundary
+independent of triangulation. Manifold can retriangulate those unchanged
+surfaces, so this is not a claim that all output triangle bytes are
+preserved. An unsupported kernel pin returns no candidate, not an
+alternative provider.
+
+The JSON record `measured-organizer-recess` identifies both bin variants,
+input and output digests, scan evidence, measurements and execution time.
+With the packed `target/manifold` browser assets and digest-matching Wasm
+already staged, `node engines/manifold/boolean-run.mjs --recess-only` runs
+this control locally without a native comparison or cgroup claim.
+This only verifies the modeled phantom and its conservative gauge, not
+an unknown real tool or unmeasured scan surfaces. It still uses the CAD
+fixture host. The separate signed generator/provider composition and
+withdrawal/replay workflow remain [#94](https://github.com/prism3d-app/prism3d-cad/issues/94)
+work. No live scanner, printer, account, application checkout or provider
+enablement is needed.
