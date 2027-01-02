@@ -27,6 +27,8 @@ production provider is involved.
 - [Precision solids](tools/solid-preflight/README.md): a separate negative
   preflight checks the Solidcore reservation and the pinned OpenCascade
   module's import and memory declarations, without running either provider.
+- [Solidcore](tools/solidcore/README.md): signed execution with native
+  comparison in its own 2 GiB offline container, using the existing Solidcore build.
 
 `bun run test:extensions --bundle-check` checks package construction and
 host bundle digests without Docker compilation. The per-suite notes describe

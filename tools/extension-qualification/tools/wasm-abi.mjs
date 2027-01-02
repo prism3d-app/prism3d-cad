@@ -73,14 +73,21 @@ function checkTable(bytes, ceiling) {
   return { min, max };
 }
 
-export async function inspectLockedAbi(bytes, { label, engine, moduleBytes, functions, tableCeiling }) {
+export async function inspectLockedAbi(bytes, { label, engine, moduleBytes, functions, tableCeiling, maximumPages }) {
   assert.equal(bytes.length, moduleBytes);
   checkedInput(label, bytes, engine);
   const module = await WebAssembly.compile(bytes);
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   const parts = sections(bytes);
   assert.ok(!parts.has(2) && !parts.has(8), "Unexpected imports or start");
-  assert.deepEqual([...parts.get(5)], [1, 1, 128, 4, 128, 4]); // fixed private 512 pages
   checkFunctions(parts, functions);
-  return { table: checkTable(parts.get(4), tableCeiling), memoryPages: 512, exports: WebAssembly.Module.exports(module) };
+  const exports = WebAssembly.Module.exports(module), table = checkTable(parts.get(4), tableCeiling);
+  if (maximumPages === undefined) {
+    assert.deepEqual([...parts.get(5)], [1, 1, 128, 4, 128, 4]); // fixed private 512 pages
+    return { table, memoryPages: 512, exports };
+  }
+  const memory = declaredPrivateMemory(bytes);
+  assert.equal(memory.maximumPages, maximumPages);
+  assert.ok(memory.initialPages <= maximumPages);
+  return { table, memory, exports };
 }
