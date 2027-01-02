@@ -47,6 +47,7 @@
     "typecheck": "tsc --noEmit",
     "check": "bun run typecheck && bun test",
     "test:browser": "node browser/run.mjs",
+    "test:extensions": "sh tools/extension-qualification/check.sh",
     "test:dense": "sh browser/dense.sh",
     "test:draw": "sh browser/dense.sh --draw",
     "measure:dense": "sh browser/dense.sh --measure",

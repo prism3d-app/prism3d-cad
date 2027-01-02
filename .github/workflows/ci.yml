@@ -48,8 +48,8 @@ jobs:
           semgrep scan --config .rules/typescript --config .rules/javascript --config .rules/yaml/github-actions
           --metrics=off --disable-version-check --strict --error packages browser engines tools .github
 
-  verify:
-    name: CI passed
+  cad:
+    name: CAD runtime and SDK
     # The locked native geometry reference is Linux ARM64.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
@@ -87,3 +87,33 @@ jobs:
           else
             bun run test:occt
           fi
+
+  qualification:
+    name: Signed CAD package qualification
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.1
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: shellcheck tools/extension-qualification/check.sh tools/extension-qualification/tools/*/*.sh
+      - run: bun run test:extensions
+
+  verify:
+    name: CI passed
+    needs: [cad, qualification]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both CAD test suites
+        env:
+          CAD: ${{ needs.cad.result }}
+          QUALIFICATION: ${{ needs.qualification.result }}
+        run: test "$CAD" = success && test "$QUALIFICATION" = success
