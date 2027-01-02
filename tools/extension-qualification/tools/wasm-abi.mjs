@@ -31,6 +31,17 @@ function sections(bytes) {
   return found;
 }
 
+/** Call only on an exact, validated module. This preflight does not instantiate it. */
+export function declaredPrivateMemory(bytes) {
+  const parts = sections(bytes);
+  const memory = reader(parts.get(5));
+  assert.equal(memory.number(), 1, "Expected one defined memory");
+  assert.equal(memory.number(), 1, "Expected bounded, non-shared wasm32 memory");
+  const initialPages = memory.number(), maximumPages = memory.number();
+  assert.ok(memory.end());
+  return { initialPages, maximumPages, hasStart: parts.has(8) };
+}
+
 function checkFunctions(parts, expected) {
   const types = reader(parts.get(1));
   const rows = types.list(() => {
