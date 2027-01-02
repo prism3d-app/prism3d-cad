@@ -36,7 +36,12 @@ docker run --rm --network none --platform linux/arm64 --cpus 2 \
         ./solver < /input/requests.bin > solver.bin
         sha256sum reference probe.wasm solver solver.wasm native.bin solver.bin | diff -u /input/artifacts.sha256 -
         cp native.bin probe.wasm solver.bin solver.wasm /out/
+        mkdir /out/material
+        cp /input/source.tar.gz /input/eigen.tar.bz2 /input/boost.deb /input/compile.sh \
+            /input/solver.cpp /input/standalone.cpp /out/material/
+        awk "{print \$2}" /input/notices.sha256 | xargs cp --parents -t /out/material
+        chmod -R a+rX /out/material
     '
 mkdir -p target/planegcs
-mv "$work/out/"* target/planegcs/
+cp -R "$work/out/." target/planegcs/
 node --input-type=module -e 'import { packConsumer } from "./browser/pack.mjs"; packConsumer(["sketch.ts", "sketch-worker.ts"], "target/planegcs")'

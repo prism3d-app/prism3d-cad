@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
-suite=$PWD/tools/extension-qualification
+cad=$PWD
+suite=$cad/tools/extension-qualification
 mkdir -p target
 work=$(mktemp -d "$PWD/target/extension-qualification.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -17,11 +18,16 @@ echo '4b467df3ec9fe2ef6f44680c1af8eaf8b528c8d8fb428d7ad28386a79eb0a324  extensio
 tar -xzf extensions.tar.gz --strip-components=1 \
     "$prefix/src" "$prefix/__tests__/fixtures.ts" "$prefix/tsconfig.json" "$prefix/LICENSE"
 bun install --frozen-lockfile --ignore-scripts
-bun test ./tools/manifold/package-candidate.check.mjs
-
 case ${1:-} in
+    --planegcs|--planegcs-local|--planegcs-bundles)
+        sh tools/planegcs/check.sh "$cad" "$@" ;;
     --organizer-local) sh tools/organizer/check.sh ;;
-    --bundle-check|--local|--recess-local) sh tools/manifold/check.sh "$@" ;;
-    '') sh tools/organizer/check.sh --container && sh tools/manifold/check.sh ;;
+    --bundle-check|--local|--recess-local)
+        bun test ./tools/manifold/package-candidate.check.mjs
+        sh tools/manifold/check.sh "$@" ;;
+    '')
+        bun test ./tools/manifold/package-candidate.check.mjs
+        sh tools/organizer/check.sh --container
+        sh tools/manifold/check.sh ;;
     *) printf 'Unknown CAD qualification mode: %s\n' "$1" >&2; exit 2 ;;
 esac

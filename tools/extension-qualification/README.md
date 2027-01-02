@@ -22,6 +22,8 @@ production provider is involved.
   post-load faults, and replay under an independent geometry grant.
 - [Organizer recess](tools/recess94/README.md): calibrated tool fit and
   reproducible cuts before and after regeneration or withdrawal.
+- [PlaneGCS](tools/planegcs/README.md): separately run after `test:planegcs`
+  to reuse its locked native and Wasm build rather than compile twice.
 
 `bun run test:extensions --bundle-check` checks package construction and
 host bundle digests without Docker compilation. The per-suite notes describe
