@@ -7,6 +7,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/cad" "$work/tools" "$work/__tests__" "$work/node_modules/@prism3d/cad"
 cp -R src tsconfig.json "$work"
 cp -R tools/manifold tools/organizer tools/clipper2 tools/recess94 "$work/tools"
+cp tools/wasm-abi.mjs "$work/tools/"
 cp __tests__/fixtures.ts "$work/__tests__/"
 cp package.json LICENSE "$work/"
 cd "$work"

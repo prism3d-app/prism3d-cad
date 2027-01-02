@@ -55,6 +55,7 @@ jobs:
       - run: bun run test:hybrid --reuse
       - run: bun run test:clipper2
       - run: bun run test:planegcs
+      - run: bun run test:extensions --planegcs
       - name: Check OCCT browser solids and rebuild affected native references
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
