@@ -18,30 +18,12 @@ on:
       - 'tsconfig.json'
       - 'package.json'
       - 'bun.lock'
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/dense.yml'
-      - 'browser/dense*'
-      - 'browser/draw*'
-      - 'browser/pack.mjs'
-      - 'packages/analysis/**'
-      - 'packages/polygon/detail.ts'
-      - 'packages/protection/**'
-      - 'packages/manufacturing/opening.ts'
-      - 'packages/manufacturing/plan.ts'
-      - 'packages/sculpt/**'
-      - 'packages/qualification/mesh.ts'
-      - 'packages/evaluation/protocol.ts'
-      - 'tsconfig.json'
-      - 'package.json'
-      - 'bun.lock'
 
 permissions:
   contents: read
 
 concurrency:
-  group: dense-${{ github.event.pull_request.number || github.run_id }}
+  group: dense-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:

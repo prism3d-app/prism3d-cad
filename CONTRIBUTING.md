@@ -10,6 +10,11 @@ Run the [checks](README.md#build-and-test) with a frozen lockfile. Commit
 `bun.lock` with dependency changes. Pin CI actions and build inputs by
 immutable identity. Omit agent signatures from commits and PR descriptions.
 
+Headless CAD, packed mesh inspection, and the Solidcore reference run on
+pull requests, not after merge. They do not share engine build outputs
+across runs. The Semgrep GitHub App provides the separate required
+`semgrep-cloud-platform/scan` check without running an Actions job.
+
 Test the package through its exported entry points. Use original or
 redistributable fixtures with expected dimensions computed independently
 of the implementation under test. Include refusal and recovery. For an

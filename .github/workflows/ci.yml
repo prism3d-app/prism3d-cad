@@ -3,20 +3,17 @@ name: Headless CAD
 on:
   pull_request:
     types: [opened, reopened, synchronize, edited]
-  push:
-    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
-  group: cad-${{ github.event.pull_request.number || github.run_id }}
+  group: cad-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   attribution:
     name: Check PR and commit attribution
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,25 +25,6 @@ jobs:
           bun-version: 1.4.4
       - run: bun test tools/attribution.test.mjs
       - run: bun tools/attribution.mjs
-
-  semgrep:
-    name: semgrep/ci
-    runs-on: ubuntu-latest
-    container:
-      image: semgrep/semgrep@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402 # 1.190.0
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: semgrep/semgrep-rules
-          ref: bcee624f7732fd29d7fea9a3256a4aa9d3a9bbe3
-          path: .rules
-          persist-credentials: false
-      - run: >-
-          semgrep scan --config .rules/typescript --config .rules/javascript --config .rules/yaml/github-actions
-          --metrics=off --disable-version-check --strict --error packages browser engines tools .github
 
   cad:
     name: CAD runtime and SDK
@@ -79,9 +57,9 @@ jobs:
       - run: bun run test:planegcs
       - name: Check OCCT browser solids and rebuild affected native references
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          # Missing history (including multi-commit pushes) requires the clean build.
+          # Missing base history requires the clean build.
           if git diff --quiet "$BASE" HEAD -- engines/occt browser/occt.ts packages/evaluation/{features,occt,solid}.ts .github/workflows/ci.yml; then
             sh engines/occt/browser.sh
           else

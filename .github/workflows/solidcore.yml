@@ -2,14 +2,12 @@ name: Solidcore reference
 
 on:
   pull_request:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
-  group: solidcore-${{ github.event.pull_request.number || github.run_id }}
+  group: solidcore-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -24,7 +22,7 @@ jobs:
       - name: Check whether the reference needs a clean build
         id: inputs
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           # Missing base history requires the full comparison.
           if ! git diff --quiet "$BASE" HEAD -- engines/solidcore .github/workflows/solidcore.yml bun.lock \
