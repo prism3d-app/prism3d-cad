@@ -14,7 +14,7 @@ import { exerciseScanMount } from "./scan-mount.mjs";
 const directory = mkdtempSync(join(tmpdir(), "cad-consumer-"));
 try {
   packConsumer(["consumer.ts", "analysis.ts", "comparison.ts", "organizer.ts", "sculpt-worker.ts",
-    "keys.ts", "correction.ts", "scan-recovery-worker.ts"], directory);
+    "keys.ts", "correction.ts", "scan-recovery-worker.ts"], directory, ["organizer-recess.ts"]);
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ offline: true });
@@ -94,6 +94,17 @@ try {
       invalid: "invalid-combination", version: "unsupported", failed: "unsupported", recovered: true,
       original: [125.5, 83.5, 28], edited: [83.5, 83.5, 35], output: "bin", changed: true,
     });
+    const recess = await page.evaluate(async () => {
+      const { stocks, report } = await (await import("/organizer.js")).recessInputs();
+      return { stocks: stocks.map(({ id, columns, size }) => ({ id, columns, size })), report };
+    });
+    assert.deepEqual(recess.stocks, [
+      { id: "bin", columns: 3, size: [125.5, 83.5, 29] },
+      { id: "bin", columns: 2, size: [83.5, 83.5, 29] },
+    ]);
+    assert.ok(Math.abs(recess.report.scale - 1.25) < 1e-10);
+    assert.deepEqual([recess.report.samples, recess.report.inferredFaces, recess.report.sparse,
+      recess.report.unchanged, recess.report.sourceErrorMm], [48, 16, "hole", true, null]);
     await exerciseSculpt(page, origin, directory, source);
     await exerciseKeys(page, origin, directory);
     await exerciseCorrection(page, origin, directory);
