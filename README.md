@@ -48,6 +48,11 @@ second native and WASM provider and compare both packed adapters on
 prismatic cutters, a thin wall, disjoint and contact cases. This checks
 a bounded subset, not arbitrary solids or permission to ship an engine.
 
+`bun run test:extensions` runs the separate [signed CAD qualification suites](tools/extension-qualification/README.md)
+for Manifold, Clipper2, and the organizer and measured recess. These use
+immutable inputs, an ephemeral test authority, and the Extensions verifier;
+they do not publish or enable a provider.
+
 `bun run test:solidcore` rebuilds an independent [Solidcore reference](engines/solidcore/README.md)
 on Linux ARM64 Docker. Check both bracket sizes, blind pockets and enclosures
 on native and browser WASM against analytical controls. The [packed adapter](engines/solidcore/README.md#packed-adapter)

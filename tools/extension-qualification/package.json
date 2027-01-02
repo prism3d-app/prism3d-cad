@@ -1,0 +1,15 @@
+{
+  "name": "cad-extension-qualification",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.4",
+  "dependencies": {
+    "@noble/hashes": "2.5.1"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "playwright": "1.66.1",
+    "typescript": "7.1.2",
+    "wabt": "1.0.39"
+  }
+}

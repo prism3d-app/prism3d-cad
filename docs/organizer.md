@@ -130,6 +130,6 @@ this control locally without a native comparison or cgroup claim.
 This only verifies the modeled phantom and its conservative gauge, not
 an unknown real tool or unmeasured scan surfaces. It still uses the CAD
 fixture host. The separate signed generator/provider composition and
-withdrawal/replay workflow remain [#94](https://github.com/prism3d-app/prism3d-cad/issues/94)
-work. No live scanner, printer, account, application checkout or provider
+withdrawal/replay workflow run in the [signed CAD qualification suite](../tools/extension-qualification/tools/recess94/README.md).
+No live scanner, printer, account, application checkout or provider
 enablement is needed.
